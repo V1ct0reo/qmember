@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>q-memb-r — kickoff review</title>
+<script src="/vendor/marked.min.js"></script>
+<script src="/vendor/mermaid.min.js"></script>
+<style>
+  :root {
+    --bg: #f7f6f3; --panel: #ffffff; --ink: #1f2328; --muted: #6a6f76;
+    --accent: #275f8f; --line: #e3e1db; --hl: #fff3c2; --hl-line: #e6c34a;
+    --ok: #2c7a4b; --warn: #b3690f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  a { color: var(--accent); }
+
+  #layout { display: flex; min-height: 100vh; }
+  #sidebar { width: 300px; flex: 0 0 300px; border-right: 1px solid var(--line); background: var(--panel); padding: 14px 0 40px; overflow-y: auto; height: 100vh; position: sticky; top: 0; }
+  #sidebar h1 { font-size: 17px; margin: 4px 16px 2px; }
+  #sidebar .sub { color: var(--muted); font-size: 12px; margin: 0 16px 12px; }
+  .navgroup { margin: 14px 0 2px; padding: 0 16px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .navitem { display: block; padding: 4px 16px 4px 22px; color: var(--ink); text-decoration: none; font-size: 13.5px; border-left: 3px solid transparent; }
+  .navitem:hover { background: #f0efe9; }
+  .navitem.active { border-left-color: var(--accent); background: #eef3f8; color: var(--accent); }
+  .navitem .badge { float: right; background: #eee9d9; border-radius: 9px; padding: 0 7px; font-size: 11px; color: #6b5d1f; }
+  .navitem .badge.done { background: #d9eee1; color: var(--ok); }
+  .navitem.special { font-weight: 600; }
+
+  #main { flex: 1; min-width: 0; padding: 28px 40px 120px; max-width: 980px; }
+  #crumb { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; }
+  #content { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 30px 38px; }
+  #content h1 { margin-top: 0; }
+  #content h1, #content h2, #content h3 { line-height: 1.3; }
+  #content h2 { border-bottom: 1px solid var(--line); padding-bottom: 4px; margin-top: 1.8em; }
+  #content pre { background: #f2f1ec; border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 13px; }
+  #content code { background: #f2f1ec; padding: 1px 4px; border-radius: 4px; font-size: 13px; }
+  #content pre code { background: none; padding: 0; }
+  #content table { border-collapse: collapse; margin: 1em 0; display: block; overflow-x: auto; }
+  #content th, #content td { border: 1px solid var(--line); padding: 5px 10px; font-size: 13.5px; }
+  #content th { background: #f2f1ec; }
+  #content blockquote { border-left: 3px solid var(--line); margin-left: 0; padding-left: 14px; color: var(--muted); }
+  .mermaid { background: #fff; text-align: center; }
+
+  .anno-target { cursor: pointer; border-radius: 3px; transition: background .12s; }
+  .anno-target:hover { background: #f4f8fc; outline: 1px dashed #b9d2e6; }
+  .anno-target.annotated { background: var(--hl); outline: none; box-shadow: -4px 0 0 var(--hl-line); }
+  .hint { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+
+  .note, .composer { margin: 6px 0 10px 18px; border: 1px solid var(--hl-line); background: #fffbe8; border-radius: 6px; padding: 8px 12px; font-size: 13.5px; }
+  .note .meta { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+  .note .body { white-space: pre-wrap; }
+  .note button, .composer button, .qcard button, #summaryview button { font: inherit; font-size: 12.5px; border: 1px solid var(--line); background: #fff; border-radius: 5px; padding: 3px 10px; cursor: pointer; margin-right: 6px; }
+  .note button:hover, .composer button:hover, .qcard button:hover { border-color: var(--accent); color: var(--accent); }
+  .composer textarea, .qcard textarea, #summaryview textarea { width: 100%; min-height: 70px; font: inherit; font-size: 13.5px; border: 1px solid var(--line); border-radius: 5px; padding: 8px; margin: 6px 0; background: #fff; resize: vertical; }
+  .composer .primary, .qcard .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .qcard { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px 24px; margin-bottom: 16px; }
+  .qcard h3 { margin: 0 0 6px; font-size: 16px; }
+  .qcard .status { display: inline-block; font-size: 11.5px; padding: 1px 9px; border-radius: 9px; margin-left: 8px; vertical-align: 2px; }
+  .status.open { background: #f5e3cf; color: var(--warn); }
+  .status.answered { background: #d9eee1; color: var(--ok); }
+  .status.needs-discussion { background: #e4dcf5; color: #5b3fa8; }
+  .qcard details { margin: 8px 0 4px; }
+  .qcard details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+  .qcard .qbody { border-left: 3px solid var(--line); padding: 2px 0 2px 14px; margin-top: 8px; font-size: 14px; }
+  .qcard .qbody h3, .qcard .qbody h4 { font-size: 13.5px; }
+  .qcard select { font: inherit; font-size: 13px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; }
+  .qcard .rowline { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .dirty { color: var(--warn); font-size: 12px; }
+
+  #toast { position: fixed; bottom: 18px; right: 20px; background: #253038; color: #fff; padding: 9px 16px; border-radius: 7px; font-size: 13.5px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  #toast.show { opacity: .95; }
+  .sumsec h2 { border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  .sumsec .item { margin-bottom: 10px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; font-size: 13.5px; }
+  .sumsec .item .loc { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="layout">
+  <nav id="sidebar"><h1>q-memb-r</h1><div class="sub">kickoff review &amp; annotation</div><div id="nav"></div></nav>
+  <main id="main">
+    <div id="crumb"></div>
+    <div id="view"></div>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const norm = s => (s || "").replace(/\s+/g, " ").trim();
+const esc = s => { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; };
+let TREE = [], FB = { answers: {}, annotations: [], general_notes: "" }, QUESTIONS = null, QINTRO = "";
+
+mermaid.initialize({ startOnLoad: false, theme: "neutral" });
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(path + " -> " + r.status);
+  return r.json();
+}
+
+async function saveFB(msg) {
+  await api("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(FB) });
+  toast(msg || "Saved to docs/FEEDBACK.json ✓");
+  renderNav();
+}
+
+/* ---------- open questions parsing ---------- */
+async function loadQuestions() {
+  if (QUESTIONS) return QUESTIONS;
+  const d = await api("/api/doc?path=" + encodeURIComponent("docs/OPEN-QUESTIONS.md"));
+  const parts = d.markdown.split(/\n(?=## )/);
+  QINTRO = parts[0].replace(/^# .*\n/, "");
+  QUESTIONS = [];
+  for (const sec of parts.slice(1)) {
+    const m = sec.match(/^## (\d+)\.\s*(.*)/);
+    if (!m) continue;
+    QUESTIONS.push({ num: m[1], title: m[2].trim(), body: sec.slice(sec.indexOf("\n") + 1) });
+  }
+  return QUESTIONS;
+}
+
+/* ---------- navigation ---------- */
+function annCount(doc) { return FB.annotations.filter(a => a.doc === doc).length; }
+
+function renderNav() {
+  const nav = $("#nav");
+  const cur = location.hash || "#questions";
+  const answered = Object.values(FB.answers).filter(a => a.status === "answered").length;
+  const qTotal = QUESTIONS ? QUESTIONS.length : "?";
+  let h = "";
+  h += `<a class="navitem special" href="#questions">Open questions <span class="badge ${QUESTIONS && answered === QUESTIONS.length ? "done" : ""}">${answered}/${qTotal}</span></a>`;
+  h += `<a class="navitem special" href="#summary">Your feedback <span class="badge">${FB.annotations.length} notes</span></a>`;
+  for (const g of TREE) {
+    h += `<div class="navgroup">${esc(g.title)}</div>`;
+    for (const doc of g.docs) {
+      const n = annCount(doc.path);
+      h += `<a class="navitem" href="#doc=${encodeURIComponent(doc.path)}" title="${esc(doc.path)}">${esc(doc.title)}${n ? ` <span class="badge">${n}</span>` : ""}</a>`;
+    }
+  }
+  nav.innerHTML = h;
+  for (const a of nav.querySelectorAll(".navitem")) if (a.getAttribute("href") === cur) a.classList.add("active");
+}
+
+/* ---------- markdown rendering ---------- */
+function renderMarkdown(container, md) {
+  container.innerHTML = marked.parse(md);
+  container.querySelectorAll("pre code.language-mermaid").forEach((code, i) => {
+    const div = document.createElement("div");
+    div.className = "mermaid"; div.textContent = code.textContent;
+    code.closest("pre").replaceWith(div);
+  });
+  try { mermaid.run({ nodes: container.querySelectorAll(".mermaid") }); } catch (e) { /* leave source visible */ }
+}
+
+/* ---------- doc view with annotations ---------- */
+const TARGET_SEL = "p, li, h1, h2, h3, h4, h5, h6, pre, table, blockquote";
+
+function anchorFor(block, blocks) {
+  let heading = "";
+  for (let i = blocks.indexOf(block) - 1; i >= 0; i--) {
+    if (/^H[1-6]$/.test(blocks[i].tagName)) { heading = norm(blocks[i].textContent); break; }
+  }
+  return { heading, snippet: norm(block.textContent).slice(0, 120) };
+}
+
+function matchBlock(blocks, ann) {
+  const snip = ann.anchor.snippet;
+  let hit = blocks.find(b => norm(b.textContent).slice(0, 120) === snip);
+  if (!hit && snip.length > 30) hit = blocks.find(b => norm(b.textContent).includes(snip.slice(0, 60)));
+  if (!hit && Number.isInteger(ann.anchor.index) && ann.anchor.index < blocks.length) hit = blocks[ann.anchor.index];
+  return hit || null;
+}
+
+function noteEl(ann) {
+  const div = document.createElement("div");
+  div.className = "note";
+  div.innerHTML = `<div class="body"></div><div class="meta">${esc(ann.created || "")}</div>
+    <div><button data-act="edit">Edit</button><button data-act="del">Delete</button></div>`;
+  div.querySelector(".body").textContent = ann.comment;
+  div.querySelector("[data-act=del]").onclick = async () => {
+    FB.annotations = FB.annotations.filter(a => a.id !== ann.id);
+    await saveFB("Annotation deleted");
+    showDoc(ann.doc);
+  };
+  div.querySelector("[data-act=edit]").onclick = () => {
+    const block = div._block; div.remove();
+    openComposer(block, ann.doc, ann);
+  };
+  return div;
+}
+
+function openComposer(block, docPath, existing) {
+  document.querySelectorAll(".composer").forEach(c => c.remove());
+  const c = document.createElement("div");
+  c.className = "composer";
+  c.innerHTML = `<div style="font-size:12px;color:var(--muted)">Annotation on: “${esc(norm(block.textContent).slice(0, 90))}…”</div>
+    <textarea placeholder="Your note, correction, question or decision…"></textarea>
+    <button class="primary" data-act="save">Save</button><button data-act="cancel">Cancel</button>`;
+  const ta = c.querySelector("textarea");
+  if (existing) ta.value = existing.comment;
+  c.querySelector("[data-act=cancel]").onclick = () => { c.remove(); showDoc(docPath); };
+  c.querySelector("[data-act=save]").onclick = async () => {
+    const text = ta.value.trim();
+    if (!text) return;
+    if (existing) { existing.comment = text; existing.created = new Date().toISOString().slice(0, 16).replace("T", " "); }
+    else {
+      const blocks = [...$("#content").querySelectorAll(TARGET_SEL)];
+      FB.annotations.push({
+        id: "a" + Math.random().toString(36).slice(2, 9),
+        doc: docPath,
+        anchor: { ...anchorFor(block, blocks), index: blocks.indexOf(block) },
+        comment: text,
+        created: new Date().toISOString().slice(0, 16).replace("T", " "),
+      });
+    }
+    await saveFB();
+    showDoc(docPath);
+  };
+  block.after(c);
+  ta.focus();
+}
+
+async function showDoc(path) {
+  const d = await api("/api/doc?path=" + encodeURIComponent(path));
+  $("#crumb").textContent = path + " — click any paragraph to annotate";
+  $("#view").innerHTML = `<p class="hint">💡 Click any paragraph, heading, list item or code block to attach an annotation. Everything is saved into the repo (docs/FEEDBACK.json + .md) for the next session.</p><div id="content"></div>`;
+  const content = $("#content");
+  renderMarkdown(content, d.markdown);
+
+  const blocks = [...content.querySelectorAll(TARGET_SEL)];
+  for (const b of blocks) b.classList.add("anno-target");
+  for (const ann of FB.annotations.filter(a => a.doc === path)) {
+    const hit = matchBlock(blocks, ann);
+    if (hit) {
+      hit.classList.add("annotated");
+      const n = noteEl(ann); n._block = hit;
+      hit.after(n);
+    } else { // orphaned annotation: show at top so it is never lost
+      const n = noteEl(ann); n._block = content.firstElementChild;
+      content.prepend(n);
+    }
+  }
+
+  content.addEventListener("click", e => {
+    const link = e.target.closest("a");
+    if (link) {
+      const href = link.getAttribute("href") || "";
+      if (/^(https?:|mailto:|#)/.test(href)) return;
+      e.preventDefault();
+      const base = path.split("/").slice(0, -1);
+      for (const part of href.replace(/#.*$/, "").split("/")) {
+        if (part === "..") base.pop(); else if (part !== "." && part) base.push(part);
+      }
+      const target = base.join("/");
+      if (target.endsWith(".md")) location.hash = "#doc=" + encodeURIComponent(target);
+      return;
+    }
+    if (e.target.closest(".note, .composer")) return;
+    const block = e.target.closest(TARGET_SEL);
+    if (block && content.contains(block)) openComposer(block, path);
+  });
+}
+
+/* ---------- open questions view ---------- */
+async function showQuestions() {
+  await loadQuestions();
+  $("#crumb").textContent = "docs/OPEN-QUESTIONS.md — answer inline; answers persist to docs/FEEDBACK.json";
+  const v = $("#view");
+  v.innerHTML = `<div id="qintro" style="margin-bottom:18px"></div><div id="qlist"></div>`;
+  renderMarkdown($("#qintro"), QINTRO);
+  const list = $("#qlist");
+  for (const q of QUESTIONS) {
+    const saved = FB.answers[q.num] || {};
+    const card = document.createElement("div");
+    card.className = "qcard";
+    card.innerHTML = `
+      <h3>Q${q.num}. ${esc(q.title)} <span class="status ${saved.status || "open"}">${saved.status || "open"}</span></h3>
+      <details ${saved.status ? "" : "open"}><summary>Show question details &amp; recommendation</summary><div class="qbody"></div></details>
+      <textarea placeholder="Your answer / decision…">${esc(saved.answer || "")}</textarea>
+      <div class="rowline">
+        Status: <select>
+          <option value="open">open</option>
+          <option value="answered">answered</option>
+          <option value="needs-discussion">needs discussion</option>
+        </select>
+        <button class="primary">Save answer</button>
+        <span class="dirty" style="display:none">unsaved changes</span>
+      </div>`;
+    renderMarkdown(card.querySelector(".qbody"), q.body);
+    const ta = card.querySelector("textarea"), sel = card.querySelector("select"),
+          dirty = card.querySelector(".dirty"), badge = card.querySelector(".status");
+    sel.value = saved.status || "open";
+    const markDirty = () => dirty.style.display = "inline";
+    ta.addEventListener("input", markDirty); sel.addEventListener("change", markDirty);
+    card.querySelector("button.primary").onclick = async () => {
+      const status = ta.value.trim() && sel.value === "open" ? "answered" : sel.value;
+      sel.value = status;
+      FB.answers[q.num] = {
+        question: q.title, answer: ta.value.trim(), status,
+        updated: new Date().toISOString().slice(0, 16).replace("T", " "),
+      };
+      badge.className = "status " + status; badge.textContent = status;
+      dirty.style.display = "none";
+      await saveFB(`Q${q.num} saved ✓`);
+    };
+    list.appendChild(card);
+  }
+}
+
+/* ---------- feedback summary view ---------- */
+function showSummary() {
+  $("#crumb").textContent = "Everything you have entered — this is what the next session will read (docs/FEEDBACK.md)";
+  const answered = Object.entries(FB.answers);
+  let h = `<div class="sumsec"><h2>General notes for the next session</h2>
+    <textarea id="gnotes" placeholder="Anything else: overall direction, priorities, vetoes…">${esc(FB.general_notes || "")}</textarea>
+    <button id="gsave">Save notes</button></div>`;
+  h += `<div class="sumsec"><h2>Answers (${answered.filter(([, a]) => a.status === "answered").length} answered)</h2>`;
+  h += answered.length ? "" : "<p class='hint'>No answers yet — start in <a href='#questions'>Open questions</a>.</p>";
+  for (const [num, a] of answered.sort((x, y) => x[0] - y[0])) {
+    h += `<div class="item"><b>Q${num}. ${esc(a.question)}</b> <span class="status ${a.status}">${a.status}</span><br>${esc(a.answer) || "<i>(empty)</i>"}</div>`;
+  }
+  h += `</div><div class="sumsec"><h2>Annotations (${FB.annotations.length})</h2>`;
+  h += FB.annotations.length ? "" : "<p class='hint'>None yet — open any document and click a paragraph.</p>";
+  for (const ann of FB.annotations) {
+    h += `<div class="item"><div class="loc"><a href="#doc=${encodeURIComponent(ann.doc)}">${esc(ann.doc)}</a>${ann.anchor.heading ? " · " + esc(ann.anchor.heading) : ""}</div>
+      <div class="loc">“${esc((ann.anchor.snippet || "").slice(0, 100))}”</div>${esc(ann.comment)}</div>`;
+  }
+  h += "</div>";
+  $("#view").innerHTML = h;
+  $("#gsave").onclick = async () => { FB.general_notes = $("#gnotes").value; await saveFB("Notes saved ✓"); };
+}
+
+/* ---------- router ---------- */
+async function route() {
+  const hash = location.hash || "#questions";
+  renderNav();
+  if (hash === "#questions") return showQuestions();
+  if (hash === "#summary") return showSummary();
+  if (hash.startsWith("#doc=")) return showDoc(decodeURIComponent(hash.slice(5)));
+  return showQuestions();
+}
+
+window.addEventListener("hashchange", route);
+(async () => {
+  [TREE, FB] = await Promise.all([api("/api/tree"), api("/api/feedback")]);
+  await loadQuestions();
+  route();
+})();
+</script>
+</body>
+</html>

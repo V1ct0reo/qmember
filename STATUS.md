@@ -71,3 +71,20 @@ Ranked — the first two are explicitly the highest-leverage items per the archi
   `docs/reviews/simplicity-maintainability-review.md` live in a plural `reviews/` directory.
   Both are linked correctly from `README.md` as they exist today; consider normalizing to one
   directory name during M0/M1 cleanup.
+
+---
+
+## Kickoff review site (added 2026-08-18, post-workflow)
+
+A local review site serves all kickoff docs for annotation and lets the owner answer
+`docs/OPEN-QUESTIONS.md` inline:
+
+- **Run:** `python3 site/server.py 8791` (stdlib only; binds 0.0.0.0)
+- **Owner input is persisted to** `docs/FEEDBACK.json` (source of truth) and
+  `docs/FEEDBACK.md` (generated, human-readable).
+- **For the next working session:** read `docs/FEEDBACK.md` first — it contains the
+  owner's answers to the open questions, inline annotations on every kickoff document,
+  and general notes. Treat it as the owner's decisions; update ADR statuses accordingly.
+
+The `docs/review/` vs `docs/reviews/` tidy-up mentioned above is done (all three
+reviews now live in `docs/reviews/`).
