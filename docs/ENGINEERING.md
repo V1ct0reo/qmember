@@ -1,4 +1,4 @@
-# q-memb-r — Engineering practices
+# Qmember — Engineering practices
 
 **Status:** proposed, 2026-08-18. This document covers *how the project is built and run*:
 GitHub workflow, CI, test-coverage policy, release/update process, versioning, and schema
@@ -82,7 +82,7 @@ have caught it, not raise a global percentage target.
 **Versioning — three independent numbers, because they change for different reasons and
 conflating them would hide that:**
 
-1. **Release/binary version** — a semver git tag (`vMAJOR.MINOR.PATCH`) on the `qmembr`
+1. **Release/binary version** — a semver git tag (`vMAJOR.MINOR.PATCH`) on the `qmember`
    binary and, separately, on the Android app (`versionName`/`versionCode`). Bumped on every
    release.
 2. **API version** — `v1` in the URL path (`/api/v1/...`), published by `/api/v1/health` per
@@ -165,6 +165,6 @@ something this document owns:
   schema version, each migrated to head, including the oldest-supported-version → head path in
   one run (skipping several releases between updates is the normal case for a single instance
   that gets updated monthly-ish, not an edge case to deprioritize).
-- `qmembr reindex` (rebuilding the SQLite index from sidecars alone, preserving link state) is
+- `qmember reindex` (rebuilding the SQLite index from sidecars alone, preserving link state) is
   the escape hatch if a migration or the index itself is ever irrecoverably wrong — tested on
   every commit, per §2.10.

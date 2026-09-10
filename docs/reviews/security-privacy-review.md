@@ -67,7 +67,7 @@ OPEN-QUESTIONS #7). Moving secrets out of the data root later means touching the
 runbook, the backup scripts and the systemd unit simultaneously.
 
 **Suggestion.**
-1. Move every secret out of the data root: a root-owned `0600` `/etc/qmembr/secrets.env`
+1. Move every secret out of the data root: a root-owned `0600` `/etc/qmember/secrets.env`
    (`EnvironmentFile=` in the unit) for the DDNS/registrar token and any future API keys.
    Add it to the existing "secrets that do **not** travel in the data dir" list in
    `03-key-flows.md` (e), which already names the Tailscale node key and restic credentials —
@@ -356,7 +356,7 @@ group X" with a link (the sidecar holds group refs, so it is the natural thing t
 ## MAJOR 8 — ffmpeg/ffprobe is the project's main RCE surface, and "originals are sacred" is a convention, not an OS invariant
 
 **Where:** ADR 0006; `02-containers.md` §2.1 (ffmpeg "via `os/exec`") and §2.7
-(`ProtectSystem=strict`, single `ReadWritePaths=/srv/qmembr`).
+(`ProtectSystem=strict`, single `ReadWritePaths=/srv/qmember`).
 
 Every uploaded file is fed to `ffprobe` and often to `ffmpeg` — the largest attack surface in the
 system by orders of magnitude, and the only component parsing complex attacker-influenced binary
@@ -371,9 +371,9 @@ Two specific gaps beyond "ffmpeg has CVEs":
   files into an output video, or make outbound network requests from inside the home network.
   `-protocol_whitelist file` and explicit `-f <demuxer>` are one-line mitigations that are
   currently unspecified.
-- **The transcode child can write anywhere under `/srv/qmembr`.** ADR 0006 asserts "Originals are
+- **The transcode child can write anywhere under `/srv/qmember`.** ADR 0006 asserts "Originals are
   sacred: stored byte-for-byte forever, never transcoded in place" — but with a single
-  `ReadWritePaths=/srv/qmembr`, that is enforced only by the Go code being correct. An ffmpeg
+  `ReadWritePaths=/srv/qmember`, that is enforced only by the Go code being correct. An ffmpeg
   compromise (or a bug in an output-path template) can overwrite originals, sidecars, and the DB.
   For a project whose top-ranked non-functional priority is durability of originals, the
   strongest available enforcement is free.
@@ -539,7 +539,7 @@ Three places where memory data or capability URLs end up somewhere nobody chose:
   delete". Zero cost, and it removes a whole class of embarrassment.
 - **Slug logging.** ADR 0007 says "slugs hashed in access logs" and `backend-stack.md` says "no
   slug in server access logs by default". State the requirement in one place and make it cover
-  every sink, not just Caddy: **no full slug in the Caddy access log, in qmembr's own logs, in
+  every sink, not just Caddy: **no full slug in the Caddy access log, in qmember's own logs, in
   journald, in tus upload metadata, or in error pages/tracebacks.** Caddy can hash or elide the
   URI field via log field filters — verify the exact filter syntax against current Caddy docs
   when writing the Caddyfile rather than trusting a doc. Also bound retention of the per-link

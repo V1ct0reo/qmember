@@ -1,4 +1,4 @@
-# q-memb-r — 03: Key Flows
+# Qmember — 03: Key Flows
 
 **Status:** proposed (kickoff architecture 2026-08-18, revised same date after the review
 pass)
@@ -14,7 +14,7 @@ Actors: owner's phone (Android app or browser upload page) → admin listener (H
 tailnet-only).
 
 ```
-Phone (app)                          qmembr (admin listener, tailnet-only, TLS)
+Phone (app)                          qmember (admin listener, tailnet-only, TLS)
   |                                     |
   | 1. record video (CameraX, AVC/AAC requested, max resolution;
   |    HEVC accepted if 4K is HEVC-only) or audio (MediaRecorder→AAC/.m4a
@@ -81,7 +81,7 @@ row. The browser upload page follows steps 3–10 identically — same tus endpo
 ## (b) Group memories + generate & print QR
 
 ```
-Owner (laptop, tailnet)              qmembr admin plane
+Owner (laptop, tailnet)              qmember admin plane
   | POST /api/v1/groups {title} ------->| create group: ULID + own 128-bit slug
   |                                     | write groups/<ULID>/group.json (slug inside)
   | PATCH memories: assign group ------>| update sidecars + index
@@ -120,7 +120,7 @@ on case or EC level, outside the golden test's protection.
 ## (c) Viewer scans QR → playback / download
 
 ```
-Viewer phone                Caddy                    qmembr public listener
+Viewer phone                Caddy                    qmember public listener
   | camera decodes HTTPS://<DOMAIN>/M/7K3Q-...        |
   | GET /M/7K3Q... --------->| TLS (cert via lego     |
   |                          | DNS-01), HSTS,         |
@@ -169,10 +169,10 @@ is written in ADR 0007.
 **Nightly backup (systemd timer, wrapped in Healthchecks.io start/success/fail pings):**
 
 ```
-1. sqlite3 db/qmembr.db "VACUUM INTO var/snapshots/latest.db"   # FIXED name, overwritten;
+1. sqlite3 db/qmember.db "VACUUM INTO var/snapshots/latest.db"  # FIXED name, overwritten;
                                                                 # dated copies exist only as
                                                                 # pre-upgrade snapshots (keep 3)
-2. btrfs subvolume snapshot -r /srv/qmembr /srv/.snap/current   # STABLE path (restic parent
+2. btrfs subvolume snapshot -r /srv/qmember /srv/.snap/current  # STABLE path (restic parent
                                                                 # matching); data root IS a
                                                                 # btrfs subvolume (ADR 0018)
 3. restic backup /srv/.snap/current --exclude-file=config/host/restic-excludes.txt
@@ -189,14 +189,14 @@ is written in ADR 0007.
 ```
 
 **Monthly session (~1 h, one dead-man check):** restic check + --read-data-subset=n/12;
-qmembr verify (hash scrub; "sidecar present but media zero/mismatched" is a loud, separate
+qmember verify (hash scrub; "sidecar present but media zero/mismatched" is a loud, separate
 category); btrfs scrub both mirror legs; review /healthz; update session per ADR 0012.
 
-**Quarterly plain leg (manual ritual — `qmembr ritual done plain-leg` + verify stamp):**
+**Quarterly plain leg (manual ritual — `qmember ritual done plain-leg` + verify stamp):**
 
 ```
 rsync -aHAX --exclude var/incoming/ --exclude var/snapshots/ --exclude var/caddy/ \
-      --exclude var/log/  /srv/.snap/current/  /mnt/plain/qmembr/     # NO --delete, ever
+      --exclude var/log/  /srv/.snap/current/  /mnt/plain/qmember/     # NO --delete, ever
 # ships: media+sidecars, derived/, INDEX.csv, ARCHIVE-README.txt, var/releases/ (binary)
 # does NOT ship: TLS keys, DB (auth hashes), secrets — sidecars are the system of record
 btrfs scrub start -B /mnt/plain    # integrity verify AT EVERY ROTATION; log to DRILL-LOG.md
@@ -212,11 +212,11 @@ is tested; frequency: OPEN-QUESTIONS #16):**
 1. Scratch box (spare mini-PC/VM). Run config/host/bootstrap.sh   # provisioning IS drilled:
    packages, uid 2000, btrfs, units, timers — measured, not guessed
 2. restic restore latest --target /srv       # from BACKUP, not live box
-   (secrets from password manager/envelope: /etc/qmembr/secrets.env is NOT in backups)
+   (secrets from password manager/envelope: /etc/qmember/secrets.env is NOT in backups)
 3. Caddy with restored cert from var/caddy (lego stays off — else it races production)
-4. qmembr verify      -> every file re-hashed vs sidecar; 0 mismatches, 0 dangling rows;
+4. qmember verify      -> every file re-hashed vs sidecar; 0 mismatches, 0 dangling rows;
                          REMOVED MEMORIES STILL REMOVED (link state came from sidecars) [test]
-   qmembr regenerate  -> gap-fill only (derived/ was IN the backup); ALSO time a full
+   qmember regenerate  -> gap-fill only (derived/ was IN the backup); ALSO time a full
                          --force regenerate once a year and publish it as the honest
                          worst-case RTO in DRILL-LOG.md
 5. Phone on the tailnet, split-DNS override of the real domain -> scratch box:
@@ -224,7 +224,7 @@ is tested; frequency: OPEN-QUESTIONS #16):**
 6. Once a year: PULL ONE MIRROR DISK on the scratch restore and boot degraded
    (docs/ops/DISK-FAILURE.md); test the LUKS recovery passphrase from the envelope
 7. Panic-restore one single memory from the OFFSITE repo; record wall-clock
-8. Append verdict + findings to docs/ops/DRILL-LOG.md; qmembr ritual done drill
+8. Append verdict + findings to docs/ops/DRILL-LOG.md; qmember ritual done drill
    /healthz exposes last_verified_restore_age_days; alert > 400
 ```
 
@@ -242,17 +242,17 @@ annually), not a guess. Full runbook: `docs/ops/MIGRATION.md` (copied into
 ```
 T-24h  1. Lower DNS TTL to 60s; wait out old TTL
        2. New box: OS, LUKS+TPM enroll, btrfs raid1, tailscale join (key expiry OFF),
-          then config/host/bootstrap.sh (qmembr user uid 2000, subvolume, units, timers)
+          then config/host/bootstrap.sh (qmember user uid 2000, subvolume, units, timers)
           — every host-side file the box needs is in config/host/ or installed by it
-       3. Recreate /etc/qmembr/secrets.env from the password manager (it never travels
+       3. Recreate /etc/qmember/secrets.env from the password manager (it never travels
           in the data root)
-       4. Pre-seed while old box serves:  rsync -aHAX /srv/qmembr/ newbox:/srv/qmembr/
+       4. Pre-seed while old box serves:  rsync -aHAX /srv/qmember/ newbox:/srv/qmember/
           (media is write-once -> converges fast; repeat freely)
 T-0    5. old: stop service; VACUUM INTO var/snapshots/latest.db
        6. final rsync -aHAX --delete-after   (delete only on this final pass, live->new
           box only — NEVER toward a backup leg)
        7. new: start via systemd (binary already in var/releases/)
-       8. qmembr verify && qmembr regenerate (gap-fill)
+       8. qmember verify && qmember regenerate (gap-fill)
        9. router: forward 80/443 to new box; DNS A record -> current WAN IP; DDNS
           updater travelled in config/, its token recreated in step 3. lego DNS-01
           renewal is router-independent by design (ADR 0009)
@@ -268,7 +268,7 @@ T+30d 13. old box stays powered off but intact 30 days (free extra copy during t
 ```
 
 Secrets that do **not** travel in the data dir (Tailscale node key, restic credentials,
-registrar/DDNS token, `/etc/qmembr/secrets.env` as a whole) are named in the runbook with
+registrar/DDNS token, `/etc/qmember/secrets.env` as a whole) are named in the runbook with
 their source (password manager / sealed envelope) — "restored but nothing can authenticate"
 is the classic half-migration.
 
@@ -286,7 +286,7 @@ is in the sidecars, on the disk that just moved.
    - GET /M/<UPPERCASE-SLUG> resolves
    - link-state x route matrix: {active,removed} x {page,media,original,poster} +
      group page + member listing (revocation stops BYTES, not just HTML)
-   - qmembr reindex rebuilds the DB from sidecars alone, PRESERVING link state
+   - qmember reindex rebuilds the DB from sidecars alone, PRESERVING link state
    - ingest crash-ordering test (no sidecar-without-durable-media)
    - ffprobe type-whitelist rejection test
    - migrate every released schema-fixture DB to head, incl. the oldest->head chain
@@ -296,7 +296,7 @@ is in the sidecars, on the disk that just moved.
 2. govulncheck + gitleaks (secret scanning + push protection are required checks)
 3. Artifacts: raw linux/amd64+arm64 binaries + SHA256SUMS + APK + mapping.txt
    (no container images — ADR 0010)
-4. Release ritual on the server: copy binaries + APK -> /srv/qmembr/var/releases/
+4. Release ritual on the server: copy binaries + APK -> /srv/qmember/var/releases/
    (restore needs zero internet; keep last two)
 ```
 

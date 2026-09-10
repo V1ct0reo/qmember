@@ -1,4 +1,4 @@
-# q-memb-r — 01: System Context
+# Qmember — 01: System Context
 
 **Status:** proposed (kickoff architecture 2026-08-18, revised same date after the
 durability/security/simplicity review pass)
@@ -78,11 +78,11 @@ conditional exception that exists only if CGNAT forces it, with its costs stated
                                         ▼
                         ┌─────────────────────────────────────────────────┐
                         │  HOME SERVER (owner's hardware, LUKS+TPM)       │
-                        │   Caddy → qmembr public listener (127.0.0.1)    │
+                        │   Caddy → qmember public listener (127.0.0.1)   │
                         │   /m/<slug>, /g/<slug>, media bytes             │
                         │                                                 │
    ═══ Boundary 2: ═════│═════════════════════════════════════════════════
-   plane separation     │   qmembr admin listener (tailnet address only,  │
+   plane separation     │   qmember admin listener (tailnet address only, │
    by SOCKET BINDING,   │   TLS via tailscale cert, FAIL-CLOSED bind)     │
    fail-closed          │   /admin, /api/v1 (uploads, pairing, links),    │
                         │   /healthz (detailed)                           │
@@ -110,7 +110,7 @@ conditional exception that exists only if CGNAT forces it, with its costs stated
 
    ═══════ Boundary 4: the software itself ═════════════════════════════════════
    The archive must outlive the application:
-     - /srv/qmembr is readable with a file manager (media + JSON sidecars + INDEX.csv)
+     - /srv/qmember is readable with a file manager (media + JSON sidecars + INDEX.csv)
      - SQLite is a rebuildable index, never the system of record — INCLUDING link
        state and removals, which live in the sidecars (ADR 0005)
      - the printed slug is stored IN the sidecar, so QR → file survives

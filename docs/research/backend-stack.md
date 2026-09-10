@@ -163,7 +163,7 @@ walking the tree*. Consequences:
 Everything under one root, so migration is "move one directory":
 
 ```
-/srv/qmembr/
+/srv/qmember/
 ├── ARCHIVE-README.txt          # plain-text explanation of this layout, for a human in 2046
 ├── media/                      # ORIGINALS — immutable, never rewritten
 │   └── 2026/08/01HZ4K…ULID/
@@ -175,7 +175,7 @@ Everything under one root, so migration is "move one directory":
 │       ├── poster.jpg
 │       └── waveform.png
 ├── db/
-│   └── qmembr.db               # index, auth, link state (+ -wal, -shm)
+│   └── qmember.db               # index, auth, link state (+ -wal, -shm)
 ├── config/
 │   └── config.toml
 └── var/
@@ -199,7 +199,7 @@ Notes on the layout:
 
 ```json
 {
-  "schema": "qmembr/memory/v1",
+  "schema": "qmember/memory/v1",
   "id": "01HZ4K9C7XQ2M8VB3N5RT6Y7ZE",
   "slug": "7K3Q9X2M4VB8NZ5R",
   "title": "Oma erzählt vom Krieg",
@@ -323,7 +323,7 @@ container** for the same universality reason.
   and a timeout. On modest hardware, an unbounded transcode queue will make the server
   unresponsive during a bulk import.
 - **Store derivative jobs in SQLite so they survive restarts**, and expose a
-  `qmembr regenerate` CLI subcommand. Because derivatives are fully regenerable, they are
+  `qmember regenerate` CLI subcommand. Because derivatives are fully regenerable, they are
   excluded from backup — which means a restore must be able to rebuild them.
 
 ---
@@ -642,12 +642,12 @@ than a later ops document — several choices above exist *because* of this sect
   encrypted, snapshot-based, and **`restic check --read-data` actually verifies the repo** —
   that last property is why it beats `rsync` here. `borg` is an equally defensible choice;
   restic's multi-backend support gives it the edge for the offsite leg.
-- **Never back up a live SQLite file.** Copying `qmembr.db` while the WAL is active produces
+- **Never back up a live SQLite file.** Copying `qmember.db` while the WAL is active produces
   a plausible-looking, corrupt database. The backup script must first run
-  `sqlite3 db/qmembr.db "VACUUM INTO 'var/snapshots/qmembr-$(date -I).db'"` and back up the
+  `sqlite3 db/qmember.db "VACUUM INTO 'var/snapshots/qmember-$(date -I).db'"` and back up the
   snapshot. This is the single most common self-hosted backup bug.
 - **Exclude `derived/`** — it is fully regenerable and would otherwise roughly double backup
-  size and time. This makes the restore procedure's "run `qmembr regenerate`" step mandatory,
+  size and time. This makes the restore procedure's "run `qmember regenerate`" step mandatory,
   so it must be in the documented runbook and in the restore test.
 - **Litestream** (continuous SQLite replication to object storage) is attractive for
   point-in-time recovery — v0.5's LTX format made restores dramatically cheaper. **But treat
@@ -683,16 +683,16 @@ snapshots age out.
 The target procedure, which the whole design exists to enable:
 
 ```
-systemctl stop qmembr                        # old box
-sqlite3 /srv/qmembr/db/qmembr.db "VACUUM INTO '/srv/qmembr/var/snapshots/final.db'"
-rsync -aHAX --info=progress2 /srv/qmembr/ newbox:/srv/qmembr/
+systemctl stop qmember                        # old box
+sqlite3 /srv/qmember/db/qmember.db "VACUUM INTO '/srv/qmember/var/snapshots/final.db'"
+rsync -aHAX --info=progress2 /srv/qmember/ newbox:/srv/qmember/
 # on new box: install binary + systemd unit + Caddyfile, point DNS, start
-qmembr verify        # re-hash everything against sidecars
-qmembr regenerate    # rebuild derived/ if it wasn't copied
+qmember verify        # re-hash everything against sidecars
+qmember regenerate    # rebuild derived/ if it wasn't copied
 ```
 
 Because there is no database daemon, no object store and no container registry in the path,
-this is genuinely a copy-and-start. **Ship `qmembr verify` and `qmembr regenerate` as
+this is genuinely a copy-and-start. **Ship `qmember verify` and `qmember regenerate` as
 subcommands of the same binary** — the migration runbook should not depend on scripts that
 might not be copied. Test the whole procedure once before the system holds anything
 irreplaceable.
@@ -707,14 +707,14 @@ the repo.
 
 ```ini
 [Service]
-ExecStart=/usr/local/bin/qmembr -config /srv/qmembr/config/config.toml
-User=qmembr
+ExecStart=/usr/local/bin/qmember -config /srv/qmember/config/config.toml
+User=qmember
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/srv/qmembr
+ReadWritePaths=/srv/qmember
 ```
 
 Note `ProtectSystem=strict` + a single `ReadWritePaths` entry — another payoff of keeping
@@ -731,7 +731,7 @@ category. Two config notes: disable response buffering and compression on media 
 range requests stream cleanly, and raise the body-size limit for the upload path.
 
 **Updates:** GitHub Actions building tagged release binaries for `linux/amd64` and
-`linux/arm64`, attached to a GitHub Release, plus a `qmembr` self-update or a five-line
+`linux/arm64`, attached to a GitHub Release, plus a `qmember` self-update or a five-line
 `update.sh` that downloads, verifies a checksum, swaps the binary and restarts. Migrations
 run automatically at startup inside a transaction. **Take a `VACUUM INTO` snapshot before
 applying any migration** so a bad upgrade is a one-command rollback.

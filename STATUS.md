@@ -1,4 +1,4 @@
-# q-memb-r — Status
+# Qmember — Status
 
 ## 2026-08-18 — Kickoff
 
@@ -13,7 +13,7 @@ Project-facing documentation, written against the settled (as-*proposed*) archit
 
 | Artifact | Path |
 |---|---|
-| Top-level README: what q-memb-r is, architecture summary, proposed repo layout, doc map | [`README.md`](README.md) |
+| Top-level README: what Qmember is, architecture summary, proposed repo layout, doc map | [`README.md`](README.md) |
 | Phased roadmap, M0–M4 plus the archive's ongoing survival criteria | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
 | Engineering practices: branch strategy, CI, coverage policy, release/update process, versioning, migration policy | [`docs/ENGINEERING.md`](docs/ENGINEERING.md) |
 | This status log | [`STATUS.md`](STATUS.md) |

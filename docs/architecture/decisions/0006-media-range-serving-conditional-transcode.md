@@ -57,7 +57,7 @@ external references (HLS playlists, concat, http), and the client-influenced ext
    it is the honest restore-time bound for anything not covered by the backed-up derived
    tree.
 8. **No persisted job queue.** The original SQLite job table duplicated a mechanism the
-   design already requires: `qmembr regenerate` must rebuild missing derivatives from a tree
+   design already requires: `qmember regenerate` must rebuild missing derivatives from a tree
    walk anyway, so "what is missing?" is answered by the filesystem. Ingest feeds an
    in-memory channel; a startup + periodic sweep runs the regenerate logic in
    missing-only mode; crash-safety is by construction (temp-file + rename for derivative

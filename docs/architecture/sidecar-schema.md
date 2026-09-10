@@ -1,4 +1,4 @@
-# q-memb-r — Sidecar JSON schema `qmembr/memory/v1` and `qmembr/group/v1`
+# Qmember — Sidecar JSON schema `qmember/memory/v1` and `qmember/group/v1`
 
 **Status:** proposed (revision pass 2026-08-18). This file **is** the freeze that
 OPEN-QUESTIONS #12 asked for. It must exist and be complete **before the first line of
@@ -18,7 +18,7 @@ Lives at `media/YYYY/MM/<ULID>/memory.json`, written **after** the media file is
 
 | Field | Type | Req | Meaning |
 |---|---|---|---|
-| `schema` | string | ✔ | Exactly `"qmembr/memory/v1"`. Readers reject unknown majors; unknown *extra fields* are always ignored (that is how v1.x additions stay compatible). |
+| `schema` | string | ✔ | Exactly `"qmember/memory/v1"`. Readers reject unknown majors; unknown *extra fields* are always ignored (that is how v1.x additions stay compatible). |
 | `id` | string | ✔ | ULID; equals the directory name. |
 | `slug` | string | ✔ | The printed capability slug, uppercase base32 + checksum char (ADR 0003). **This field is why total DB loss cannot orphan a printed QR.** |
 | `sha256` | string | ✔ | Hex SHA-256 of `original.<ext>`, computed client-side, verified at finalise. |
@@ -53,7 +53,7 @@ or
 
 - `state` ∈ `active` | `removed` (v1 has exactly these two — ADR 0007; a gated state is
   addable later as v1.x without changing slugs or pages).
-- **Every admin state change writes the sidecar first, then the DB row.** After `qmembr
+- **Every admin state change writes the sidecar first, then the DB row.** After `qmember
   reindex` or a restore from the plain-file leg, removed memories stay removed. This field
   exists because the earlier design kept link state only in the "rebuildable" DB, so the one
   admin action the privacy story depends on did not survive the recovery path the
@@ -63,7 +63,7 @@ or
 
 ```json
 {
-  "schema": "qmembr/memory/v1",
+  "schema": "qmember/memory/v1",
   "id": "01J5AXQ8ZC2M4N6P8R0T2V4X6Y",
   "slug": "7K3QM2XW9PL4T6VB8N0DZRHJ5F2",
   "sha256": "9f2c1a…64 hex chars…b7e0",
@@ -86,13 +86,13 @@ or
 }
 ```
 
-## 2. `group.json` — `qmembr/group/v1`
+## 2. `group.json` — `qmember/group/v1`
 
 At `groups/<ULID>/group.json`.
 
 | Field | Type | Req | Meaning |
 |---|---|---|---|
-| `schema` | string | ✔ | `"qmembr/group/v1"` |
+| `schema` | string | ✔ | `"qmember/group/v1"` |
 | `id` | string | ✔ | ULID |
 | `slug` | string | ✔ | The group's own printed slug |
 | `title` | string | ✔ | Plain text |
@@ -107,8 +107,8 @@ rather than listing them (ADR 0007 containment rule).
 ## 3. Versioning rule
 
 - `v1` readers ignore unknown fields (additive changes are v1.x and need no migration).
-- A breaking change mints `qmembr/memory/v2`; v2-writing servers must keep **reading** v1
-  forever, and `qmembr reindex` must accept a tree containing both. There is no in-place
+- A breaking change mints `qmember/memory/v2`; v2-writing servers must keep **reading** v1
+  forever, and `qmember reindex` must accept a tree containing both. There is no in-place
   sidecar rewrite ritual — coexistence is the design.
 
 ## 4. What is deliberately NOT in the sidecar

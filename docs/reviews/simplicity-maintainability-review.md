@@ -22,7 +22,7 @@ copy already covers.
 ### F1 (BLOCKER) — The "SQLite is only a rebuildable index" claim is false as specified, and the sidecar schema freeze will bake the lie in
 
 **What's wrong.** The load-bearing durability claim, repeated in 01-context §4, 02 §2.2 and
-ADR 0005, is: *filesystem + sidecars are the system of record; DB loss = `qmembr reindex`,
+ADR 0005, is: *filesystem + sidecars are the system of record; DB loss = `qmember reindex`,
 not a disaster.* But the same documents put **authoritative, non-rebuildable state only in
 SQLite**:
 
@@ -95,7 +95,7 @@ fallback is a rumour" argues for having *one* exercised path, not two). Keep raw
 `SHA256SUMS` + APK as the release artifacts in `var/releases/`. Handle ffmpeg drift with what
 ADR 0010 already has: CI transcode tests against pinned ffmpeg + ffmpeg version recorded in
 sidecars + review on distro majors — and since `derived/` is regenerable by design, drift is
-recoverable by `qmembr regenerate`, never data loss. Delete the image, GHCR, Trivy, SBOM,
+recoverable by `qmember regenerate`, never data loss. Delete the image, GHCR, Trivy, SBOM,
 provenance, tarballs, and the alternating-drill rule. If the owner later prefers containers,
 ADR 0010's equivalence constraint means writing a Dockerfile then is an afternoon — build it
 then, not maintain it for 20 years now.
@@ -104,7 +104,7 @@ then, not maintain it for 20 years now.
 
 **What's wrong.** ADR 0006 / 02 §2.1 specify a bounded transcode queue with jobs persisted in
 SQLite that "survive restart" — worker state machine, job table, restart recovery, requeue
-logic. But ADR 0005 already mandates `qmembr regenerate`, which must be able to rebuild *all*
+logic. But ADR 0005 already mandates `qmember regenerate`, which must be able to rebuild *all*
 of `derived/` from scratch (restores exclude it). That means "which derivatives are missing?"
 is already answerable idempotently by walking the tree. A persisted queue is a second,
 divergence-prone answer to the same question.
@@ -143,7 +143,7 @@ also the thing OPEN-QUESTIONS #12 wants to "freeze" — there is currently nothi
 
 **Suggestion.** Write `docs/architecture/sidecar-schema.md` (and the corresponding section of
 `ARCHIVE-README.txt`) *before the first line of ingest code*: every field, types, required vs
-optional, the `qmembr/memory/v1` versioning rule and how a v2 would coexist on disk, plus one
+optional, the `qmember/memory/v1` versioning rule and how a v2 would coexist on disk, plus one
 complete annotated example of `memory.json` and `group.json`. Resolve F1 and OPEN-QUESTIONS
 #12 in it. This is a half-day that de-risks the only unfixable format decision.
 

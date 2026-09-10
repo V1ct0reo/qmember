@@ -66,7 +66,7 @@ repo).
 Restic legs back up the snapshot root with an **exclude list committed to the repo** and
 recorded here: exclude `var/incoming/`, `var/snapshots/` (except `latest.db`, included
 explicitly), `var/log/`. **Kept deliberately:** `db/`, `config/` (secrets live OUTSIDE the
-data root — `/etc/qmembr/secrets.env`, 02 §2.2), `var/caddy/` (the drill's restored-cert
+data root — `/etc/qmember/secrets.env`, 02 §2.2), `var/caddy/` (the drill's restored-cert
 trick needs it), `var/releases/` (excluding it would break the zero-internet restore
 property; write-once, costs its size once), and **`derived/`** (ADR 0005 reversal — it is the
 decodability hedge).
@@ -79,7 +79,7 @@ destruction of the last-resort copy):
 
 ```
 rsync -aHAX --exclude var/incoming/ --exclude var/snapshots/ --exclude var/caddy/ \
-      --exclude var/log/ /srv/.snap/current/ /mnt/plain/qmembr/
+      --exclude var/log/ /srv/.snap/current/ /mnt/plain/qmember/
 ```
 
 - **`var/caddy/` is excluded as a decision**: the domain's live TLS private key does not
@@ -90,7 +90,7 @@ rsync -aHAX --exclude var/incoming/ --exclude var/snapshots/ --exclude var/caddy
   at the data root (written on every ingest and nightly), so the 2046 lookup is Ctrl-F, not
   hand-grepping sidecars.
 - The copy **includes by construction**: `ARCHIVE-README.txt`, `INDEX.csv`, all media +
-  sidecars, `derived/`, `var/releases/` (the qmembr binary). Physically with the disk:
+  sidecars, `derived/`, `var/releases/` (the qmember binary). Physically with the disk:
   a static restic binary (amd64+arm64), the restic repo format version, and a one-page
   printed README.
 - **Integrity:** the disk is btrfs single-device `-m dup` (ADR 0018); each rotation runs a
@@ -114,13 +114,13 @@ switch nobody reads.
 ### Verification (scheduled, not aspirational)
 
 Monthly session: `restic check` + `--read-data-subset=n/12` (the separate weekly check is
-folded in — it bought little and cost a ritual), `qmembr verify` hash scrub, btrfs scrub.
+folded in — it bought little and cost a ritual), `qmember verify` hash scrub, btrfs scrub.
 Nightly: metadata-only restore (db snapshot + sidecars) to a scratch directory on the home
 box from the **offsite** repo — proves credentials, password and repo readability, the three
 most common ways a backup is secretly worthless. **Annual full restore drill** ending with a
 phone scanning a physically printed QR against the restored box (frequency: OPEN-QUESTIONS
 #16), plus whole-archive `regenerate` wall-clock measurement. Every scheduled job wears a
-Healthchecks.io dead-man switch; every **manual** ritual is tracked by `qmembr ritual done
+Healthchecks.io dead-man switch; every **manual** ritual is tracked by `qmember ritual done
 <name>` and alarmed by age (ADR 0017) — the USB leg's old "no-op + no ping when unplugged"
 behaviour is gone.
 

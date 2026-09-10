@@ -1,4 +1,4 @@
-# q-memb-r — Open Questions for the Owner
+# Qmember — Open Questions for the Owner
 
 **Status:** awaiting owner decisions, 2026-08-18 (revised the same date after the
 durability/security/simplicity review pass — several questions narrowed or answered by ADRs
@@ -19,7 +19,7 @@ who knows the domain matters?
 **Criteria (revised — these are now requirements, not niceties):**
 - Registrar with a DNS API that supports **scoped API tokens** (one zone; the token does
   DDNS + DNS-01 and must not be able to transfer or delete the domain — it lives on the box
-  in `/etc/qmembr/secrets.env`).
+  in `/etc/qmember/secrets.env`).
 - **Non-identifying name**: CT logs publish the domain permanently and searchably at first
   TLS issuance, so the name itself is a privacy decision — no surname, no "memories-of-…".
   QR density still favours short.

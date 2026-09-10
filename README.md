@@ -1,9 +1,9 @@
-# q-memb-r
+# Qmember
 
 > A QR code printed on paper in 2026 and glued into a photo album must, when scanned by a
 > relative's phone in 2046, play the memory it points to.
 
-q-memb-r is a small, self-hosted system for preserving the memories that don't fit on a
+Qmember is a small, self-hosted system for preserving the memories that don't fit on a
 printed photo-album page: video clips, audio recordings, and anything else a phone can
 capture. The owner uploads or records a memory, the server stores it and mints a stable
 capability URL, and a QR code encoding that URL is printed and glued into the physical album
@@ -55,13 +55,13 @@ Two sentences drive every decision (full version:
 
 The shape that follows:
 
-- **`qmembr`** — a single static Go binary (stdlib `net/http`, `html/template`,
+- **`qmember`** — a single static Go binary (stdlib `net/http`, `html/template`,
   `modernc.org/sqlite`, embedded `tus/tusd`, vendored QR encoder). No web framework, no SPA.
   Runs two listeners: a **public, GET-only viewer plane** (`/m/<slug>`, `/g/<slug>`, media
   bytes, behind Caddy) and a **Tailscale-only admin plane** (`/admin`, `/api/v1`, uploads,
   `/healthz`), separated by socket binding, not path routing, so a proxy misconfiguration
   cannot expose the admin surface.
-- **`/srv/qmembr`** — the actual system of record: plain files (`media/YYYY/MM/<ULID>/`) with
+- **`/srv/qmember`** — the actual system of record: plain files (`media/YYYY/MM/<ULID>/`) with
   a JSON sidecar per memory (schema in [`docs/architecture/sidecar-schema.md`](docs/architecture/sidecar-schema.md)),
   a human-readable `INDEX.csv`/`INDEX.html`, and SQLite as a **rebuildable index only** — link
   state, the printed slug, and every fact needed to recover live in the sidecars, not the DB.
@@ -90,14 +90,14 @@ and the ADR behind each refusal.
 
 No code has been written yet; this is the monorepo shape the architecture implies. The repo
 is **authoritative** for everything under `deploy/` — `bootstrap.sh` and `update.sh` install
-or refresh the on-box copy at `/srv/qmembr/config/host/` (never the reverse; the box's copy of
+or refresh the on-box copy at `/srv/qmember/config/host/` (never the reverse; the box's copy of
 these scripts is a deployed artifact, not a source of truth, and the CI-vs-box drift is a
 check worth adding once both exist).
 
 ```
-q-memb-r/
-├── server/                      # the qmembr Go module
-│   ├── cmd/qmembr/              # main package: server, plus CLI subcommands
+Qmember/
+├── server/                      # the qmember Go module
+│   ├── cmd/qmember/             # main package: server, plus CLI subcommands
 │   │                            #   (verify, reindex, regenerate, healthcheck, ritual)
 │   ├── internal/
 │   │   ├── ingest/              # tus finalise, fsync ordering, ffprobe type gate (ADR 0005/0006/0008)
@@ -141,7 +141,7 @@ q-memb-r/
 | [`STATUS.md`](STATUS.md) | Kickoff log: what exists today and the immediate next actions. |
 | **Architecture** | |
 | [`docs/architecture/01-context.md`](docs/architecture/01-context.md) | System context: actors, external dependencies, trust boundaries, build/buy verdict, non-functional priorities. |
-| [`docs/architecture/02-containers.md`](docs/architecture/02-containers.md) | Containers/components: the qmembr binary, data root, Caddy, Android app, backup plane, monitoring, CI/release plane, what's deliberately absent. |
+| [`docs/architecture/02-containers.md`](docs/architecture/02-containers.md) | Containers/components: the qmember binary, data root, Caddy, Android app, backup plane, monitoring, CI/release plane, what's deliberately absent. |
 | [`docs/architecture/03-key-flows.md`](docs/architecture/03-key-flows.md) | Sequence-level walkthroughs: upload, group+print, viewer playback, backup+restore, hardware migration, software update. |
 | [`docs/architecture/sidecar-schema.md`](docs/architecture/sidecar-schema.md) | The frozen JSON sidecar schema — the real system of record. |
 | [`docs/architecture/decisions/`](docs/architecture/decisions/) | 19 ADRs (0001–0019), each a settled-as-proposed decision with context and consequences. |

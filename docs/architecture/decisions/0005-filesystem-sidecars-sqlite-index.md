@@ -18,7 +18,7 @@ fsync ordering that actually makes it true across a power cut.
 
 ## Decision
 
-- All state under one root, `/srv/qmembr/`, on a **btrfs raid1 subvolume** (ADR 0018).
+- All state under one root, `/srv/qmember/`, on a **btrfs raid1 subvolume** (ADR 0018).
 - Every memory: `media/YYYY/MM/<ULID>/original.<ext>` + `memory.json` sidecar. The sidecar
   schema is frozen in **`docs/architecture/sidecar-schema.md`** (slug, SHA-256, title, dates,
   probed codec info, `uploaded_by`, group refs, **`link_state`**, derivative status, print
@@ -38,12 +38,12 @@ fsync ordering that actually makes it true across a power cut.
   Only after the final fsync is "sidecar exists ⇒ file complete" true across a power cut;
   without it, a valid sidecar next to a truncated original would be snapshotted and
   replicated into every backup leg. Covered by a test (or at minimum a documented manual
-  crash-check), and `qmembr verify` reports "sidecar present, media zero-length or hash
+  crash-check), and `qmember verify` reports "sidecar present, media zero-length or hash
   mismatch" as its own **loud** category — it is the signature of both this bug and of dying
   hardware.
 - **SQLite** (`WAL`, `synchronous=FULL`, one writer) holds the index. Its tables are
   classified so a restore knows what it lost:
-  - *Rebuilt from sidecars by `qmembr reindex`* (tested in CI on every commit): memories,
+  - *Rebuilt from sidecars by `qmember reindex`* (tested in CI on every commit): memories,
     groups, slugs, link-state cache, derivative status.
   - *Re-creatable by a human*: admin credential, device tokens (re-pair), sessions.
   - *Discardable*: rate-limit state, access counters.
@@ -55,14 +55,14 @@ fsync ordering that actually makes it true across a power cut.
   calling it the archival format hedge cannot both hold. It is write-once, dedupes well, and
   OPEN-QUESTIONS #9 already bought the ~2× storage. It may be excluded from the plain-file
   leg only if space forces it. Restores therefore do **not** gate playback on a mass
-  re-transcode; `qmembr regenerate` remains the tool for gaps, and the drill measures its
+  re-transcode; `qmember regenerate` remains the tool for gaps, and the drill measures its
   whole-archive wall-clock as the honest worst-case RTO.
 
 ## Consequences
 
 - DB corruption is an inconvenience (re-index), not a disaster; total DB loss cannot orphan a
   printed code **or resurrect a removed one** — both facts live in the sidecar.
-- Two copies of link metadata (sidecar + DB) must be kept coherent; the monthly `qmembr
+- Two copies of link metadata (sidecar + DB) must be kept coherent; the monthly `qmember
   verify` scrub cross-checks hashes, link states and dangling rows / orphan files by name.
 - Backups grow by the derived tree (bounded by the ~2× budget) in exchange for restores that
   play correctly immediately — the trade the whole project exists to make.

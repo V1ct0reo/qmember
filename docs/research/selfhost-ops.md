@@ -16,7 +16,7 @@ extends it, it does not repeat it.
 
 ## 0. Thesis: the unit of portability is the data directory, not the container
 
-Every decision below follows from one sentence: **the system is `/srv/qmembr/` plus a domain
+Every decision below follows from one sentence: **the system is `/srv/qmember/` plus a domain
 name.** Everything else — systemd unit, Compose file, container image, Caddy config, backup
 cron — is a swappable 10–30 line wrapper that a competent stranger could rewrite from scratch
 in an afternoon.
@@ -52,7 +52,7 @@ Four operating rules, used to justify everything that follows:
 | 7 | Backup format hedge | **Plus one dumb `rsync`/`rclone` plain-file mirror on rotated external disk** | A 2046 restorer must not need restic (or any software) to read the archive |
 | 8 | Consistency | **Back up from a read-only ZFS/btrfs snapshot** of the whole root | Gives DB + media + sidecars at one instant; the only correct answer |
 | 9 | Offsite target | **Hetzner Storage Box** (flat price, unlimited traffic) with a **restricted, delete-less credential** | Restore drills are egress-heavy; compromise resistance matters more than price |
-| 10 | Verification | **`restic check` weekly · `--read-data-subset=n/12` monthly · full restore drill 2×/year · `qmembr verify` hash scrub monthly** | Full `--read-data` on a media-dominated repo is a bill, not a habit |
+| 10 | Verification | **`restic check` weekly · `--read-data-subset=n/12` monthly · full restore drill 2×/year · `qmember verify` hash scrub monthly** | Full `--read-data` on a media-dominated repo is a bill, not a habit |
 | 11 | Public exposure | **Own a short `.com`/`.net`/`.org`. Direct port-forward 80/443 to Caddy at home.** | The domain is the only 20-year invariant; the QR codes encode it |
 | 12 | Admin/upload plane | **Tailscale-only, on a separate listener bound to the tailnet interface** | Removes the entire authenticated attack surface for the price of one app on the phone |
 | 13 | Viewer plane | **Must be public HTTPS. Not VPN.** | A relative scanning paper in 2046 will not install a VPN. This is the brief |
@@ -110,7 +110,7 @@ becomes a trap. Concretely:
 | Migration to new box | copy dir, install 3 packages, start | copy dir + compose file, `up -d` |
 | Restore with no internet | works (binary is in the backup) | works **only if** the image tarball is in the backup |
 | Failure mode in 2034 | binary may not run on a much newer kernel/libc (mitigated: static) | image format/runtime may have moved on; Compose schema churn |
-| Logs | `journalctl -u qmembr` | `docker compose logs` (→ journald driver) |
+| Logs | `journalctl -u qmember` | `docker compose logs` (→ journald driver) |
 
 Both paths must appear in the migration drill (§4.2) at least once each. Send the *ordering*
 to an ADR; the parent architecture track owns that call.
@@ -122,30 +122,30 @@ Docker named volume for the archive.**
 
 Named volumes live in `/var/lib/docker/volumes/...`, are invisible to a file manager, and turn
 "copy the data" into "figure out Docker's storage layout". That directly attacks the thesis in
-§0. Bind-mount `/srv/qmembr` and the container becomes irrelevant to the durability story.
+§0. Bind-mount `/srv/qmember` and the container becomes irrelevant to the durability story.
 
 ```yaml
 # compose.yaml — illustrative, not final
 services:
   app:
-    image: ghcr.io/<owner>/qmembr@sha256:<digest>   # digest-pinned, not :latest
-    user: "2000:2000"                                # matches owner of /srv/qmembr
+    image: ghcr.io/<owner>/qmember@sha256:<digest>   # digest-pinned, not :latest
+    user: "2000:2000"                                # matches owner of /srv/qmember
     read_only: true                                  # app writes only under the bind mount
     tmpfs: [/tmp]
     volumes:
-      - /srv/qmembr:/srv/qmembr
+      - /srv/qmember:/srv/qmember
     environment:
-      QMEMBR_CONFIG: /srv/qmembr/config/config.toml  # config in a file, not 12 env vars
+      QMEMBER_CONFIG: /srv/qmember/config/config.toml  # config in a file, not 12 env vars
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "/usr/local/bin/qmembr", "healthcheck"]
+      test: ["CMD", "/usr/local/bin/qmember", "healthcheck"]
       interval: 60s
   caddy:
     image: caddy@sha256:<digest>
     ports: ["80:80", "443:443"]                      # public plane only
     volumes:
-      - /srv/qmembr/config/Caddyfile:/etc/caddy/Caddyfile:ro
-      - /srv/qmembr/var/caddy:/data                  # ACME certs land inside the backed-up root
+      - /srv/qmember/config/Caddyfile:/etc/caddy/Caddyfile:ro
+      - /srv/qmember/var/caddy:/data                 # ACME certs land inside the backed-up root
     restart: unless-stopped
 ```
 
@@ -155,7 +155,7 @@ Three details that matter more than they look:
   application" become the same action, and an unplanned host reboot can silently apply a schema
   migration. Pin the digest; upgrading is then an explicit edit to a file in git.
 - **Fixed UID.** Bind mounts carry host ownership. Pick a UID once (e.g. 2000), record it in
-  the runbook, and the same `/srv/qmembr` tree works on the new box without a recursive
+  the runbook, and the same `/srv/qmember` tree works on the new box without a recursive
   `chown` over a hundred thousand files.
 - **Caddy's `/data` inside the backed-up root.** ACME account keys and certificates are cheap
   to re-issue, but keeping them in the archive removes one moving part from a migration and
@@ -193,9 +193,9 @@ organisations get renamed, and in 2046 it may not exist. Two mitigations, both c
 
 ```bash
 # part of the release ritual, output goes into the backup set
-docker save ghcr.io/<owner>/qmembr@sha256:<digest> | zstd -19 \
-  > /srv/qmembr/var/releases/qmembr-v1.4.2-image.tar.zst
-cp ./qmembr-linux-amd64 ./qmembr-linux-arm64 /srv/qmembr/var/releases/
+docker save ghcr.io/<owner>/qmember@sha256:<digest> | zstd -19 \
+  > /srv/qmember/var/releases/qmember-v1.4.2-image.tar.zst
+cp ./qmember-linux-amd64 ./qmember-linux-arm64 /srv/qmember/var/releases/
 ```
 
 Keep the last two releases' artifacts under the backed-up root. Restore then needs *nothing*
@@ -255,12 +255,12 @@ set -euo pipefail
 curl -fsS "$HC_URL/update/start"                       # dead-man switch: started
 
 # 1. pre-flight: a restorable point, independent of the update mechanism
-sqlite3 /srv/qmembr/db/qmembr.db "VACUUM INTO '/srv/qmembr/var/snapshots/pre-$VER.db'"
-btrfs subvolume snapshot -r /srv/qmembr /srv/.snap/current      # stable path; see §5.3
+sqlite3 /srv/qmember/db/qmember.db "VACUUM INTO '/srv/qmember/var/snapshots/pre-$VER.db'"
+btrfs subvolume snapshot -r /srv/qmember /srv/.snap/current      # stable path; see §5.3
 restic backup --tag pre-upgrade --exclude derived/ /srv/.snap/current
 
 # 2. apply
-sed -i "s|qmembr@sha256:.*|qmembr@sha256:$NEW_DIGEST|" /srv/qmembr/compose.yaml
+sed -i "s|qmember@sha256:.*|qmember@sha256:$NEW_DIGEST|" /srv/qmember/compose.yaml
 docker compose up -d                                   # migrations run at startup, in a txn
 
 # 3. verify — not "it started", but "it works"
@@ -295,11 +295,11 @@ Rules for the backend track to implement:
    "worked on an empty database". Also test the *long* chain (oldest fixture → head): a
    single-instance system that skipped four releases is a normal case here, not an edge case.
 6. **Never assume the DB is authoritative.** The design already says SQLite is a rebuildable
-   index over sidecars. That makes `qmembr reindex` the ultimate escape hatch from any schema
+   index over sidecars. That makes `qmember reindex` the ultimate escape hatch from any schema
    disaster, and it is a safety net almost no self-hosted app has. It must therefore be
    *tested in CI on every commit*, not just documented.
 7. **Migrations must not touch media files.** If a release changes the on-disk layout, that is a
-   separate, resumable, idempotent `qmembr migrate-layout` subcommand the operator runs
+   separate, resumable, idempotent `qmember migrate-layout` subcommand the operator runs
    explicitly — never something that starts automatically and gets interrupted by a restart.
 
 ### 3.4 Host OS updates
@@ -328,23 +328,23 @@ dead QR codes):**
 ```
 1. Lower DNS TTL on the A/AAAA record to 60s. Wait for the old TTL to expire.
 2. New box: install OS, docker (or ffmpeg+caddy), tailscale; join the tailnet.
-3. New box: create the qmembr user with the SAME UID as the old box (e.g. 2000).
+3. New box: create the qmember user with the SAME UID as the old box (e.g. 2000).
 4. New box: create the filesystem (ZFS/btrfs mirror if possible) and mount at /srv.
 5. Pre-seed the bulk data while the old box is still live and serving:
-     rsync -aHAX --info=progress2 /srv/qmembr/ newbox:/srv/qmembr/
+     rsync -aHAX --info=progress2 /srv/qmember/ newbox:/srv/qmember/
    (Repeat as often as you like. Media files are write-once, so this converges fast.)
 ```
 
 **T-0 — cutover (target: under 10 minutes of downtime):**
 
 ```
- 6. Old box: docker compose down     (or: systemctl stop qmembr)
- 7. Old box: sqlite3 db/qmembr.db "VACUUM INTO 'var/snapshots/final.db'"
+ 6. Old box: docker compose down     (or: systemctl stop qmember)
+ 7. Old box: sqlite3 db/qmember.db "VACUUM INTO 'var/snapshots/final.db'"
  8. Final delta sync (now nothing is writing):
-      rsync -aHAX --delete-after /srv/qmembr/ newbox:/srv/qmembr/
+      rsync -aHAX --delete-after /srv/qmember/ newbox:/srv/qmember/
  9. New box: docker compose up -d    (or: install binary + unit + Caddyfile, start)
-10. New box: qmembr verify           # re-hash every file against its sidecar
-11. New box: qmembr regenerate       # rebuild derived/ if it was excluded
+10. New box: qmember verify           # re-hash every file against its sidecar
+11. New box: qmember regenerate       # rebuild derived/ if it was excluded
 12. Router: forward 80/443 to the new box's LAN IP. Reserve its DHCP lease / set static.
 13. DNS: point the A record at the current WAN IP; reconfigure the DDNS updater on the new box.
 14. Verify from OUTSIDE the LAN (phone on mobile data, not wifi):
@@ -389,7 +389,7 @@ period, so forgetting it pages you):**
    box would test only half.
 2. **Bring the service up** with the *other* wrapper from the one in production (Compose if you
    run systemd, systemd if you run Compose). Alternating drills is what keeps the fallback real.
-3. **`qmembr verify`** — every file re-hashed against its sidecar. Zero mismatches, zero
+3. **`qmember verify`** — every file re-hashed against its sidecar. Zero mismatches, zero
    dangling DB rows, and the file count matches the count recorded in the last backup log.
 4. **Point a phone at the restored instance and scan a physically printed QR code from a real
    album.** Not `curl`. The camera path exercises the printed contrast/size, the encoded string,
@@ -415,10 +415,10 @@ period, so forgetting it pages you):**
    ```
    2026-08-18  full-restore drill  target=spare NUC  wrapper=systemd
      restic restore: 214 GB in 1h48m from Hetzner Storage Box
-     qmembr verify: 3412/3412 OK, 0 mismatches, 0 dangling rows
+     qmember verify: 3412/3412 OK, 0 mismatches, 0 dangling rows
      printed QR scan (Pixel 8, mobile data): PASS, seek at 00:45 PASS
      single-file panic restore: 38s
-     FAIL: DDNS updater config was not in the backup (fixed: moved to /srv/qmembr/config)
+     FAIL: DDNS updater config was not in the backup (fixed: moved to /srv/qmember/config)
      VERDICT: PASS with 1 finding
    ```
 
@@ -430,7 +430,7 @@ period, so forgetting it pages you):**
    it exceeds 8 months. Automate the *nagging*, since the drill itself cannot be automated.
 
 **Cheap continuous version, in addition:** a nightly CI-style job that restores only
-`db/` + `sidecars/` from the offsite repo into a scratch dir and runs `qmembr verify --metadata-only`.
+`db/` + `sidecars/` from the offsite repo into a scratch dir and runs `qmember verify --metadata-only`.
 It cannot prove the media restores, but it proves the repo is readable, the password works, and
 the credentials haven't silently expired — which are the three most common ways a backup turns
 out to be worthless.
@@ -483,7 +483,7 @@ property degrades to "one standard, documented, widely-supported command needed"
 
 | Copy | Where | Tool | Media | Offsite | Offline | Purpose |
 |---|---|---|---|---|---|---|
-| 0 (live) | `/srv/qmembr` on ZFS/btrfs **mirror** | — | 2 disks | no | no | serves traffic; heals bit rot |
+| 0 (live) | `/srv/qmember` on ZFS/btrfs **mirror** | — | 2 disks | no | no | serves traffic; heals bit rot |
 | 1 | external USB disk at home, **rotated** | restic | disk | no | **yes** | fast restore; immune to a host compromise while unplugged |
 | 2 | Hetzner Storage Box (or B2) | restic + restricted key | cloud | **yes** | no | fire/theft/flood |
 | 3 | external USB disk at a relative's | **plain rsync** | disk | **yes** | **yes** | survives losing restic, the password, or the maintainer |
@@ -511,13 +511,13 @@ canonical way to lose a database while believing you have a backup.
 ```bash
 # btrfs — note the STABLE snapshot path, deleted and recreated each run
 btrfs subvolume delete /srv/.snap/current 2>/dev/null || true
-btrfs subvolume snapshot -r /srv/qmembr /srv/.snap/current
+btrfs subvolume snapshot -r /srv/qmember /srv/.snap/current
 restic backup --exclude derived/ --exclude var/incoming/ /srv/.snap/current
 btrfs subvolume delete /srv/.snap/current
-# zfs equivalent: zfs snapshot tank/qmembr@current ; back up /srv/qmembr/.zfs/snapshot/current
+# zfs equivalent: zfs snapshot tank/qmember@current ; back up /srv/qmember/.zfs/snapshot/current
 ```
 
-> **Setup-time precondition, in the same class as choosing the filesystem: `/srv/qmembr` must be
+> **Setup-time precondition, in the same class as choosing the filesystem: `/srv/qmember` must be
 > created as a btrfs *subvolume* (or its own ZFS *dataset*), not as a plain directory on a
 > btrfs/ZFS filesystem.** `btrfs subvolume snapshot` refuses to snapshot an ordinary directory,
 > and `zfs snapshot` operates on datasets. Getting this wrong is only discovered when the first
@@ -545,12 +545,12 @@ a restorer never has to reason about SQLite recovery semantics.
 
 **If the box cannot do snapshots** (ext4 without LVM), then order matters:
 
-1. `VACUUM INTO var/snapshots/qmembr-$(date -I).db` first.
+1. `VACUUM INTO var/snapshots/qmember-$(date -I).db` first.
 2. Back up `media/` and `sidecars/` next.
 3. Back up `db/` and the snapshot **last**.
 
 Rationale: with the DB captured last, a file that arrives mid-run yields a DB row whose file is
-absent from the backup. That is **loud** — `qmembr verify` reports it by name, hash and
+absent from the backup. That is **loud** — `qmember verify` reports it by name, hash and
 timestamp, so you know precisely what one clip is missing and can re-fetch it from the phone or
 the next backup. The reverse ordering yields a media file with no DB row, which is *silent*.
 Neither loses data permanently, because the sidecar makes any orphan file re-indexable, but
@@ -575,7 +575,7 @@ Encrypted-and-offsite is not the same as safe.
 **Recommendation: two credentials, two roles.**
 
 1. **On the host:** an application key / SFTP account that can *write and read but not delete*.
-   On B2: `b2 key create --bucket <bucket> qmembr-host listBuckets,listFiles,readFiles,writeFiles`
+   On B2: `b2 key create --bucket <bucket> qmember-host listBuckets,listFiles,readFiles,writeFiles`
    (note the absence of `deleteFiles`). On a restic `rest-server` target: `--append-only`.
    Hetzner Storage Boxes support sub-accounts with restricted permissions; use one.
 2. **Off the host:** a privileged credential kept in the password manager only, used manually
@@ -611,7 +611,7 @@ Verification schedule:
 |---|---|---|---|
 | Repo structure + metadata | weekly | `restic check` | seconds–minutes, no data download |
 | Actual data, 1/12th of the repo | monthly, rotating | `restic check --read-data-subset=$((month))/12` | full coverage over a year, 1/12th of the egress |
-| Media hashes on the live tree | monthly | `qmembr verify` (re-hash vs sidecar) | catches bit rot before backups age out the good copy |
+| Media hashes on the live tree | monthly | `qmember verify` (re-hash vs sidecar) | catches bit rot before backups age out the good copy |
 | ZFS/btrfs scrub | monthly | `zpool scrub` / `btrfs scrub start` | detects *and heals* on a mirror |
 | Full restore drill | 2×/year | §4.2 | half a day, twice a year |
 | Metadata-only restore drill | nightly | restore `db/`+`sidecars/` to scratch | minutes; proves credentials + password still work |
@@ -746,7 +746,7 @@ memories.example.com {
         Content-Security-Policy "default-src 'self'; media-src 'self'; object-src 'none'"
         -Server
     }
-    log { output file /srv/qmembr/var/log/access.log { roll_size 10MB } }
+    log { output file /srv/qmember/var/log/access.log { roll_size 10MB } }
 }
 ```
 
@@ -780,7 +780,7 @@ section, so do it before anything else.
   without such Paid Services to serve video or a disproportionate percentage of pictures, audio
   files, or other large files"*, with only *"reasonable efforts"* to notify. Tunnel traffic
   traverses that CDN. "A disproportionate percentage of ... audio files, or other large files"
-  is a literal description of q-memb-r. Serving media from Cloudflare-hosted services (R2 /
+  is a literal description of Qmember. Serving media from Cloudflare-hosted services (R2 /
   Stream / Images) is the compliant route, but that means the media leaves your hardware and
   contradicts the self-hosting requirement. **Verdict: acceptable as a temporary bridge while
   something better is arranged; unacceptable as the permanent path that every printed QR code
@@ -801,7 +801,7 @@ section, so do it before anything else.
 - **DDNS updater** using the registrar's API: `inadyn`, `ddclient`, or — preferably — a
   15-line script in a systemd timer that compares `curl -4 ifconfig.co` with the current record
   and only calls the API on change. Fewer moving parts, and one less daemon (rule 3).
-  **Put that script and its credentials inside `/srv/qmembr/config/`** so they travel with the
+  **Put that script and its credentials inside `/srv/qmember/config/`** so they travel with the
   data directory and appear in the backup. (This is exactly the kind of thing the drill in §4.2
   catches when it's missing.)
 - **Monitor DNS from off-box:** a check on the VPS that resolves the domain and compares it to
@@ -935,7 +935,7 @@ that matters must originate elsewhere.
 - **Hosted Healthchecks.io for dead-man switches.** Free tier: 20 checks with 3 months of
   history, which is several times what this project needs. Do **not** self-host it: that means
   Postgres + Django + an SMTP path, i.e. making the thing that must be *more* reliable than
-  q-memb-r into something *less* reliable. If the free tier ever disappears, the fallback is a
+  Qmember into something *less* reliable. If the free tier ever disappears, the fallback is a
   20-line "have I been pinged since yesterday?" cron on the VPS.
 
 Both are third-party dependencies, and both are **fail-safe**: if Healthchecks.io or Tailscale
@@ -991,7 +991,7 @@ grace window. Silence then becomes an alert instead of an absence.
 | nightly metadata-only restore verification | 1 day | 12 h |
 | weekly `restic check` | 7 days | 2 days |
 | monthly `restic check --read-data-subset=n/12` | 30 days | 5 days |
-| monthly `qmembr verify` hash scrub | 30 days | 5 days |
+| monthly `qmember verify` hash scrub | 30 days | 5 days |
 | monthly ZFS/btrfs scrub | 30 days | 5 days |
 | quarterly manual prune (privileged key, off-host) | 90 days | 14 days |
 | **biannual restore drill (pinged by hand)** | 180 days | 30 days |
@@ -1021,7 +1021,7 @@ if backup_all; then curl -fsS -m 10 "$HC_URL"; else curl -fsS -m 10 "$HC_URL/fai
   §8.4 solves that with HTTP GETs. An observability stack here would be three more daemons to
   patch for a graph nobody looks at — rule 3, plainly.
 - **Logs:** journald with a size cap (`SystemMaxUse=1G`), or Docker's journald log driver.
-  `journalctl -u qmembr --since yesterday` is the whole log strategy, plus Caddy's access log
+  `journalctl -u qmember --since yesterday` is the whole log strategy, plus Caddy's access log
   rotated in the data dir for the rare traffic question.
 
 ---
@@ -1035,7 +1035,7 @@ actually do, cut items rather than pretending.
 |---|---|---|
 | Nightly | restic → offsite; restic → local disk if plugged; metadata-only restore verify | yes, all with dead-man switches |
 | Weekly | `restic check`; glance at the Kuma dashboard | check automated; glance manual (2 min) |
-| Monthly | `read-data-subset`; `qmembr verify`; filesystem scrub; **update session** (pull, review release notes, `update.sh`) | scans automated; update deliberate and manual (~20 min) |
+| Monthly | `read-data-subset`; `qmember verify`; filesystem scrub; **update session** (pull, review release notes, `update.sh`) | scans automated; update deliberate and manual (~20 min) |
 | Quarterly | `restic forget --prune` with the privileged key from a different machine; rotate the offsite plain-file disk at the relative's house | manual (~30 min + a visit) |
 | Biannually | **full restore drill** (§4.2), alternating wrapper; append to `DRILL-LOG.md` | manual (~half a day) |
 | Annually | Go toolchain bump + rebuild; confirm domain renewal and that renewal notices arrive; confirm the sealed-envelope password still works; review who has access; refresh `ARCHIVE-README.txt`; re-read this document | manual (~2 h) |
@@ -1073,7 +1073,7 @@ deliberately rather than discovered.
 8. **Who is the second person?** Someone must hold the domain credentials, the restic password
    and the server access. A family archive with one able maintainer has a single point of
    failure that no technical decision can fix.
-9. **Can the box run ZFS or btrfs (ideally mirrored), and will `/srv/qmembr` be created as a
+9. **Can the box run ZFS or btrfs (ideally mirrored), and will `/srv/qmember` be created as a
    subvolume/dataset?** §5.3 raises this from "nice for bit rot" to "required for consistent
    backups", and the data root must be a subvolume (btrfs) or its own dataset (ZFS) — a plain
    directory cannot be snapshotted. Decide before data lands; converting later means a full

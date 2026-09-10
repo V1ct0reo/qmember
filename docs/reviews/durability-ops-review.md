@@ -88,7 +88,7 @@ ADR 0011 and flow (d) specify it as `rsync -aHAX media/ sidecars-tree + DB snaps
 a relative's house, quarterly. As written, this leg fails the exact job it exists for:
 
 - **The instructions don't travel.** `ARCHIVE-README.txt` lives at the data root, not in
-  `media/`. Neither does `redirects.json`, nor `var/releases/` (the qmembr binary), nor a static
+  `media/`. Neither does `redirects.json`, nor `var/releases/` (the qmember binary), nor a static
   `restic`. The "no software needed" copy ships as media + JSON with no explanation and no
   player, and the successor is told to read a README that isn't on the disk.
 - **No integrity verification, ever.** The restic legs get `check --read-data-subset` monthly;
@@ -102,7 +102,7 @@ a relative's house, quarterly. As written, this leg fails the exact job it exist
   argument as the restic legs), and **without `--delete`** — media is write-once so `--delete`
   reclaims nothing, while turning any server-side accident (empty mount, partial restore, wrong
   path) into propagated deletion of the copy that survives losing restic *and* the maintainer:
-  `rsync -aHAX --exclude 'var/incoming/' --exclude 'var/snapshots/' --exclude 'var/caddy/' /srv/.snap/current/ /mnt/plain/qmembr/`
+  `rsync -aHAX --exclude 'var/incoming/' --exclude 'var/snapshots/' --exclude 'var/caddy/' /srv/.snap/current/ /mnt/plain/qmember/`
   If space ever forces reclamation, do it as a reviewed dry-run diff, by hand.
 - `var/caddy` is excluded deliberately: it holds the domain's **live TLS private key**, and
   OPEN-QUESTIONS #6 recommends this disk be *unencrypted*. It is fully regenerable by ACME.
@@ -111,7 +111,7 @@ a relative's house, quarterly. As written, this leg fails the exact job it exist
   rotation; if that is too clever, generate `SHA256SUMS` server-side and run `sha256sum -c` on
   the disk. Either way **record the result in `DRILL-LOG.md`** — an unverified offsite disk is a
   rumour.
-- Put a **static `restic` (amd64+arm64), a static `qmembr`, and a one-page printed README**
+- Put a **static `restic` (amd64+arm64), a static `qmember`, and a one-page printed README**
   physically with the disk, plus the restic **repo format version**. Restore instructions must
   not require downloading the tool that reads the backup.
 - **Replace the disks every ~5 years**; do a full rewrite (not incremental) annually. Two disks,
@@ -150,7 +150,7 @@ for the same file:
 
 - For an HEVC/AMR/Opus/FLAC original, `derived/<id>/web.mp4` is the **only** copy in the hedged
   format, and it exists only on the live disk — the one thing backups protect against.
-- **Restore RTO is misstated.** Flow (d) step 3 runs `qmembr regenerate` after restore.
+- **Restore RTO is misstated.** Flow (d) step 3 runs `qmember regenerate` after restore.
   Re-transcoding a few hundred multi-GB 4K HEVC clips in software on a modest box is plausibly
   *days*, during which the restored site plays badly or not at all for exactly the viewers
   ADR 0006 exists to protect. The drill's "panic-restore one memory, record wall-clock" measures
@@ -165,7 +165,7 @@ as the real RTO** — if it exceeds a few hours, the exclusion is indefensible.
 
 Two halves of the same silent failure.
 
-**Growth.** Flow (d) writes `var/snapshots/qmembr-<date>.db` nightly; `update.sh` writes
+**Growth.** Flow (d) writes `var/snapshots/qmember-<date>.db` nightly; `update.sh` writes
 `var/snapshots/pre-<ver>.db` monthly; nothing deletes either. The restic exclude list is only
 `derived/` and `var/incoming/`, so **every dated DB snapshot is backed up forever** — and a
 VACUUMed SQLite file dedupes poorly, so each night stores a mostly-new copy. Two unattended
@@ -236,7 +236,7 @@ snapshotted, backed up, and trusted by `reindex`.
 
 **Change:** write the exact sequence into ADR 0005 as a requirement and implement it:
 `write temp → fsync(temp) → rename → fsync(dir) → write sidecar → fsync(sidecar) → fsync(dir)`.
-Add a test (or at minimum a documented manual check), and make `qmembr verify` report
+Add a test (or at minimum a documented manual check), and make `qmember verify` report
 "sidecar present, size 0 or hash mismatch" as a distinct, loud category — it is the signature of
 both this bug and of failing hardware.
 
@@ -250,7 +250,7 @@ the maintainer stops rotating disks, the leg disappears and monitoring reports s
 Only the restore drill has a nag (`last_verified_restore_age_days`), which proves the pattern is
 understood; it simply isn't generalised.
 
-**Change:** add `qmembr ritual done <name>`, writing timestamps into `var/rituals/<name>`, and
+**Change:** add `qmember ritual done <name>`, writing timestamps into `var/rituals/<name>`, and
 expose every ritual as an age in `/healthz` with one Kuma assertion each:
 `usb_backup_age_days` (>45), `plain_leg_age_days` (>140), `plain_leg_verified_age_days`,
 `offsite_prune_age_days`, `envelope_verified_age_days` (>400), `domain_confirmed_age_days` (>400),
@@ -302,7 +302,7 @@ risk, and its own IP that DNS points at.
 
 **Change:** make the CGNAT branch a first-class durability case, not a contingency paragraph:
 `unattended-upgrades` and a reboot window on the VPS; a **"VPS died, rebuild the relay in 30
-minutes" runbook** with the WireGuard config stored in `/srv/qmembr/config/host/` (so it travels
+minutes" runbook** with the WireGuard config stored in `/srv/qmember/config/host/` (so it travels
 and is backed up); a Kuma check *from a third place* (or a Healthchecks dead-man pinged by the
 home box through the relay) so relay death is distinguishable from home-box death; and an
 explicit note that under CGNAT the DNS record points at the VPS, so VPS replacement is a DNS
@@ -334,13 +334,13 @@ original.
 ### M12. Host-side operational artifacts are not part of the "migration unit"
 
 `02` §2.2 says "`rsync -aHAX` of this directory *is* the hardware migration", and flow (e) step 2
-compresses all host provisioning into "OS, tailscale join, qmembr user with SAME UID, mirror,
+compresses all host provisioning into "OS, tailscale join, qmember user with SAME UID, mirror,
 subvolume". But the files that make the box *operate* are not in the data root: systemd units and
 timers, the backup scripts themselves, restic environment files, `unattended-upgrades` config,
 fstab mount options, sshd config, log caps, the DDNS service unit (the script is in `config/`, the
 unit is not). "The backup scripts weren't in the backup" is the oldest failure in this genre.
 
-**Change:** make `/srv/qmembr/config/host/` the source of truth for every host-side file, and add
+**Change:** make `/srv/qmember/config/host/` the source of truth for every host-side file, and add
 an idempotent **`bootstrap.sh`** (~60 lines: packages, uid 2000, btrfs mount, install units,
 enable timers) in the repo *and* copied into the data root. Then have the restore drill run it —
 the drill already builds a scratch box, so it can test **provisioning + restore** for free
@@ -387,7 +387,7 @@ backup disk find the file if the domain dies. Today that means hand-grepping hun
 successor of OPEN-QUESTIONS #17. And `ARCHIVE-README.txt` — arguably the most durable artifact in
 the project, the thing a stranger reads in 2046 — has its content specified nowhere.
 
-**Change:** have `qmembr` write `INDEX.csv` (slug, title, recorded date, relative path, sha256,
+**Change:** have `qmember` write `INDEX.csv` (slug, title, recorded date, relative path, sha256,
 group) plus a tiny static `INDEX.html` at the data root on every ingest and nightly; ~40 lines,
 lands in every backup leg including the plain disk, and turns the fallback story from "possible"
 into "Ctrl-F". Separately, freeze `ARCHIVE-README.txt` at ADR level: layout map, sidecar schema

@@ -28,8 +28,8 @@ that a relative cannot distinguish from malware.
 ### Viewer plane
 
 - Public HTTPS. Caddy on 80/443 → `127.0.0.1:8080`. Direct port-forward from the router.
-  Apex A/AAAA, TTL 60 s, DDNS updater script in `/srv/qmembr/config/` with its credential in
-  `/etc/qmembr/secrets.env` (secrets never live in the data root — 02 §2.2), on-box
+  Apex A/AAAA, TTL 60 s, DDNS updater script in `/srv/qmember/config/` with its credential in
+  `/etc/qmember/secrets.env` (secrets never live in the data root — 02 §2.2), on-box
   DNS-matches-WAN-IP check with a dead-man ping (ADR 0017).
 - **Certificate renewal uses DNS-01, not HTTP-01.** Renewal must not depend on inbound
   port 80, the router forward, or a correct A record — the exact things that rot under
@@ -37,7 +37,7 @@ that a relative cannot distinguish from malware.
   DNS-01, which collides with the "no xcaddy custom builds" rule (02 §2.3). Resolution that
   preserves the rule: **`lego` in a systemd timer** performs DNS-01 against the registrar's
   API (scoped token, one zone — OPEN-QUESTIONS #1) and writes cert+key into
-  `/srv/qmembr/var/caddy/`; stock Caddy loads them via an explicit `tls <cert> <key>`
+  `/srv/qmember/var/caddy/`; stock Caddy loads them via an explicit `tls <cert> <key>`
   directive. Trade accepted: TLS stops being invisible (one more timer, dead-man-switched)
   in exchange for renewal that survives a broken inbound path. The hosted monitor watches
   expiry either way (ADR 0017).
@@ -71,7 +71,7 @@ that a relative cannot distinguish from malware.
   a fixed address (key-only), and the physical-console root password is in the succession
   envelope (ADR 0019) — losing the tailnet, or the SSO account it hangs off, must never
   strand administration entirely. Plain-WireGuard fallback: one static peer config
-  (server key + owner laptop) stored in `/srv/qmembr/config/host/` and the password manager;
+  (server key + owner laptop) stored in `/srv/qmember/config/host/` and the password manager;
   installing it is `wg-quick up` — "Tailscale is replaceable" is thereby a runbook, not an
   assertion.
 
@@ -83,7 +83,7 @@ cheapest durability purchase available (OPEN-QUESTIONS #2). Only if unavoidable:
 with WireGuard initiated from home, **TCP passthrough + PROXY protocol** — the VPS never
 terminates TLS and never sees plaintext media. If this branch is taken, the VPS is in the
 printed-QR path for decades and is treated accordingly: unattended-upgrades + reboot window
-on the VPS; WireGuard configs in `/srv/qmembr/config/host/` so the relay is rebuildable; a
+on the VPS; WireGuard configs in `/srv/qmember/config/host/` so the relay is rebuildable; a
 written "VPS died — rebuild the relay in 30 minutes" runbook; DNS then points at the VPS, so
 replacement is a 60 s-TTL DNS event; a dead-man ping from the home box **through the relay**
 distinguishes relay death from home-box death; the VPS joins the tailnet and may host the

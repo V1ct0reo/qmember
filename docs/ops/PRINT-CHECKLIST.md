@@ -1,4 +1,4 @@
-# q-memb-r — Print Checklist (labels are unfixable; this list is why)
+# Qmember — Print Checklist (labels are unfixable; this list is why)
 
 **Status:** proposed (revision pass 2026-08-18). A glued-in label is permanent across every
 future viewer's phone; the kickoff draft guarded it with a single "scan with a second phone"

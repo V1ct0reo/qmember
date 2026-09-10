@@ -1,10 +1,10 @@
-# q-memb-r — Honest Ops Calendar
+# Qmember — Honest Ops Calendar
 
 **Status:** proposed (revision pass 2026-08-18). The kickoff draft claimed "~30 min/month +
 two half-days/year". Honestly costed, the real calendar is below — **~1–1.5 h/month plus one
 drill day/year**. Understating the budget does not reduce the work; it makes the overflow
 disappear silently, and the rituals that get dropped are precisely the ones the durability
-claims rest on. Every manual item here is age-tracked via `qmembr ritual done <name>` and
+claims rest on. Every manual item here is age-tracked via `qmember ritual done <name>` and
 alarmed off-box (ADR 0017) — forgetting produces a nag, not a silent gap.
 
 ## The ranked survival list
@@ -24,7 +24,7 @@ Everything else below makes the system better; these three keep it alive.
 | Cadence | Task | Est. time | Ritual/check name |
 |---|---|---|---|
 | Continuous (automated) | Nightly backup + forget; nightly metadata restore-to-scratch; on-box healthcheck (RDAP domain expiry, DNS-vs-WAN, disk %, fs_degraded, ritual ages) | 0 (dead-man switched) | `backup-nightly`, `meta-restore`, `healthcheck` |
-| Monthly, one sitting (~60–90 min) | `restic check` + `--read-data-subset=n/12`; `qmembr verify`; btrfs scrub; review `/healthz`; deliberate update session (`update.sh`, ADR 0012); acknowledge the **monthly alert-path canary** (if it did not arrive, the alert channels are broken — fix that first) | 1–1.5 h | `monthly-session`, `alert-canary-ack` |
+| Monthly, one sitting (~60–90 min) | `restic check` + `--read-data-subset=n/12`; `qmember verify`; btrfs scrub; review `/healthz`; deliberate update session (`update.sh`, ADR 0012); acknowledge the **monthly alert-path canary** (if it did not arrive, the alert channels are broken — fix that first) | 1–1.5 h | `monthly-session`, `alert-canary-ack` |
 | ~6 weeks | Rotate/plug the USB restic disk | 10 min | `usb-rotate` (alarm >45 d) |
 | Quarterly | Plain-file leg: rsync from snapshot (no `--delete`), scrub the disk, swap at the relative's | ~1 h + drive | `plain-leg` (>140 d), `plain-leg-verify` |
 | Annual | **Restore drill** (bootstrap scratch box → restore → printed-QR scan → disk-pull degraded boot → LUKS envelope passphrase test → full `regenerate --force` timing → DRILL-LOG entry) | 1 day | `drill` (alarm >400 d) |

@@ -865,7 +865,7 @@ Worth stating explicitly in the runbook, because it tells future-you how much to
 - **Settings must display: app version, `versionCode`, build date, server URL, server API
   version, and last successful server contact.** This is the ground truth a debugging session in
   2031 starts from.
-- **Keep the released APK in the backup set.** `backend-stack.md` §8 backs up `/srv/qmembr/`
+- **Keep the released APK in the backup set.** `backend-stack.md` §8 backs up `/srv/qmember/`
   with restic; add a directory holding **each released APK plus its `mapping.txt` and the
   matching source tag**. If GitHub is gone in 2035, or the toolchain won't rebuild, the last APK
   known to work with the server is still recoverable from the archive. That costs a few MB and

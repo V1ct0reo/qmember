@@ -1,4 +1,4 @@
-# q-memb-r — Roadmap
+# Qmember — Roadmap
 
 **Status:** proposed, 2026-08-18. This is the path from "architecture drafted" to "a QR code
 is glued into a real photo album, backed by a system that will still serve it in 2046." Phases
@@ -59,7 +59,7 @@ ADR from prose into running code, on a throwaway domain if `example.invalid`/a t
 subdomain is all that's available yet.
 
 **Scope** (see `03-key-flows.md` §(a), (c) for the full sequence):
-- `qmembr` binary: public listener (GET-only) + admin listener (Tailscale-bound), socket-separated
+- `qmember` binary: public listener (GET-only) + admin listener (Tailscale-bound), socket-separated
   per ADR 0009.
 - tus-based upload finalise: SHA-256 verify, ffprobe type-whitelist gate, fsync-ordered
   write → rename → sidecar (ADR 0005/0006/0008).
@@ -69,7 +69,7 @@ subdomain is all that's available yet.
 - Server-rendered player page: native `<video>`/`<audio>`, range-request serving via
   `http.ServeContent`, external stylesheet, security headers + CSP (ADR 0006, Caddy config in
   `02-containers.md` §2.3).
-- SQLite index + `INDEX.csv`/`INDEX.html` writer; `qmembr reindex` and `qmembr verify` CLI
+- SQLite index + `INDEX.csv`/`INDEX.html` writer; `qmember reindex` and `qmember verify` CLI
   subcommands.
 - Browser upload page (`/admin/upload`) — **ships before the Android app**, per ADR 0008/0013
   and OQ #10; this is the ingest path M1 is tested against.
@@ -84,7 +84,7 @@ prove the data root is backupable; the scheduled/verified pipeline is M4).
 §2.10 and `03-key-flows.md` §(f) — these become the first CI jobs, not just manual checks):
 - [ ] Ingest crash-ordering test: a crash between rename and sidecar-write never yields a
       sidecar without durable media.
-- [ ] `qmembr reindex` rebuilds the SQLite index from sidecars alone, on every commit.
+- [ ] `qmember reindex` rebuilds the SQLite index from sidecars alone, on every commit.
 - [ ] Uppercase-path routing test: `GET /M/<UPPERCASE-SLUG>` resolves identically to lowercase.
 - [ ] ffprobe type-whitelist rejection test (an unidentifiable upload is rejected, not silently
       accepted).
@@ -202,9 +202,9 @@ end, on a scratch box — not when the scripts exist.
 `03-key-flows.md` §(d), not paraphrased, because a partial drill is a false-confidence drill):
 1. `bootstrap.sh` provisions a scratch box (spare mini-PC/VM) from nothing.
 2. `restic restore latest` populates it from the **offsite** backup, not the live box.
-3. `qmembr verify` reports 0 mismatches, 0 dangling rows, and **removed memories are still
+3. `qmember verify` reports 0 mismatches, 0 dangling rows, and **removed memories are still
    removed** (link state survived because it lives in sidecars, not the DB).
-4. `qmembr regenerate` gap-fills derivatives; a full `--force regenerate` is timed once and
+4. `qmember regenerate` gap-fills derivatives; a full `--force regenerate` is timed once and
    published as the honest worst-case RTO.
 5. **A phone, on the tailnet with a split-DNS override, scans a physically printed QR code
    from a real album against the restored scratch box — and it plays and seeks.** This is the
@@ -213,7 +213,7 @@ end, on a scratch box — not when the scripts exist.
 6. One mirror disk is pulled and the box boots degraded (`docs/ops/DISK-FAILURE.md`); the LUKS
    recovery passphrase from the sealed envelope is tested for real.
 7. A single memory is panic-restored from the offsite repo alone; wall-clock time recorded.
-8. Verdict and findings appended to `docs/ops/DRILL-LOG.md`; `qmembr ritual done drill` run so
+8. Verdict and findings appended to `docs/ops/DRILL-LOG.md`; `qmember ritual done drill` run so
    `/healthz` reflects it.
 
 **Additional M4 acceptance criteria:**

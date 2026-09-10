@@ -25,7 +25,7 @@ one-disk for years with every green light on.
 
 ## Decision
 
-- **btrfs, two-disk raid1 (data and metadata), `/srv/qmembr` as a subvolume.** Every document
+- **btrfs, two-disk raid1 (data and metadata), `/srv/qmember` as a subvolume.** Every document
   that said "ZFS/btrfs" now says btrfs; the dual phrasing is deleted.
 - ZFS is rejected for this box, not deferred. If a future maintainer insists on ZFS, this ADR
   obliges them to add: kernel pinning, zfs-dkms build verification before the reboot window, a

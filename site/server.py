@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""q-memb-r kickoff review site.
+"""Qmember kickoff review site.
 
 Serves the docs/ tree as a browsable site with inline annotations and an
 answer form for docs/OPEN-QUESTIONS.md. All owner input is persisted to
@@ -86,7 +86,7 @@ def atomic_write(path, data):
 
 def regen_feedback_md(fb):
     lines = [
-        "# q-memb-r — Owner feedback",
+        "# Qmember — Owner feedback",
         "",
         "_Generated from `FEEDBACK.json` by the kickoff review site (`site/server.py`)._",
         "_This file is the input for the next working session: it contains the owner's_",
@@ -133,7 +133,7 @@ def regen_feedback_md(fb):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "qmembr-review/1.0"
+    server_version = "qmember-review/1.0"
 
     def _send(self, code, body, ctype="application/json; charset=utf-8"):
         data = body if isinstance(body, bytes) else body.encode("utf-8")
@@ -194,5 +194,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
-    print(f"q-memb-r review site on http://0.0.0.0:{port} (root: {ROOT})")
+    print(f"Qmember review site on http://0.0.0.0:{port} (root: {ROOT})")
     srv.serve_forever()

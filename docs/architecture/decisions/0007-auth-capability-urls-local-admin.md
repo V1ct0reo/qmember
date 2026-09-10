@@ -79,7 +79,7 @@ only useful response") when gate/remove already existed.
   damage the archive. On `401` the app prompts re-pairing instead of looking broken.
 - **Logging rule, stated once, covering every sink:** no full slug in the Caddy access log
   (URI field hashed/elided — verify exact filter syntax against current Caddy docs when the
-  Caddyfile is written), qmembr's own logs, journald, tus metadata, or error pages. Retention
+  Caddyfile is written), qmember's own logs, journald, tus metadata, or error pages. Retention
   on any per-link counters is bounded. Admin-supplied titles/notes are plain text — HTML is
   never interpreted (CSP and type hardening: ADR 0006 / 02 §2.3).
 - **Accepted residual vectors, so nobody "fixes" them later with expiring links** (rejected

@@ -1,4 +1,4 @@
-# q-memb-r — 02: Containers & Components
+# Qmember — 02: Containers & Components
 
 **Status:** proposed (kickoff architecture 2026-08-18, revised same date after the review
 pass)
@@ -28,13 +28,13 @@ graph TB
 
     subgraph home [Home server - btrfs raid1, LUKS+TPM]
         CADDY[Caddy<br/>TLS + reverse proxy :443<br/>certs from lego DNS-01]
-        subgraph qmembr [qmembr - single static Go binary]
+        subgraph qmember [qmember - single static Go binary]
             PUB[Public listener<br/>127.0.0.1:8080<br/>GET-only viewer plane]
             ADM[Admin listener<br/>tailnet-IP:8081, TLS<br/>fail-closed bind<br/>admin + upload + API + /healthz]
             ING[Ingest pipeline<br/>tus assembly, ffprobe whitelist,<br/>in-memory transcode channel]
         end
         FFMPEG[ffmpeg / ffprobe<br/>sandboxed transient unit:<br/>media RO, no network]
-        DATA[(/srv/qmembr<br/>media + sidecars + INDEX.csv = truth<br/>SQLite = rebuildable index)]
+        DATA[(/srv/qmember<br/>media + sidecars + INDEX.csv = truth<br/>SQLite = rebuildable index)]
         HCHK[on-box healthcheck timer<br/>evaluates /healthz assertions,<br/>RDAP, DNS-vs-WAN -> pings HC]
     end
 
@@ -50,7 +50,7 @@ graph TB
     LAPTOP -- "session cookie, HTTPS" --> ADM
     ADM --> ING
     ING --> FFMPEG
-    qmembr --- DATA
+    qmember --- DATA
     MON -- "GET canary page/media, TLS expiry,<br/>assert /admin+/healthz are 404" --> CADDY
     HCHK -- "success/fail pings" --> HC
     home -- "nightly restic" --> HETZ
@@ -70,7 +70,7 @@ second pet server and is cut).
 
 ## 2. The components
 
-### 2.1 `qmembr` server — one static Go binary
+### 2.1 `qmember` server — one static Go binary
 
 | | |
 |---|---|
@@ -79,14 +79,14 @@ second pet server and is cut).
 | **Interfaces** | **Public listener** `127.0.0.1:8080` (behind Caddy), **GET-only**: `/m/{slug}`, `/m/{slug}/media`, `/m/{slug}/original`, `/m/{slug}/poster.jpg`, `/g/{slug}`. **Admin listener** tailnet-IP`:8081`, TLS (`tailscale cert`), fail-closed bind: `/admin/*`, `/api/v1/*` (auth, devices/pair, uploads [tus], memories [full-list sync], groups, links + `qr.svg`/`qr.png`, health incl. `backed_up_at`), `/healthz`. REST + JSON, curl-debuggable. |
 | **Replaceability** | Rewritable against two stable contracts: **`sidecar-schema.md`** and the URL scheme (ADRs 0002/0003). The binary itself sits in the backup set. |
 
-### 2.2 Data root `/srv/qmembr` — the actual system
+### 2.2 Data root `/srv/qmember` — the actual system
 
 | | |
 |---|---|
-| **Technology** | Plain filesystem on a **btrfs raid1 subvolume** (ADR 0018). JSON sidecar per memory (schema `qmembr/memory/v1` — `sidecar-schema.md`, includes the **slug**, SHA-256, and **link state**); `group.json` sidecars; SQLite (WAL, `synchronous=FULL`, single writer) as a rebuildable index. |
+| **Technology** | Plain filesystem on a **btrfs raid1 subvolume** (ADR 0018). JSON sidecar per memory (schema `qmember/memory/v1` — `sidecar-schema.md`, includes the **slug**, SHA-256, and **link state**); `group.json` sidecars; SQLite (WAL, `synchronous=FULL`, single writer) as a rebuildable index. |
 | **Layout** | `ARCHIVE-README.txt` (content frozen at ADR level: layout map, sidecar field table, how to play the files, slug lookup with and without the binary, domain/registrar/expiry, where plain disk + envelope live, restic repo URL + format version; CI asserts it exists and names the current schema version), `INDEX.csv` + `INDEX.html`, `media/YYYY/MM/<ULID>/original.<ext>+memory.json`, `groups/`, `derived/` (regenerable but **backed up** — ADR 0005), `db/`, `config/` (config.toml, Caddyfile, DDNS script, **`host/`**: systemd units + timers, backup + update scripts, `bootstrap.sh`, WireGuard fallback config, fstab notes), `var/` (incoming uploads [excluded], `snapshots/latest.db`, releases, caddy cert material, rituals/, logs [excluded]). |
-| **Secrets live OUTSIDE the data root:** root-owned 0600 `/etc/qmembr/secrets.env` (registrar/DDNS token, restic passwords, HC ping URLs), injected via systemd `EnvironmentFile=`. They are named in the migration runbook with their source (password manager / envelope) — the data root and every backup leg stay secret-free. |
-| **Responsibilities** | Being the system of record — including revocation (sidecar `link_state`). Originals are immutable, write-once. DB loss = `qmembr reindex`, not a disaster. |
+| **Secrets live OUTSIDE the data root:** root-owned 0600 `/etc/qmember/secrets.env` (registrar/DDNS token, restic passwords, HC ping URLs), injected via systemd `EnvironmentFile=`. They are named in the migration runbook with their source (password manager / envelope) — the data root and every backup leg stay secret-free. |
+| **Responsibilities** | Being the system of record — including revocation (sidecar `link_state`). Originals are immutable, write-once. DB loss = `qmember reindex`, not a disaster. |
 | **Interfaces** | POSIX. Readable by a human with a file manager in 2046. **The migration unit is this directory + `bootstrap.sh`:** an idempotent ~60-line script (packages, uid-2000 user, btrfs mount options, install units from `config/host/`, enable timers) — "the backup scripts were not in the backup" is the oldest failure in this genre, so every host-side file the box needs is either in `config/host/` or installed by it. The restore drill runs `bootstrap.sh` on the scratch box, so provisioning + restore is a *measured* number, not a guess. |
 
 ### 2.3 Caddy — reverse proxy for the public plane only
@@ -95,7 +95,7 @@ second pet server and is cut).
 |---|---|
 | **Technology** | Stock Caddy (distro package). No xcaddy custom builds. |
 | **Responsibilities** | TLS termination with **certs obtained by `lego` over DNS-01** (systemd timer, dead-man-switched; renewal is independent of port 80, the router forward, and the A record — ADR 0009), loaded via explicit `tls <cert> <key>`; HTTP/2; security headers: `Referrer-Policy: no-referrer`, HSTS, nosniff, `X-Robots-Tag: noindex`, and the **specified CSP** — `default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'` (external stylesheet committed to now, because inline `<style>` would force `'unsafe-inline'` and gut the policy); streaming media unbuffered (`flush_interval -1`), never compressing media; access logs with the **URI field hashed/elided** (no full slugs — ADR 0007), rotated in the data root with explicit `roll_size`/`roll_keep`. |
-| **Interfaces** | :80/:443 public → `127.0.0.1:8080`. Cert material under `/srv/qmembr/var/caddy` so restores carry a valid certificate. Rate limiting on slug misses is in-app; the public plane's coarse egress/request alarm feeds `/healthz`. `/admin` is never proxied here — written prohibition (ADR 0007). |
+| **Interfaces** | :80/:443 public → `127.0.0.1:8080`. Cert material under `/srv/qmember/var/caddy` so restores carry a valid certificate. Rate limiting on slug misses is in-app; the public plane's coarse egress/request alarm feeds `/healthz`. `/admin` is never proxied here — written prohibition (ADR 0007). |
 
 ### 2.4 Android app — capture & upload client
 
@@ -109,7 +109,7 @@ second pet server and is cut).
 
 ### 2.5 Browser upload page — the app's permanent hedge
 
-Part of the qmembr admin plane, **built before the Android app**. Plain HTML + minimal JS tus
+Part of the qmember admin plane, **built before the Android app**. Plain HTML + minimal JS tus
 client on `/admin/upload`, tailnet-only, HTTPS. It fills the archive from day one, is the
 right tool for the 40-clip backlog import (no FGS caps), works from any device, and keeps the
 native app genuinely replaceable forever. (Its tus calls to `/api/v1/uploads` are
@@ -118,7 +118,7 @@ authenticated by the session cookie, which is listener-scoped `Path=/` — the k
 
 ### 2.6 Admin plane
 
-The web admin UI inside qmembr (server-rendered, session cookie, optional TOTP): create/edit
+The web admin UI inside qmember (server-rendered, session cookie, optional TOTP): create/edit
 memories and groups; manage link state (activate / mark removed — sidecar-first, ADR 0005),
 including **bulk actions by group and by print batch** (the leak-response unit); pair and
 revoke devices; print label sheets (`/admin/print`, browser `@page` CSS) with the
@@ -129,7 +129,7 @@ view `/healthz`; trigger `verify`/`regenerate`. Reached only via Tailscale over 
 
 ### 2.7 Runtime wrapper — systemd, and nothing else
 
-One systemd unit (`ProtectSystem=strict`, single `ReadWritePaths=/srv/qmembr`,
+One systemd unit (`ProtectSystem=strict`, single `ReadWritePaths=/srv/qmember`,
 `After=tailscaled.service`), distro ffmpeg, stock Caddy. The transcode child runs in a
 further-hardened transient unit: **`media/` read-only**, `IPAddressDeny=any`,
 `NoNewPrivileges`, `PrivateTmp`, `PrivateDevices` (+ render node for VAAPI),
@@ -157,7 +157,7 @@ Exclusions (committed list, ADR 0011): `var/incoming/`, `var/snapshots/` (except
 `latest.db`), `var/log/`. **Kept:** `db/`, `config/` (secret-free), `var/caddy/`,
 `var/releases/`, `derived/`. Retention: nightly `restic forget --keep-daily 14
 --keep-weekly 8 --keep-monthly 24 --keep-yearly 20` (no `--prune`); prune is annual.
-Verification: monthly session — `restic check` + `--read-data-subset=n/12` + `qmembr verify`
+Verification: monthly session — `restic check` + `--read-data-subset=n/12` + `qmember verify`
 + btrfs scrub; nightly metadata-only restore-to-scratch on the home box from the offsite
 repo; **annual full restore drill** ending with a phone scanning a real printed QR against
 the restored box (incl. `bootstrap.sh` provisioning, disk-pull, and whole-archive
@@ -170,7 +170,7 @@ the restored box (incl. `bootstrap.sh` provisioning, disk-pull, and whole-archiv
 - A **hosted uptime monitor**: canary page (synthetic memory) returns 200 + expected content,
   its small media asset fetches, TLS expiry alert, and the **negative check** — `/admin` and
   `/healthz` must be 404 from the internet.
-- **Healthchecks.io** dead-man switches on every scheduled job **and, via `qmembr ritual
+- **Healthchecks.io** dead-man switches on every scheduled job **and, via `qmember ritual
   done <name>` age assertions, every manual ritual** (USB rotation, plain-leg rotation +
   verify, envelope check, domain confirmation, drill). The **on-box healthcheck timer**
   evaluates all `/healthz` assertions (backup/scrub ages, `fs_degraded`,
@@ -183,7 +183,7 @@ the restored box (incl. `bootstrap.sh` provisioning, disk-pull, and whole-archiv
   the home box, or anything self-hosted.
 
 Alerts to two channels, one pinging the phone. **No Prometheus/Grafana/Loki**;
-`journalctl -u qmembr` (capped `SystemMaxUse=`) is the log strategy.
+`journalctl -u qmember` (capped `SystemMaxUse=`) is the log strategy.
 
 ### 2.10 CI / release plane (GitHub)
 

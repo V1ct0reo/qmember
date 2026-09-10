@@ -23,9 +23,9 @@ recorded in each sidecar, and the fact that derived output drift is never data l
 ## Decision
 
 - **One wrapper: systemd unit + static Go binary** (`ProtectSystem=strict`, one
-  `ReadWritePaths=/srv/qmembr`; the transcode child is further confined per ADR 0006 §9),
+  `ReadWritePaths=/srv/qmember`; the transcode child is further confined per ADR 0006 §9),
   distro ffmpeg, stock Caddy. All host-side unit/timer files live in
-  `/srv/qmembr/config/host/` and are installed by `bootstrap.sh` (02 §2.2) — the wrapper is
+  `/srv/qmember/config/host/` and are installed by `bootstrap.sh` (02 §2.2) — the wrapper is
   part of the migration unit.
 - **Release artifacts: raw linux/amd64+arm64 binaries + `SHA256SUMS` + the APK.** No
   container image is built, published, or backed up. GHCR, multi-arch buildx, image Trivy

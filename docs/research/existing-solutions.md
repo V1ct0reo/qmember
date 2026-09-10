@@ -7,7 +7,7 @@ marked `unverified`.
 
 ## 1. The question
 
-Does anything off the shelf already deliver q-memb-r's core loop?
+Does anything off the shelf already deliver Qmember's core loop?
 
 > upload video/audio → group into collections → mint a **stable public share link** suitable for a
 > **printed QR code** → link holder gets playback + download — and it still works in 2046.
@@ -87,7 +87,7 @@ video around every voice recording is adopting the wrong model on purpose.
 2 cores, 8 GB / 4 cores recommended, across four containers including Postgres with the VectorChord
 vector extension ([requirements](https://docs.immich.app/install/requirements/)). You can drop
 ~1–2 GB by setting `IMMICH_MACHINE_LEARNING_ENABLED=false`, at the cost of the search features that
-are Immich's main reason to exist. That budget buys CLIP semantic search over 100k photos. q-memb-r
+are Immich's main reason to exist. That budget buys CLIP semantic search over 100k photos. Qmember
 has, realistically, a few hundred assets that are already deliberately organised by the owner. You
 would be paying the running cost of a search engine you don't need.
 
@@ -224,7 +224,7 @@ has a built-in audio player with playlist support and a video player, generates 
 speaks HTTP, WebDAV, FTP/SFTP and TFTP. Uploads are accelerated and resumable — which matters when
 an Android phone is pushing a 400 MB clip over flaky mobile data.
 
-The property that makes it interesting for q-memb-r is **URLs are filesystem paths**, and access
+The property that makes it interesting for Qmember is **URLs are filesystem paths**, and access
 tokens are *derived*, not stored:
 
 > Dirkeys are generated based on another salt (`--dk-salt`) + filesystem-path, and the key does not
@@ -479,7 +479,7 @@ None on the critical path, but:
   custom UI ever breaks. Keep it off the public internet (§4.7 CVEs) and treat its dirkey scheme as
   a nice-to-have, not the printed URL.
 - **Immich** as a *separate*, non-authoritative convenience for the owner's own photo library, if
-  wanted. It must not know about q-memb-r's codes.
+  wanted. It must not know about Qmember's codes.
 - **Nextcloud's Android app** as a stopgap upload transport (WebDAV into the ingest directory) if
   you want to defer the Android build and start filling the archive now. WebDAV ingest is worth
   supporting on its own merits — it means *any* WebDAV client can be the uploader, which is another

@@ -27,7 +27,7 @@ never, run in an emergency.
   dropped as speculative (write it then, if "never" ever fails).
 - **CI migrates real fixtures:** a small DB fixture per released schema version, each
   migrated to head, including the oldest→head chain (skipping four releases is normal for a
-  single instance, not an edge case). `qmembr reindex` tested on every commit as the ultimate
+  single instance, not an edge case). `qmember reindex` tested on every commit as the ultimate
   escape hatch.
 - **Host OS:** `unattended-upgrades` for the security pocket only (the opposite trade-off is
   correct there) + scheduled reboot window — safe by construction because the storage stack

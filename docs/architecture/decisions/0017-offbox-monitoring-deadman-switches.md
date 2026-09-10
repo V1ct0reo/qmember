@@ -43,7 +43,7 @@ alerts still arrive, and nothing forbade circular channels.
   (`rdap.verisign.com` for .com) for the registration's expiration event and feeds
   `domain_expires_days`, alerting at 120/90/60/30 days. Paired with the registrar-side
   mitigations in ADR 0002 (rolling top-up, prepaid balance, registrar lock, dual mailboxes).
-- **Every manual ritual gets the drill's nag mechanism, generalised:** `qmembr ritual done
+- **Every manual ritual gets the drill's nag mechanism, generalised:** `qmember ritual done
   <name>` writes a timestamp under `var/rituals/`; `/healthz` exposes each as an age; the
   healthcheck asserts thresholds:
   `usb_backup_age_days` (>45) · `plain_leg_age_days` (>140) · `plain_leg_verified_age_days`

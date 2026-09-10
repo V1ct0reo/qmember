@@ -13,7 +13,7 @@ on Android is replaceable in ~200 lines if it ever dies.
 
 ## Decision
 
-- Embed **tus/tusd v2 as a library** in the qmembr binary (shares auth + ingest pipeline);
+- Embed **tus/tusd v2 as a library** in the qmember binary (shares auth + ingest pipeline);
   uploads land in `var/incoming/` (excluded from backup) until finalised.
 - Client computes **SHA-256 while recording**; server verifies after assembly and rejects on
   mismatch — caught at the only moment the original exists in two places. The hash is the

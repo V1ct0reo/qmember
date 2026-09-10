@@ -1,4 +1,4 @@
-# q-memb-r — Project Brief
+# Qmember — Project Brief
 
 ## Vision
 
@@ -6,7 +6,7 @@ A lightweight, self-hosted system for capturing and preserving **memories that d
 in a photo album**: video clips, audio recordings, and potentially other media.
 
 **The core use case:** the owner creates physical photo albums. Some memories exist only
-as video or audio and cannot be pasted onto a page. q-memb-r stores those media files and
+as video or audio and cannot be pasted onto a page. Qmember stores those media files and
 generates a **QR code per memory (or per group/batch of memories)**. The QR code is printed
 and glued into the album next to the related photos. Scanning it opens a shareable link
 where the memory can be played back, reviewed, and downloaded.
