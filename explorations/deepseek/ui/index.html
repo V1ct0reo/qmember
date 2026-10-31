@@ -1,0 +1,2294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Qmember — prototype</title>
+<style>
+/* ============================================================
+   Qmember prototype — one file, no external resources.
+   Reference viewport 390 × 844. All state lives in memory.
+   ============================================================ */
+
+:root{
+  --bg:#F2ECE2;
+  --surface:#FFFDF8;
+  --surface2:#F8F2E8;
+  --ink:#1B1815;
+  --muted:#6E6459;
+  --line:#E3D8C8;
+  --accent:#2E5B4E;
+  --accent-ink:#F6F1E7;
+  --terra:#A6512F;
+  --brass:#94743B;
+  --shadow:0 1px 2px rgba(40,30,20,.05), 0 10px 28px -16px rgba(40,30,20,.22);
+  --serif:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --r:18px;
+  --r-sm:12px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#12100E;
+    --surface:#1C1916;
+    --surface2:#252019;
+    --ink:#F3ECE1;
+    --muted:#A79A8A;
+    --line:#352E26;
+    --accent:#8FBFAC;
+    --accent-ink:#11211C;
+    --terra:#E08A63;
+    --brass:#C9A46A;
+    --shadow:0 1px 2px rgba(0,0,0,.3), 0 12px 30px -18px rgba(0,0,0,.7);
+  }
+}
+
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%}
+body{
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:15px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+::selection{background:var(--accent);color:var(--accent-ink)}
+
+.app{
+  height:100vh;
+  height:100dvh;
+  max-width:430px;
+  margin:0 auto;
+  display:flex;
+  flex-direction:column;
+  background:var(--bg);
+  position:relative;
+  overflow:hidden;
+}
+@media (min-width:600px){
+  .app{box-shadow:0 0 0 1px var(--line), 0 40px 90px -50px rgba(0,0,0,.45)}
+}
+.main{
+  flex:1;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:0 16px 28px;
+  scrollbar-width:thin;
+}
+.main::-webkit-scrollbar{width:0}
+.pubmain{padding:0 0 0;display:flex;flex-direction:column}
+
+/* ---------- top bars ---------- */
+.top{
+  flex:none;
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  gap:12px;
+  padding:calc(18px + env(safe-area-inset-top)) 16px 10px;
+}
+.eyebrow{
+  margin:0 0 3px;
+  font-size:10.5px;
+  letter-spacing:.15em;
+  text-transform:uppercase;
+  color:var(--muted);
+}
+h1{
+  margin:0;
+  font-family:var(--serif);
+  font-weight:600;
+  font-size:29px;
+  line-height:1.04;
+  letter-spacing:-.012em;
+}
+h2{
+  margin:0 0 10px;
+  font-family:var(--serif);
+  font-weight:600;
+  font-size:20px;
+  letter-spacing:-.01em;
+}
+h3{
+  margin:0 0 8px;
+  font-size:12px;
+  letter-spacing:.09em;
+  text-transform:uppercase;
+  color:var(--muted);
+  font-weight:650;
+}
+.backbar{
+  flex:none;
+  display:flex;
+  align-items:center;
+  gap:4px;
+  padding:calc(8px + env(safe-area-inset-top)) 8px 4px;
+}
+.backbtn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  min-height:44px;
+  padding:0 10px;
+  border:0;
+  background:transparent;
+  color:var(--muted);
+  font-size:13.5px;
+}
+.backbtn .ic{width:19px;height:19px}
+.pubbar{
+  flex:none;
+  display:flex;
+  align-items:center;
+  gap:7px;
+  padding:calc(9px + env(safe-area-inset-top)) 14px 9px;
+  background:var(--surface2);
+  border-bottom:1px solid var(--line);
+  color:var(--muted);
+}
+.pubbar .ic{width:13px;height:13px;flex:none}
+.pubbar .url{
+  font-family:var(--mono);
+  font-size:11px;
+  letter-spacing:.01em;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.pubbar .brand{
+  margin-left:auto;
+  font-family:var(--serif);
+  font-size:11px;
+  letter-spacing:.06em;
+  color:var(--accent);
+}
+
+/* ---------- tabs ---------- */
+.tabs{
+  flex:none;
+  display:flex;
+  background:var(--surface);
+  border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom);
+}
+.tab{
+  flex:1;
+  min-height:60px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:3px;
+  border:0;
+  background:transparent;
+  color:var(--muted);
+  font-size:10px;
+  letter-spacing:.03em;
+}
+.tab .ic{width:22px;height:22px}
+.tab.on{color:var(--accent)}
+.tab.on .ic{stroke-width:1.9}
+
+/* ---------- generic ---------- */
+.card{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--r);
+  box-shadow:var(--shadow);
+  padding:16px;
+  margin:0 0 14px;
+}
+.card.tight{padding:12px}
+.row{display:flex;align-items:center;gap:12px}
+.spread{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.stack{display:flex;flex-direction:column;gap:10px}
+.mt{margin-top:14px}
+.mb{margin-bottom:14px}
+.muted{color:var(--muted)}
+.fine{font-size:11.5px;line-height:1.5;color:var(--muted)}
+.mono{font-family:var(--mono)}
+.hr{height:1px;background:var(--line);margin:14px 0;border:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+.search{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  height:46px;
+  padding:0 12px;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:14px;
+  margin:4px 0 10px;
+}
+.search .ic{width:18px;height:18px;color:var(--muted);flex:none}
+.search input{
+  flex:1;
+  min-width:0;
+  border:0;
+  outline:0;
+  background:transparent;
+  font-size:15px;
+}
+.search input::placeholder{color:var(--muted);opacity:.75}
+
+.chips{
+  display:flex;
+  gap:7px;
+  overflow-x:auto;
+  padding:2px 0 12px;
+  scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;
+  -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);
+  mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);
+}
+.chips::-webkit-scrollbar{display:none}
+.chip{
+  flex:none;
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  min-height:34px;
+  padding:0 12px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:var(--surface);
+  color:var(--muted);
+  font-size:12.5px;
+  white-space:nowrap;
+}
+.chip.on{
+  background:var(--ink);
+  border-color:var(--ink);
+  color:var(--bg);
+}
+.chip .n{font-size:10.5px;opacity:.65}
+
+.badge{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:3px 7px;
+  border-radius:6px;
+  border:1px solid var(--line);
+  background:var(--surface2);
+  color:var(--muted);
+  font-size:10px;
+  letter-spacing:.02em;
+  white-space:nowrap;
+}
+.badge .ic{width:11px;height:11px}
+.badge.warn{color:var(--terra);border-color:#a6512f55;background:#a6512f0d}
+.badge.ok{color:var(--accent);border-color:#2e5b4e44;background:#2e5b4e0d}
+.badge.brass{color:var(--brass);border-color:#94743b55;background:#94743b0d}
+.badge.danger{color:var(--terra);border-color:#a6512f66;background:#a6512f14}
+.badges{display:flex;gap:5px;flex-wrap:wrap}
+
+.btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  min-height:46px;
+  padding:0 16px;
+  border-radius:13px;
+  border:1px solid var(--line);
+  background:var(--surface);
+  color:var(--ink);
+  font-size:14px;
+  font-weight:600;
+  text-decoration:none;
+}
+.btn .ic{width:18px;height:18px}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--terra);border-color:#a6512f44;background:transparent}
+.btn.block{width:100%}
+.btn.small{min-height:38px;font-size:13px;border-radius:11px;padding:0 12px}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap}
+.btnrow .btn{flex:1;min-width:130px}
+
+.linkbtn{
+  border:0;
+  background:none;
+  padding:0;
+  color:var(--accent);
+  font-size:12.5px;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+
+/* ---------- memory rows ---------- */
+.mlist{display:flex;flex-direction:column}
+.mrow{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  width:100%;
+  padding:9px 4px;
+  border:0;
+  border-radius:14px;
+  background:transparent;
+  text-align:left;
+  color:inherit;
+}
+.mrow:active{background:var(--surface2)}
+.thumb{
+  width:62px;
+  height:62px;
+  flex:none;
+  border-radius:14px;
+  overflow:hidden;
+  position:relative;
+  display:grid;
+  place-items:center;
+  color:#fff;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
+}
+.thumb:after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:
+    radial-gradient(120% 90% at 20% 0%, rgba(255,255,255,.16), transparent 55%),
+    repeating-linear-gradient(115deg, rgba(255,255,255,.035) 0 2px, transparent 2px 5px);
+  pointer-events:none;
+}
+.thumb .ic{width:24px;height:24px;opacity:.92;position:relative;z-index:1}
+.thumb .wave{display:flex;align-items:center;gap:2px;width:72%;height:44%;position:relative;z-index:1}
+.thumb .wave span{flex:1;background:currentColor;border-radius:1px;min-width:1px;opacity:.9}
+.thumb.k-video{background:linear-gradient(150deg,#294840,#0B1512)}
+.thumb.k-audio{background:linear-gradient(150deg,#4A342A,#170F0B)}
+.thumb.k-image{background:linear-gradient(150deg,#D8C6A8,#9C8667);color:#2C2318}
+.mbody{flex:1;min-width:0}
+.mtitle{
+  display:block;
+  font-size:14.5px;
+  font-weight:600;
+  line-height:1.25;
+  letter-spacing:-.005em;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.mmeta{
+  display:block;
+  margin-top:2px;
+  font-size:11.5px;
+  color:var(--muted);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.mrow .badges{margin-top:5px}
+.mrow .chev{width:16px;height:16px;color:var(--muted);flex:none;opacity:.6}
+
+/* ---------- hero / player ---------- */
+.hero{
+  position:relative;
+  aspect-ratio:16/10;
+  border-radius:20px;
+  overflow:hidden;
+  display:grid;
+  place-items:center;
+  margin:2px 0 16px;
+  background:linear-gradient(155deg,#243E37,#0A1210);
+  color:#F6F1E7;
+}
+.hero.k-audio{background:linear-gradient(155deg,#3E2C23,#150E0A)}
+.hero.k-image{background:linear-gradient(155deg,#E4D5BD,#B39C7C);color:#2C2318}
+.hero:after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:
+    radial-gradient(80% 60% at 30% 10%, rgba(255,255,255,.12), transparent 60%),
+    repeating-linear-gradient(115deg, rgba(255,255,255,.03) 0 2px, transparent 2px 6px);
+  pointer-events:none;
+}
+.hero .playbtn{
+  width:66px;
+  height:66px;
+  border-radius:50%;
+  border:0;
+  background:rgba(255,255,255,.94);
+  color:#14110E;
+  display:grid;
+  place-items:center;
+  box-shadow:0 8px 30px rgba(0,0,0,.32);
+  position:relative;
+  z-index:2;
+}
+.hero .playbtn .ic{width:27px;height:27px;margin-left:2px}
+.hero .cap{
+  position:absolute;
+  left:14px;
+  bottom:12px;
+  z-index:2;
+  font-size:10.5px;
+  letter-spacing:.1em;
+  text-transform:uppercase;
+  opacity:.72;
+}
+.hero .bigwave{
+  position:absolute;
+  left:12%;
+  top:31%;
+  display:flex;
+  align-items:center;
+  gap:3px;
+  width:76%;
+  height:38%;
+  opacity:.55;
+  z-index:1;
+}
+.hero .bigwave span{flex:1;background:currentColor;border-radius:2px;min-width:1px}
+.hero .mono-big{
+  font-family:var(--serif);
+  font-size:52px;
+  letter-spacing:.02em;
+  opacity:.55;
+  position:relative;
+  z-index:1;
+}
+.playerbar{
+  position:absolute;
+  left:14px;
+  right:14px;
+  bottom:34px;
+  height:3px;
+  border-radius:2px;
+  background:rgba(255,255,255,.22);
+  overflow:hidden;
+  z-index:2;
+}
+.playerbar i{
+  display:block;
+  height:100%;
+  width:0;
+  background:currentColor;
+  animation:grow 24s linear forwards;
+}
+@keyframes grow{to{width:100%}}
+
+/* ---------- detail ---------- */
+.dtitle{
+  font-family:var(--serif);
+  font-size:26px;
+  line-height:1.14;
+  letter-spacing:-.015em;
+  margin:0 0 6px;
+  font-weight:600;
+}
+.dmeta{font-size:12.5px;color:var(--muted);margin:0 0 10px}
+.people{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 0}
+.person{
+  border:1px solid var(--line);
+  background:var(--surface2);
+  border-radius:999px;
+  padding:5px 10px;
+  font-size:12px;
+  color:var(--ink);
+}
+.note{
+  font-family:var(--serif);
+  font-size:16.5px;
+  line-height:1.55;
+  margin:14px 0;
+  color:var(--ink);
+}
+.fold{
+  border-top:1px solid var(--line);
+  padding-top:10px;
+  margin-top:10px;
+}
+.fold summary{
+  cursor:pointer;
+  font-size:12px;
+  color:var(--muted);
+  letter-spacing:.04em;
+  text-transform:uppercase;
+}
+.fold p{
+  font-size:13.5px;
+  line-height:1.6;
+  color:var(--muted);
+  margin:10px 0 0;
+}
+.kv{
+  display:grid;
+  grid-template-columns:104px 1fr;
+  gap:7px 10px;
+  font-size:12.5px;
+}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+
+/* ---------- QR / label ---------- */
+.qrpanel{display:flex;gap:14px;align-items:center}
+.qrbox{
+  width:128px;
+  flex:none;
+  background:#fff;
+  border-radius:10px;
+  padding:7px;
+  box-shadow:0 1px 3px rgba(0,0,0,.14);
+}
+.qrbox.big{width:100%;max-width:270px;padding:12px;margin:0 auto}
+.qr{width:100%;height:auto;display:block}
+.qrinfo{flex:1;min-width:0}
+.qrlink{
+  font-family:var(--mono);
+  font-size:10.5px;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+  color:var(--muted);
+  margin:0 0 8px;
+}
+.labelpaper{
+  background:#fff;
+  color:#14110E;
+  border-radius:3px;
+  padding:12px;
+  width:100%;
+  max-width:230px;
+  margin:0 auto;
+  box-shadow:0 1px 2px rgba(0,0,0,.16), 0 14px 34px -14px rgba(0,0,0,.3);
+}
+.labelpaper .qrwrap{background:#fff}
+.labelpaper .lcode{
+  font-family:var(--mono);
+  font-size:10px;
+  letter-spacing:.055em;
+  line-height:1.35;
+  margin-top:8px;
+  word-break:break-all;
+  color:#14110E;
+}
+.labelpaper .ldomain{
+  font-family:var(--mono);
+  font-size:8.5px;
+  letter-spacing:.08em;
+  color:#5A5248;
+  margin-top:3px;
+}
+.labelpaper .lstrip{
+  height:22px;
+  border:1px dashed #C9BFB0;
+  border-radius:2px;
+  margin-top:7px;
+  display:grid;
+  place-items:center;
+  font-size:6px;
+  letter-spacing:.14em;
+  text-transform:uppercase;
+  color:#B3A695;
+}
+.labelpaper .lmeta{
+  margin-top:5px;
+  font-size:6.5px;
+  letter-spacing:.07em;
+  color:#6B6258;
+  display:flex;
+  justify-content:space-between;
+  gap:6px;
+}
+.labelpaper.big{max-width:290px;padding:16px}
+.labelpaper.big .lcode{font-size:11px;letter-spacing:.045em}
+.labelpaper.big .ldomain{font-size:10px}
+.labelpaper.big .lstrip{height:30px;font-size:7px}
+.labelpaper.big .lmeta{font-size:7.5px}
+.sheetwrap{
+  background:#E9E2D6;
+  border-radius:16px;
+  padding:18px 12px 14px;
+  margin:0 0 14px;
+  border:1px solid var(--line);
+}
+@media (prefers-color-scheme: dark){
+  .sheetwrap{background:#241F19}
+}
+.sheethead{
+  display:flex;
+  justify-content:space-between;
+  font-family:var(--mono);
+  font-size:9px;
+  letter-spacing:.06em;
+  color:#6B6258;
+  margin:0 auto 10px;
+  max-width:230px;
+  text-transform:uppercase;
+}
+.cutline{
+  border-top:1px dashed #B9AD9C;
+  margin:10px auto;
+  max-width:230px;
+}
+
+/* ---------- album ---------- */
+.albumcard{
+  display:block;
+  width:100%;
+  text-align:left;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--r);
+  box-shadow:var(--shadow);
+  padding:16px;
+  margin:0 0 12px;
+  color:inherit;
+}
+.albumtitle{
+  font-family:var(--serif);
+  font-size:21px;
+  font-weight:600;
+  letter-spacing:-.01em;
+  line-height:1.15;
+}
+.albummeta{font-size:11.5px;color:var(--muted);margin-top:3px}
+.stackrow{display:flex;gap:5px;margin-top:12px}
+.minipage{
+  width:36px;
+  height:46px;
+  border-radius:4px;
+  background:var(--surface2);
+  border:1px solid var(--line);
+  display:grid;
+  place-items:center;
+  font-family:var(--serif);
+  font-size:11px;
+  color:var(--muted);
+}
+.minipage.has{background:#EFE6D6;color:#5A4A36;border-color:#D8C8B0}
+@media (prefers-color-scheme:dark){
+  .minipage.has{background:#2E2820;color:#D8C8B0;border-color:#443A2E}
+}
+.prow{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  width:100%;
+  padding:13px 2px;
+  border:0;
+  border-bottom:1px solid var(--line);
+  background:transparent;
+  text-align:left;
+  color:inherit;
+}
+.prow:last-child{border-bottom:0}
+.pnum{
+  width:36px;
+  height:46px;
+  flex:none;
+  border-radius:4px;
+  background:var(--surface2);
+  border:1px solid var(--line);
+  display:grid;
+  place-items:center;
+  font-family:var(--serif);
+  font-size:12px;
+  color:var(--muted);
+}
+.pbody{flex:1;min-width:0}
+.ptitle{display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pmeta{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.prow .chev{width:16px;height:16px;color:var(--muted);flex:none;opacity:.6}
+
+/* ---------- notices / warnings ---------- */
+.notice{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  width:100%;
+  text-align:left;
+  background:#A6512F0A;
+  border:1px solid #A6512F33;
+  border-radius:14px;
+  padding:11px 12px;
+  color:var(--terra);
+  font-size:12.5px;
+  margin:0 0 12px;
+}
+.notice .ic{width:18px;height:18px;flex:none}
+.notice b{font-weight:650}
+.warnbox{
+  border:1px solid #A6512F40;
+  background:#A6512F0A;
+  border-radius:14px;
+  padding:12px 13px;
+  margin:0 0 12px;
+  font-size:12.5px;
+  line-height:1.5;
+}
+.warnbox.ok{border-color:#2E5B4E33;background:#2E5B4E08}
+.warnbox ul{margin:6px 0 0;padding-left:18px}
+.warnbox li{margin:2px 0}
+
+/* ---------- forms ---------- */
+.form{display:flex;flex-direction:column;gap:15px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field > label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.input,select,textarea{
+  width:100%;
+  border:1px solid var(--line);
+  background:var(--surface);
+  border-radius:12px;
+  padding:12px 13px;
+  font-size:15px;
+  outline:0;
+  min-height:46px;
+}
+textarea{min-height:84px;resize:vertical;line-height:1.45}
+.input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px #2e5b4e1f}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 20px,calc(100% - 13px) 20px;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+.seg{display:flex;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.seg label{flex:1;position:relative}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg span{
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  height:38px;border-radius:9px;font-size:13px;color:var(--muted);
+}
+.seg span .ic{width:16px;height:16px}
+.seg input:checked + span{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.stickycta{
+  position:sticky;
+  bottom:0;
+  padding:12px 0 calc(10px + env(safe-area-inset-bottom));
+  background:linear-gradient(180deg,transparent,var(--bg) 34%);
+}
+.check{
+  display:flex;
+  gap:10px;
+  align-items:flex-start;
+  font-size:13px;
+  line-height:1.4;
+}
+.check input{margin-top:3px;width:18px;height:18px;accent-color:var(--accent);flex:none}
+
+/* ---------- timeline ---------- */
+.tl{list-style:none;margin:4px 0 0;padding:0}
+.tl li{
+  position:relative;
+  margin-left:4px;
+  padding:0 0 14px 18px;
+  border-left:1px solid var(--line);
+  font-size:12.5px;
+}
+.tl li:last-child{border-left-color:transparent;padding-bottom:0}
+.tl li:before{
+  content:"";
+  position:absolute;
+  left:-4px;
+  top:4px;
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:var(--accent);
+}
+.tl li.off:before{background:var(--line)}
+.tl b{display:block;font-size:12.5px;font-weight:600}
+.tl span{color:var(--muted);font-size:11.5px}
+
+/* ---------- viewer ---------- */
+.pubwrap{padding:22px 18px 8px}
+.pubeyebrow{
+  margin:0 0 6px;
+  font-size:10.5px;
+  letter-spacing:.15em;
+  text-transform:uppercase;
+  color:var(--muted);
+}
+.pubh1{
+  font-family:var(--serif);
+  font-size:30px;
+  line-height:1.1;
+  letter-spacing:-.015em;
+  font-weight:600;
+  margin:0 0 8px;
+}
+.pubmeta{font-size:12.5px;color:var(--muted);margin:0 0 18px}
+.vrow{
+  display:flex;
+  align-items:center;
+  gap:13px;
+  width:100%;
+  padding:12px 0;
+  border:0;
+  border-bottom:1px solid var(--line);
+  background:transparent;
+  text-align:left;
+  color:inherit;
+}
+.vrow:last-child{border-bottom:0}
+.vrow .thumb{width:70px;height:54px;border-radius:9px}
+.vrow .vtitle{display:block;font-size:14.5px;font-weight:600;line-height:1.25}
+.vrow .vmeta{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.vrow .chev{width:17px;height:17px;color:var(--muted);opacity:.6;flex:none}
+.pubfoot{
+  margin-top:auto;
+  padding:26px 18px calc(30px + env(safe-area-inset-bottom));
+  text-align:center;
+  color:var(--muted);
+  font-size:12px;
+  line-height:1.55;
+}
+.pubfoot p{margin:0 0 10px}
+.pubfoot .linkbtn{font-size:12px}
+.viewerbody{padding:0 18px 10px}
+.viewerbody .hero{margin-top:4px;border-radius:14px}
+.dlbtn{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  width:100%;min-height:48px;border-radius:13px;border:1px solid var(--line);
+  background:var(--surface);color:var(--ink);font-size:14px;font-weight:600;text-decoration:none;
+}
+.dlbtn .ic{width:18px;height:18px;flex:none}
+.removed{
+  flex:1;
+  min-height:72vh;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  padding:40px 30px;
+  gap:14px;
+}
+.removed .mark{
+  width:54px;height:54px;border-radius:50%;
+  border:1px solid var(--line);
+  display:grid;place-items:center;color:var(--muted);
+  background:var(--surface);
+}
+.removed .mark .ic{width:24px;height:24px}
+.removed h2{font-size:24px;margin:0}
+.removed p{font-size:13.5px;color:var(--muted);margin:0;max-width:260px;line-height:1.55}
+
+/* ---------- empty ---------- */
+.empty{
+  text-align:center;
+  padding:38px 20px;
+  color:var(--muted);
+}
+.empty .ic{width:30px;height:30px;opacity:.5;margin-bottom:10px}
+.empty h3{color:var(--ink);text-transform:none;letter-spacing:0;font-family:var(--serif);font-size:18px;margin-bottom:6px}
+.empty p{font-size:13px;margin:0 auto;max-width:250px;line-height:1.55}
+
+/* ---------- sheet / modal ---------- */
+.scrim{
+  position:absolute;
+  inset:0;
+  z-index:60;
+  background:rgba(18,14,10,.48);
+  display:flex;
+  align-items:flex-end;
+  animation:fade .15s ease;
+}
+.sheet{
+  width:100%;
+  max-height:82%;
+  overflow-y:auto;
+  background:var(--surface);
+  border-radius:22px 22px 0 0;
+  padding:18px 16px calc(16px + env(safe-area-inset-bottom));
+  box-shadow:0 -10px 40px rgba(0,0,0,.25);
+  animation:up .2s cubic-bezier(.2,.7,.2,1);
+}
+.sheet .grab{width:38px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 14px}
+.pickrow{
+  display:flex;align-items:center;gap:12px;width:100%;
+  padding:11px 4px;border:0;border-bottom:1px solid var(--line);
+  background:transparent;text-align:left;color:inherit;
+}
+.pickrow:last-child{border-bottom:0}
+.pickrow .pbody b{display:block;font-size:13.5px;font-weight:600}
+.pickrow .pbody small{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+.pickrow .pbody{flex:1;min-width:0}
+.pickrow .chev{width:16px;height:16px;color:var(--muted);flex:none;opacity:.6}
+.err{
+  margin:8px 0 0;
+  font-size:12.5px;
+  line-height:1.45;
+  color:var(--terra);
+}
+@keyframes fade{from{opacity:0}}
+@keyframes up{from{transform:translateY(18px);opacity:.6}}
+
+/* ---------- toasts ---------- */
+.toasts{
+  position:fixed;
+  left:50%;
+  transform:translateX(-50%);
+  bottom:calc(76px + env(safe-area-inset-bottom));
+  width:min(360px,calc(100% - 32px));
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  z-index:80;
+  pointer-events:none;
+}
+.toast{
+  background:var(--ink);
+  color:var(--bg);
+  border-radius:12px;
+  padding:11px 14px;
+  font-size:12.5px;
+  line-height:1.4;
+  box-shadow:0 10px 30px rgba(0,0,0,.28);
+  animation:tin .18s ease;
+  transition:opacity .2s, transform .2s;
+}
+.toast.out{opacity:0;transform:translateY(6px)}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}}
+
+@media (prefers-reduced-motion: reduce){
+  *,*:before,*:after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+<script>
+/* ============================================================
+   1. Helpers
+   ============================================================ */
+'use strict';
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function hash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+function xorshift(x) {
+  x ^= x << 13; x >>>= 0;
+  x ^= x >>> 17;
+  x ^= x << 5;  x >>>= 0;
+  return x;
+}
+function slugFor(key) {
+  let a = hash(key) || 1;
+  let b = hash(key + '#q') || 7;
+  let out = '';
+  for (let i = 0; i < 27; i++) {
+    a = xorshift(a);
+    b = xorshift(b ^ a);
+    out += B32[((a ^ b) >>> 0) % 32];
+  }
+  return out;
+}
+const groupCode = (slug) => slug.replace(/(.{4})(?=.)/g, '$1-');
+const payloadFor = (type, slug) => 'HTTPS://QMBR.DE/' + (type === 'memory' ? 'M' : 'G') + '/' + slug;
+const webUrl = (type, slug) => 'https://qmbr.de/' + (type === 'memory' ? 'm' : 'g') + '/' + slug;
+const normalizeCode = (v) => String(v || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+
+/* ============================================================
+   2. Mock archive
+   ============================================================ */
+
+const db = {
+  albums: [
+    { id: 'a1', title: 'Omas Album', years: '1962–1998', desc: 'Das große Album mit den schwarzen Seiten. Achtzig Jahre, drei Generationen, ein Küchentisch.' },
+    { id: 'a2', title: 'Gardasee 2004', years: '2004', desc: 'Zwei Wochen, ein kleiner Campingplatz, jeden Abend dasselbe Licht über dem Wasser.' },
+    { id: 'a3', title: 'Kisten & Briefe', years: '1943–1987', desc: 'Nichts, was in ein Album passt: Feldpost, Rezeptbücher, Dinge, die man nicht wegwerfen konnte.' }
+  ],
+
+  pages: [
+    { id: 'p1', albumId: 'a1', no: 1, title: 'Hochzeit, Mai 1962', memoryIds: ['m1', 'm2', 'm12'] },
+    { id: 'p2', albumId: 'a1', no: 2, title: 'Der Garten, 1998', memoryIds: ['m3', 'm4'] },
+    { id: 'p3', albumId: 'a1', no: 3, title: 'Weihnachten 1998', memoryIds: ['m5', 'm11'] },
+    { id: 'p4', albumId: 'a2', no: 1, title: 'Ankunft', memoryIds: ['m9'] },
+    { id: 'p5', albumId: 'a2', no: 2, title: 'Der See', memoryIds: ['m10', 'm13'] },
+    { id: 'p6', albumId: 'a3', no: 1, title: 'Feldpost', memoryIds: ['m6'] },
+    { id: 'p7', albumId: 'a3', no: 2, title: 'Das Rezeptbuch', memoryIds: ['m7'] }
+  ],
+
+  memories: [
+    {
+      id: 'm1', title: 'Oma erzählt von der Hochzeit', kind: 'audio', duration: '4:12',
+      recordedAt: '1998-05-14', recorded: '14 May 1998',
+      people: ['Oma Helga', 'Opapa Kurt'], place: 'Küche, Ulm',
+      note: 'Aufgenommen drei Wochen nach der Goldenen Hochzeit. Sie wollte zuerst nicht, dann hat sie zwei Stunden erzählt.',
+      transcript: 'Wir hatten ja nichts, aber wir hatten einander. Und ein Fahrrad. Kurt hat immer gesagt, das Fahrrad war der Brautstrauß.',
+      pageId: 'p1', collections: ['Stimmen', 'Hochzeit'],
+      backedUp: true, backedUpAt: '12 Oct 2026', linkState: 'active', sensitivity: 'normal',
+      originalName: 'IMG_0142.m4a'
+    },
+    {
+      id: 'm2', title: 'Tanz im Garten', kind: 'video', duration: '2:38',
+      recordedAt: '1998-07-12', recorded: '12 Jul 1998',
+      people: ['Oma Helga', 'Opapa Kurt', 'Mama'], place: 'Garten, Ulm',
+      note: 'Keiner weiß mehr, welches Lied lief. Onkel Peter filmt, man hört ihn lachen.',
+      pageId: 'p1', collections: ['Hochzeit'],
+      backedUp: true, backedUpAt: '12 Oct 2026', linkState: 'active', sensitivity: 'normal',
+      originalName: 'PXL_19980712.mp4'
+    },
+    {
+      id: 'm3', title: 'Kurt beim Apfelbaum', kind: 'video', duration: '1:05',
+      recordedAt: '1998-09-03', recorded: '3 Sep 1998',
+      people: ['Opapa Kurt'], place: 'Garten, Ulm',
+      note: 'Der alte Baum, den er 1974 gepflanzt hat. Er erklärt zum hundertsten Mal den Schnitt.',
+      pageId: 'p2', collections: [],
+      backedUp: true, backedUpAt: '12 Oct 2026', linkState: 'active', sensitivity: 'normal',
+      originalName: 'PXL_19980903.mp4'
+    },
+    {
+      id: 'm4', title: 'Gartenkonzert', kind: 'audio', duration: '6:20',
+      recordedAt: '1998-07-12', recorded: '12 Jul 1998',
+      people: ['Onkel Peter', 'Mama'], place: 'Garten, Ulm',
+      note: 'Zwei Gitarren, ein Akkordeon, niemand stimmt. Das einzige Mal, dass Onkel Peter gesungen hat.',
+      transcript: '… und dann kam der Regen, und keiner ist reingegangen.',
+      pageId: 'p2', collections: ['Stimmen'],
+      backedUp: true, backedUpAt: '12 Oct 2026', linkState: 'active', sensitivity: 'normal',
+      originalName: 'Gartenkonzert.m4a'
+    },
+    {
+      id: 'm5', title: 'Bescherung', kind: 'video', duration: '3:44',
+      recordedAt: '1998-12-24', recorded: '24 Dec 1998',
+      people: ['Oma Helga', 'Mama', 'Onkel Peter'], place: 'Wohnzimmer, Ulm',
+      note: 'Die Kamera steht zu nah am Baum. Man sieht vor allem Nadeln und Hände.',
+      pageId: 'p3', collections: ['Weihnachten'],
+      backedUp: true, backedUpAt: '12 Oct 2026', linkState: 'active', sensitivity: 'normal',
+      originalName: 'PXL_19981224.mp4'
+    },
+    {
+      id: 'm6', title: 'Feldpost, 1943', kind: 'image', duration: null,
+      recordedAt: '1943-11-02', recorded: '2 Nov 1943',
+      people: ['Urgroßvater Josef'], place: 'Rußland',
+      note: 'Drei Briefe, gefaltet in einem Umschlag. Der letzte ist nur eine halbe Seite.',
+      pageId: 'p6', collections: [],
+      backedUp: true, backedUpAt: '05 Oct 2026', linkState: 'active', sensitivity: 'private',
+      originalName: 'feldpost_1943_scan.jpg'
+    },
+    {
+      id: 'm7', title: 'Omas Rezeptbuch, Seite 12', kind: 'image', duration: null,
+      recordedAt: '1987-06-01', recorded: 'Jun 1987',
+      people: ['Oma Helga'], place: 'Ulm',
+      note: 'Der Apfelkuchen. Die Mengen sind für zwölf Personen, weil sonst nie genug da war.',
+      pageId: 'p7', collections: [],
+      backedUp: true, backedUpAt: '05 Oct 2026', linkState: 'active', sensitivity: 'normal',
+      originalName: 'rezeptbuch_s12.jpg'
+    },
+    {
+      id: 'm8', title: 'Opa Kurt, 1987', kind: 'audio', duration: '0:58',
+      recordedAt: '1987-04-10', recorded: '10 Apr 1987',
+      people: ['Opapa Kurt'], place: 'Ulm',
+      note: 'Die einzige Aufnahme seiner Stimme. Er sagt seinen Namen und lacht über das Mikrofon.',
+      pageId: null, collections: ['Stimmen'],
+      backedUp: true, backedUpAt: '05 Oct 2026', linkState: 'active', sensitivity: 'normal',
+      originalName: 'kurt_1987.wav'
+    },
+    {
+      id: 'm9', title: 'Ankunft am Gardasee', kind: 'video', duration: '4:02',
+      recordedAt: '2004-08-01', recorded: '1 Aug 2004',
+      people: ['Mama', 'Papa'], place: 'Gardasee, Italien',
+      note: 'Der erste Tag. Papa filmt den Campingplatz, bevor er die Kamera abstellt und ins Wasser geht.',
+      pageId: 'p4', collections: ['Gardasee'],
+      backedUp: true, backedUpAt: '19 Oct 2026', linkState: 'active', sensitivity: 'normal',
+      originalName: 'MVI_0431.mp4'
+    },
+    {
+      id: 'm10', title: 'Sonnenuntergang über dem See', kind: 'video', duration: '1:47',
+      recordedAt: '2004-08-03', recorded: '3 Aug 2004',
+      people: [], place: 'Gardasee, Italien',
+      note: 'Nur das Licht und ein Boot. Kein Ton, der es wert wäre.',
+      pageId: 'p5', collections: ['Gardasee'],
+      backedUp: false, backedUpAt: null, linkState: 'active', sensitivity: 'normal',
+      originalName: 'MVI_0447.mp4'
+    },
+    {
+      id: 'm11', title: 'Der Streit am Küchentisch', kind: 'audio', duration: '2:10',
+      recordedAt: '1998-12-26', recorded: '26 Dec 1998',
+      people: ['Mama', 'Onkel Peter'], place: 'Küche, Ulm',
+      note: '',
+      pageId: 'p3', collections: [],
+      backedUp: true, backedUpAt: '12 Oct 2026', linkState: 'removed', sensitivity: 'private',
+      originalName: 'streit.m4a'
+    },
+    {
+      id: 'm12', title: 'Die Hochzeitsreise nach Italien', kind: 'video', duration: '1:20',
+      recordedAt: '1962-05-20', recorded: '20 May 1962',
+      people: ['Oma Helga', 'Opapa Kurt'], place: 'Rimini, Italien',
+      note: '8-mm-Film, digitalisiert 2026. Zwei Minuten am Strand, mehr ist nicht erhalten.',
+      pageId: 'p1', collections: ['Hochzeit'],
+      backedUp: true, backedUpAt: '02 Oct 2026', linkState: 'active', sensitivity: 'normal',
+      originalName: 'schmalfilm_1962_04.mp4', addedAt: '2 Oct 2026'
+    },
+    {
+      id: 'm13', title: 'Stimme am See', kind: 'audio', duration: '0:44',
+      recordedAt: '2004-08-03', recorded: '3 Aug 2004',
+      people: ['Mama'], place: 'Gardasee, Italien',
+      note: 'Mama summt, während sie das Zelt abbaut. Man hört die Grillen.',
+      pageId: 'p5', collections: ['Stimmen', 'Gardasee'],
+      backedUp: true, backedUpAt: '19 Oct 2026', linkState: 'active', sensitivity: 'normal',
+      originalName: 'voice_084.m4a'
+    }
+  ],
+
+  labels: [
+    { id: 'L-26-0139', targetType: 'memory', targetId: 'm8', batchId: 'B-26-08', printedAt: '30 Aug 2026', status: 'void', memberIds: ['m8'], gluedAt: null },
+    { id: 'L-26-0140', targetType: 'page', targetId: 'p1', batchId: 'B-26-09', printedAt: '14 Sep 2026', status: 'glued', memberIds: ['m1', 'm2'], gluedAt: '14 Sep 2026' },
+    { id: 'L-26-0141', targetType: 'page', targetId: 'p2', batchId: 'B-26-09', printedAt: '14 Sep 2026', status: 'printed', memberIds: ['m3', 'm4'], gluedAt: null },
+    { id: 'L-26-0142', targetType: 'memory', targetId: 'm1', batchId: 'B-26-09', printedAt: '14 Sep 2026', status: 'glued', memberIds: ['m1'], gluedAt: '14 Sep 2026' },
+    { id: 'L-26-0143', targetType: 'page', targetId: 'p3', batchId: 'B-26-10', printedAt: '28 Sep 2026', status: 'printed', memberIds: ['m5', 'm11'], gluedAt: null },
+    { id: 'L-26-0144', targetType: 'page', targetId: 'p4', batchId: 'B-26-11', printedAt: '19 Oct 2026', status: 'printed', memberIds: ['m9'], gluedAt: null },
+    { id: 'L-26-0145', targetType: 'album', targetId: 'a2', batchId: 'B-26-11', printedAt: '19 Oct 2026', status: 'printed', memberIds: ['m9', 'm10', 'm13'], gluedAt: null }
+  ],
+
+  batches: [
+    { id: 'B-26-08', date: '30 Aug 2026', labelIds: ['L-26-0139'], sheet: 'A4 · 6-up' },
+    { id: 'B-26-09', date: '14 Sep 2026', labelIds: ['L-26-0140', 'L-26-0141', 'L-26-0142'], sheet: 'A4 · 6-up' },
+    { id: 'B-26-10', date: '28 Sep 2026', labelIds: ['L-26-0143'], sheet: 'A4 · 6-up' },
+    { id: 'B-26-11', date: '19 Oct 2026', labelIds: ['L-26-0144', 'L-26-0145'], sheet: 'A4 · 6-up' }
+  ]
+};
+
+/* ---------- lookups ---------- */
+const findMemory = (id) => db.memories.find((m) => m.id === id);
+const findPage = (id) => db.pages.find((p) => p.id === id);
+const findAlbum = (id) => db.albums.find((a) => a.id === id);
+const findLabel = (id) => db.labels.find((l) => l.id === id);
+const pageOf = (m) => (m.pageId ? findPage(m.pageId) : null);
+const albumOfPage = (p) => (p ? findAlbum(p.albumId) : null);
+
+/* ---------- slugs ---------- */
+db.pages.forEach((p) => { p.slug = slugFor('page/' + p.id); });
+db.albums.forEach((a) => { a.slug = slugFor('album/' + a.id); });
+db.memories.forEach((m) => { m.slug = slugFor('memory/' + m.id); });
+
+function targetSlug(l) {
+  if (l.targetType === 'memory') return findMemory(l.targetId).slug;
+  if (l.targetType === 'page') return findPage(l.targetId).slug;
+  return findAlbum(l.targetId).slug;
+}
+db.labels.forEach((l) => {
+  l.slug = targetSlug(l);
+  l.payload = payloadFor(l.targetType, l.slug);
+});
+
+/* ---------- derived state ---------- */
+function labelForPage(pageId) {
+  for (let i = db.labels.length - 1; i >= 0; i--) {
+    const l = db.labels[i];
+    if (l.targetType === 'page' && l.targetId === pageId && l.status !== 'void') return l;
+  }
+  return null;
+}
+function labelsForMemory(id) {
+  return db.labels.filter((l) => (
+    (l.targetType === 'memory' && l.targetId === id) ||
+    (l.targetType === 'page' && l.memberIds.includes(id))
+  ));
+}
+function isPrinted(m) {
+  return !!(labelsForMemory(m.id).some((l) => l.status !== 'void'));
+}
+function isRemoved(m) { return m.linkState === 'removed'; }
+
+function gateFor(page) {
+  const members = page.memoryIds.map(findMemory).filter(Boolean).filter((m) => !isRemoved(m));
+  const unbacked = members.filter((m) => !m.backedUp);
+  const restricted = members.filter((m) => m.sensitivity === 'tailnet-only');
+  const privateOnes = members.filter((m) => m.sensitivity === 'private');
+  return { members, unbacked, restricted, privateOnes, ok: unbacked.length === 0 && restricted.length === 0 };
+}
+function targetTitle(l) {
+  if (l.targetType === 'memory') { const m = findMemory(l.targetId); return m ? m.title : 'Missing memory'; }
+  if (l.targetType === 'page') {
+    const p = findPage(l.targetId); const a = p && albumOfPage(p);
+    return p ? (a ? a.title + ' · p.' + p.no : 'Page ' + p.no) : 'Missing page';
+  }
+  const a = findAlbum(l.targetId);
+  return a ? a.title + ' (album index)' : 'Missing album';
+}
+function batchOf(l) { return db.batches.find((b) => b.id === l.batchId) || null; }
+
+/* ============================================================
+   3. Tiny icon set + QR rendering
+   ============================================================ */
+const I = {
+  play: '<path d="M8 5.2v13.6L19 12z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor" stroke="none"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>',
+  book: '<path d="M4 5.5A2.5 2.5 0 016.5 3H20v16H6.5A2.5 2.5 0 004 21.5z"/><path d="M4 19.5V5.5"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  tag: '<path d="M20 13l-7 7-9-9V4h7z"/><circle cx="8.5" cy="8.5" r="1.2"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 5H6a2 2 0 00-2 2v9"/>',
+  download: '<path d="M12 4v11M8 11l4 4 4-4"/><path d="M5 20h14"/>',
+  qr: '<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 14h2M14 18h2M18 18h2v2h-2"/>',
+  alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+  wave: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/>',
+  video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  shield: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>'
+};
+function icon(name, cls) {
+  return '<svg class="ic ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (I[name] || '') + '</svg>';
+}
+
+/* Deterministic decorative QR: 29×29, real finder/timing/alignment
+   patterns, hash-filled data area. Not scannable by design. */
+function qrSvg(seed) {
+  const N = 29;
+  const grid = new Uint8Array(N * N);
+  const fixed = new Uint8Array(N * N);
+  const set = (x, y, v) => {
+    if (x < 0 || y < 0 || x >= N || y >= N) return;
+    grid[y * N + x] = v ? 1 : 0;
+    fixed[y * N + x] = 1;
+  };
+  const finder = (ox, oy) => {
+    for (let y = -1; y <= 7; y++) {
+      for (let x = -1; x <= 7; x++) {
+        const gx = ox + x, gy = oy + y;
+        if (gx < 0 || gy < 0 || gx >= N || gy >= N) continue;
+        const inner = x >= 0 && x <= 6 && y >= 0 && y <= 6;
+        const ring = inner && (x === 0 || x === 6 || y === 0 || y === 6);
+        const core = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+        set(gx, gy, ring || core);
+      }
+    }
+  };
+  finder(0, 0); finder(N - 7, 0); finder(0, N - 7);
+  for (let i = 8; i < N - 8; i++) {
+    set(i, 6, i % 2 === 0);
+    set(6, i, i % 2 === 0);
+  }
+  for (let y = -2; y <= 2; y++) {
+    for (let x = -2; x <= 2; x++) {
+      const on = Math.abs(x) === 2 || Math.abs(y) === 2 || (x === 0 && y === 0);
+      set(22 + x, 22 + y, on);
+    }
+  }
+  set(8, 21, 1);
+  let state = hash(seed) || 1;
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      if (fixed[r * N + c]) continue;
+      state = xorshift(state);
+      grid[r * N + c] = state & 1;
+    }
+  }
+  let rects = '';
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      if (grid[r * N + c]) rects += '<rect x="' + c + '" y="' + r + '" width="1" height="1"/>';
+    }
+  }
+  return '<svg class="qr" viewBox="-4 -4 ' + (N + 8) + ' ' + (N + 8) + '" role="img" aria-label="QR code, prototype rendering">'
+    + '<rect x="-4" y="-4" width="' + (N + 8) + '" height="' + (N + 8) + '" fill="#fff"/>'
+    + '<g fill="#14110E">' + rects + '</g></svg>';
+}
+
+function waveBars(seed, n) {
+  let state = hash(seed) || 3;
+  let out = '';
+  for (let i = 0; i < n; i++) {
+    state = xorshift(state);
+    const h = 18 + (state % 78);
+    out += '<span style="height:' + h + '%"></span>';
+  }
+  return out;
+}
+
+/* ============================================================
+   4. App state & navigation
+   ============================================================ */
+let state = {
+  screen: 'library',
+  params: {},
+  query: '',
+  filter: 'all',
+  labelFilter: 'all',
+  playing: null,
+  sheet: null,
+  codeError: ''
+};
+let navStack = [];
+let labelSeq = 146;
+let batchSeq = 12;
+
+function go(screen, params, opts) {
+  params = params || {};
+  opts = opts || {};
+  if (opts.stack) navStack = opts.stack.slice();
+  else if (opts.replace) { if (navStack.length) navStack[navStack.length - 1] = { screen: state.screen, params: state.params }; }
+  else if (state.screen !== screen) navStack.push({ screen: state.screen, params: state.params });
+  state.screen = screen;
+  state.params = params;
+  state.sheet = null;
+  state.playing = null;
+  state.codeError = '';
+  render();
+  const main = $('#main');
+  if (main) main.scrollTop = 0;
+}
+function back() {
+  const prev = navStack.pop();
+  if (!prev) { tabTo('library'); return; }
+  state.screen = prev.screen;
+  state.params = prev.params;
+  state.sheet = null;
+  state.playing = null;
+  render();
+}
+function tabTo(screen) {
+  navStack = [];
+  state.screen = screen;
+  state.params = {};
+  state.sheet = null;
+  state.playing = null;
+  render();
+  const main = $('#main');
+  if (main) main.scrollTop = 0;
+}
+
+/* ============================================================
+   5. Small view pieces
+   ============================================================ */
+function badge(text, tone, ic) {
+  return '<span class="badge ' + (tone || '') + '">' + (ic ? icon(ic) : '') + esc(text) + '</span>';
+}
+function statusBadge(s) {
+  const map = {
+    printed: ['Printed', 'brass'],
+    glued: ['Glued', 'ok'],
+    damaged: ['Damaged', 'warn'],
+    void: ['Void', '']
+  };
+  const row = map[s] || [s, ''];
+  return badge(row[0], row[1], s === 'glued' ? 'check' : (s === 'damaged' ? 'alert' : null));
+}
+function initials(title) {
+  return String(title || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+}
+function thumb(m) {
+  let inner;
+  if (m.kind === 'audio') inner = '<div class="wave">' + waveBars(m.id, 7) + '</div>';
+  else inner = icon(m.kind === 'image' ? 'image' : 'video');
+  return '<div class="thumb k-' + m.kind + '">' + inner + '</div>';
+}
+function rowBadges(m) {
+  if (isRemoved(m)) return badge('Removed', 'danger', 'x');
+  if (!m.backedUp) return badge('Waiting for backup', 'warn', 'alert');
+  if (isPrinted(m)) return badge('Printed', 'brass', 'check');
+  return '';
+}
+function heroHTML(m) {
+  const playing = state.playing === m.id;
+  const cap = (m.kind === 'audio' ? 'Audio' : m.kind === 'image' ? 'Scan' : 'Video') + (m.duration ? ' · ' + m.duration : '');
+  let inner = '';
+  if (m.kind === 'audio') {
+    inner = '<div class="bigwave">' + waveBars(m.id, 46) + '</div>'
+      + '<button class="playbtn" data-action="togglePlay" data-id="' + m.id + '" aria-label="' + (playing ? 'Pause' : 'Play') + '">' + icon(playing ? 'pause' : 'play') + '</button>';
+  } else if (m.kind === 'image') {
+    inner = '<div class="mono-big">' + esc(initials(m.title)) + '</div>';
+  } else {
+    inner = '<button class="playbtn" data-action="togglePlay" data-id="' + m.id + '" aria-label="' + (playing ? 'Pause' : 'Play') + '">' + icon(playing ? 'pause' : 'play') + '</button>';
+  }
+  const bar = playing ? '<div class="playerbar"><i></i></div>' : '';
+  return '<div class="hero k-' + m.kind + '">' + inner + bar + '<span class="cap">' + esc(cap) + '</span></div>';
+}
+function memoryRow(m) {
+  const meta = [
+    m.kind === 'audio' ? 'Audio' : m.kind === 'image' ? 'Scan' : 'Video',
+    m.duration,
+    m.recorded
+  ].filter(Boolean).join(' · ');
+  return '<button class="mrow" data-action="memory" data-id="' + m.id + '">'
+    + thumb(m)
+    + '<span class="mbody"><span class="mtitle">' + esc(m.title) + '</span><span class="mmeta">' + esc(meta) + '</span><span class="badges">' + rowBadges(m) + '</span></span>'
+    + icon('chev', 'chev') + '</button>';
+}
+function emptyState(ic, title, text, action) {
+  return '<div class="empty">' + icon(ic) + '<h3>' + esc(title) + '</h3><p>' + esc(text) + '</p>' + (action || '') + '</div>';
+}
+function tabbar(active) {
+  const tabs = [
+    ['library', 'Library', 'grid'],
+    ['albums', 'Albums', 'book'],
+    ['add', 'Add', 'plus'],
+    ['labels', 'Labels', 'tag']
+  ];
+  return '<nav class="tabs" aria-label="Main">' + tabs.map((t) => (
+    '<button class="tab ' + (active === t[0] ? 'on' : '') + '" data-action="tab" data-screen="' + t[0] + '"' + (active === t[0] ? ' aria-current="page"' : '') + '>'
+    + icon(t[2]) + '<span>' + t[1] + '</span></button>'
+  )).join('') + '</nav>';
+}
+function topbar(v) {
+  return '<header class="top"><div><p class="eyebrow">' + esc(v.eyebrow || '') + '</p><h1>' + esc(v.title) + '</h1></div></header>';
+}
+function backbar(title) {
+  return '<header class="backbar"><button class="backbtn" data-action="back">' + icon('back') + '<span>' + esc(title) + '</span></button></header>';
+}
+function pubbar(url) {
+  return '<div class="pubbar">' + icon('lock') + '<span class="url">' + esc(url) + '</span><span class="brand">Qmember</span></div>';
+}
+
+/* ============================================================
+   6. Library
+   ============================================================ */
+const FILTERS = [
+  ['all', 'All'],
+  ['video', 'Video'],
+  ['audio', 'Audio'],
+  ['image', 'Scans'],
+  ['unbacked', 'Unbacked'],
+  ['unprinted', 'Unprinted']
+];
+function countFor(f) {
+  if (f === 'all') return db.memories.length;
+  if (f === 'unbacked') return db.memories.filter((m) => !m.backedUp).length;
+  if (f === 'unprinted') return db.memories.filter((m) => !isPrinted(m) && !isRemoved(m)).length;
+  return db.memories.filter((m) => m.kind === f).length;
+}
+function matchesFilter(m) {
+  switch (state.filter) {
+    case 'video': case 'audio': case 'image': return m.kind === state.filter;
+    case 'unbacked': return !m.backedUp;
+    case 'unprinted': return !isPrinted(m) && !isRemoved(m);
+    default: return true;
+  }
+}
+function matchesQuery(m) {
+  const q = state.query.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [m.title, m.people.join(' '), m.place || '', m.note || '', m.transcript || '', m.recorded].join(' ').toLowerCase();
+  return hay.indexOf(q) !== -1;
+}
+function memoryListHTML() {
+  const rows = db.memories
+    .filter((m) => matchesFilter(m) && matchesQuery(m))
+    .sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1));
+  if (!rows.length) {
+    return emptyState('search', 'Nothing here yet', 'No memory matches this filter. Clear the search or add a new capture.');
+  }
+  return '<div class="mlist">' + rows.map(memoryRow).join('') + '</div>';
+}
+function viewLibrary() {
+  const unbacked = db.memories.filter((m) => !m.backedUp).length;
+  const notice = unbacked
+    ? '<button class="notice" data-action="filter" data-filter="unbacked">' + icon('alert')
+      + '<span><b>' + unbacked + (unbacked === 1 ? ' memory is' : ' memories are') + ' waiting for an offsite backup.</b> Printing is disabled until then.</span></button>'
+    : '';
+  const chips = FILTERS.map((f) => (
+    '<button class="chip ' + (state.filter === f[0] ? 'on' : '') + '" data-action="filter" data-filter="' + f[0] + '">'
+    + esc(f[1]) + '<span class="n">' + countFor(f[0]) + '</span></button>'
+  )).join('');
+  const body = notice
+    + '<label class="search">' + icon('search')
+    + '<input id="q" type="search" placeholder="Title, person, place…" value="' + esc(state.query) + '" autocomplete="off"><span class="sr">Search memories</span></label>'
+    + '<div style="text-align:right;margin:4px 2px 8px"><button class="linkbtn" data-action="find">Have a printed code?</button></div>'
+    + '<div class="chips" aria-label="Filters">' + chips + '</div>'
+    + '<div id="mlist">' + memoryListHTML() + '</div>';
+  return { chrome: 'tabs', tab: 'library', eyebrow: 'Family archive', title: 'Library', body: body };
+}
+
+/* ============================================================
+   7. Memory detail
+   ============================================================ */
+function viewMemory() {
+  const m = findMemory(state.params.id);
+  if (!m) return viewMissing('Memory not found');
+  const p = pageOf(m);
+  const a = p ? albumOfPage(p) : null;
+  const labels = db.labels.filter((l) => (
+    (l.targetType === 'memory' && l.targetId === m.id) ||
+    (l.targetType === 'page' && p && l.targetId === p.id && l.memberIds.includes(m.id))
+  ));
+  const stateBadges = isRemoved(m)
+    ? badge('Removed', 'danger', 'x')
+    : (!m.backedUp ? badge('Waiting for backup', 'warn', 'alert') : badge('Backed up ' + m.backedUpAt, 'ok', 'shield'));
+
+  const placement = p
+    ? '<div class="spread"><div><h3 style="margin-bottom:3px">Placement</h3><div style="font-size:13.5px">' + esc(a.title) + ' · p.' + p.no + '</div><div class="fine">' + esc(p.title) + '</div></div>'
+      + '<button class="btn small" data-action="page" data-id="' + p.id + '">Open</button></div>'
+    : '<div class="spread"><div><h3 style="margin-bottom:3px">Placement</h3><div style="font-size:13.5px" class="muted">Not on an album page yet</div></div>'
+      + '<button class="btn small" data-action="addToPage" data-id="' + m.id + '">Add to page</button></div>';
+
+  const labelLines = labels.length
+    ? '<div class="chips" style="padding-bottom:0">' + labels.map((l) => (
+      '<button class="chip" data-action="label" data-id="' + l.id + '">' + esc(l.id) + ' · ' + esc(l.status) + '</button>'
+    )).join('') + '</div>'
+    : '<p class="fine">No label yet. Printing a page label is done from the page, not from here.</p>';
+
+  const actions = [];
+  if (!m.backedUp) actions.push('<button class="btn" data-action="backup" data-id="' + m.id + '">' + icon('shield') + 'Simulate backup</button>');
+  if (p) actions.push('<button class="btn" data-action="page" data-id="' + p.id + '">' + icon('book') + 'Album page</button>');
+  actions.push('<button class="btn ' + (isRemoved(m) ? '' : 'danger') + '" data-action="toggleRemoved" data-id="' + m.id + '">' + icon(isRemoved(m) ? 'check' : 'x') + (isRemoved(m) ? 'Restore' : 'Mark removed') + '</button>');
+
+  const body = '<div class="badges" style="margin:2px 0 12px">' + stateBadges
+    + (m.sensitivity === 'private' ? badge('Private', '') : '')
+    + '</div>'
+    + '<h2 class="dtitle">' + esc(m.title) + '</h2>'
+    + '<p class="dmeta">' + esc([m.kind === 'audio' ? 'Audio' : m.kind === 'image' ? 'Scan' : 'Video', m.duration, m.recorded, m.place].filter(Boolean).join(' · ')) + '</p>'
+    + heroHTML(m)
+    + (m.people.length ? '<div class="people">' + m.people.map((person) => (
+      '<button class="person" data-action="person" data-name="' + esc(person) + '">' + esc(person) + '</button>'
+    )).join('') + '</div>' : '')
+    + (m.note ? '<p class="note">' + esc(m.note) + '</p>' : '')
+    + (m.transcript ? '<details class="fold"><summary>Transcript</summary><p>' + esc(m.transcript) + '</p></details>' : '')
+    + '<div class="card tight mt">' + placement + '<hr class="hr">' + '<div class="spread"><div><h3 style="margin-bottom:3px">Labels</h3></div></div>' + labelLines + '</div>'
+    + '<div class="card"><h3>Link &amp; code</h3>'
+    + '<div class="qrpanel"><div class="qrbox">' + qrSvg(m.id) + '</div>'
+    + '<div class="qrinfo"><p class="qrlink">' + esc(payloadFor('memory', m.slug)) + '</p>'
+    + '<div class="btnrow"><button class="btn small primary" data-action="copy" data-url="' + esc(webUrl('memory', m.slug)) + '">' + icon('copy') + 'Copy</button>'
+    + '<button class="btn small" data-action="viewerMemory" data-id="' + m.id + '">' + icon('arrow') + 'Open</button></div></div></div>'
+    + '<p class="fine mt">This code never changes. The slug lives in the sidecar, so total database loss cannot orphan it.</p></div>'
+    + '<div class="btnrow">' + actions.join('') + '</div>'
+    + '<p class="fine" style="margin-top:14px">' + esc(m.originalName) + ' · ' + esc(m.slug) + '</p>';
+
+  return { chrome: 'back', title: 'Memory', body: body };
+}
+
+function viewMissing(text) {
+  return {
+    chrome: 'back',
+    title: 'Not found',
+    body: emptyState('alert', 'Not found', text || 'That item does not exist in this prototype.')
+  };
+}
+
+/* ============================================================
+   8. Add
+   ============================================================ */
+function viewAdd() {
+  const pageOpts = db.pages.map((p) => {
+    const a = albumOfPage(p);
+    return '<option value="' + p.id + '">' + esc(a.title) + ' · p.' + p.no + ' — ' + esc(p.title) + '</option>';
+  }).join('');
+  const peopleOptions = Array.from(new Set(db.memories.flatMap((m) => m.people)))
+    .map((person) => '<option value="' + esc(person) + '"></option>').join('');
+  const body = '<p class="fine" style="margin:0 0 16px">Five fields, none of them required except a title — or not even that. '
+    + 'A memory can be tidied later; a lost capture cannot be re-recorded.</p>'
+    + '<form class="form" id="addform" novalidate>'
+    + '<div class="field"><label>Type</label><div class="seg">'
+    + '<label><input type="radio" name="kind" value="video" checked><span>' + icon('video') + 'Video</span></label>'
+    + '<label><input type="radio" name="kind" value="audio"><span>' + icon('wave') + 'Audio</span></label>'
+    + '<label><input type="radio" name="kind" value="image"><span>' + icon('image') + 'Scan</span></label>'
+    + '</div></div>'
+    + '<div class="field"><label for="f-title">Title</label><input class="input" id="f-title" name="title" placeholder="Oma erzählt von der Hochzeit" autocomplete="off"></div>'
+    + '<div class="field"><label for="f-date">Recorded on</label><input class="input" id="f-date" name="date" type="date" value="2026-10-31"></div>'
+    + '<div class="field"><label for="f-people">People</label><input class="input" id="f-people" name="people" list="peoplelist" placeholder="Oma Helga, Opapa Kurt" autocomplete="off"><datalist id="peoplelist">' + peopleOptions + '</datalist>'
+    + '<span class="fine">Separate with commas. This is the field a 2046 reader will thank you for.</span></div>'
+    + '<div class="field"><label for="f-page">Album page</label><select id="f-page" name="page"><option value="">Not on a page yet</option>' + pageOpts + '</select></div>'
+    + '<div class="field"><label for="f-note">Note</label><textarea id="f-note" name="note" placeholder="One or two sentences of context."></textarea></div>'
+    + '<div class="stickycta"><button class="btn primary block" type="submit">' + icon('check') + 'Save memory</button>'
+    + '<p class="fine" style="text-align:center;margin:8px 0 0">It becomes printable after the next verified offsite backup.</p></div>'
+    + '</form>';
+  return { chrome: 'tabs', tab: 'add', eyebrow: 'New memory', title: 'Add', body: body };
+}
+
+/* ============================================================
+   9. Albums, album detail, page detail
+   ============================================================ */
+function viewAlbums() {
+  const cards = db.albums.map((a) => {
+    const pages = db.pages.filter((p) => p.albumId === a.id);
+    const memCount = pages.reduce((n, p) => n + p.memoryIds.length, 0);
+    const liveLabels = db.labels.filter((l) => l.status !== 'void' && (
+      (l.targetType === 'album' && l.targetId === a.id) ||
+      (l.targetType === 'page' && pages.some((p) => p.id === l.targetId))
+    )).length;
+    const mini = pages.map((p) => (
+      '<span class="minipage ' + (labelForPage(p.id) ? 'has' : '') + '">' + p.no + '</span>'
+    )).join('');
+    return '<button class="albumcard" data-action="album" data-id="' + a.id + '">'
+      + '<div class="albumtitle">' + esc(a.title) + '</div>'
+      + '<div class="albummeta">' + esc(a.years) + ' · ' + pages.length + ' pages · ' + memCount + ' memories · ' + liveLabels + ' labels</div>'
+      + '<div class="stackrow">' + mini + '</div></button>';
+  }).join('');
+  return {
+    chrome: 'tabs', tab: 'albums', eyebrow: 'Physical structure', title: 'Albums',
+    body: '<p class="fine" style="margin:0 0 14px">A page is the unit you print and glue. Old pages keep their old label; new memories need a new one.</p>' + cards
+  };
+}
+
+function viewAlbum() {
+  const a = findAlbum(state.params.id);
+  if (!a) return viewMissing('Album not found');
+  const pages = db.pages.filter((p) => p.albumId === a.id);
+  const indexLabel = db.labels.find((l) => l.targetType === 'album' && l.targetId === a.id && l.status !== 'void');
+  const rows = pages.map((p) => {
+    const l = labelForPage(p.id);
+    const gate = gateFor(p);
+    return '<button class="prow" data-action="page" data-id="' + p.id + '">'
+      + '<span class="pnum">' + p.no + '</span>'
+      + '<span class="pbody"><span class="ptitle">' + esc(p.title) + '</span>'
+      + '<span class="pmeta">' + p.memoryIds.length + ' memories · ' + (l ? l.id : (gate.ok ? 'no label yet' : 'not printable yet')) + '</span></span>'
+      + (l ? statusBadge(l.status) : '')
+      + icon('chev', 'chev') + '</button>';
+  }).join('');
+  const body = '<p class="fine" style="margin:0 0 16px">' + esc(a.desc) + '</p>'
+    + '<div class="card tight" style="padding:0 14px">' + rows + '</div>'
+    + (indexLabel
+      ? '<div class="card"><h3>Album index label</h3><div class="spread"><div><div style="font-size:13.5px" class="mono">' + esc(indexLabel.id) + '</div><div class="fine">One code on the inside cover · ' + indexLabel.memberIds.length + ' memories frozen at print time</div></div>'
+        + '<button class="btn small" data-action="label" data-id="' + indexLabel.id + '">Open</button></div></div>'
+      : '')
+    + '<button class="btn ghost block" data-action="toast" data-message="New pages are seeded in this prototype.">' + icon('plus') + 'New page</button>';
+  return { chrome: 'back', title: a.title, body: body };
+}
+
+function viewPage() {
+  const p = findPage(state.params.id);
+  if (!p) return viewMissing('Page not found');
+  const a = albumOfPage(p);
+  const label = labelForPage(p.id);
+  const gate = gateFor(p);
+  const added = label ? p.memoryIds.filter((id) => !label.memberIds.includes(id) && findMemory(id) && !isRemoved(findMemory(id))) : [];
+  const removedInLabel = label ? label.memberIds.filter((id) => findMemory(id) && isRemoved(findMemory(id))) : [];
+  const mems = p.memoryIds.map(findMemory).filter(Boolean);
+
+  let warnings = '';
+  if (added.length) {
+    warnings += '<div class="warnbox"><b>' + added.length + (added.length === 1 ? ' memory was' : ' memories were') + ' added after this label was printed.</b> '
+      + 'The code on the page will not show ' + (added.length === 1 ? 'it' : 'them') + '. Print a new label to include ' + (added.length === 1 ? 'it' : 'them') + '.</div>';
+  }
+  if (removedInLabel.length) {
+    warnings += '<div class="warnbox ok"><b>' + removedInLabel.length + ' memory in this label was removed.</b> It stays on paper but is omitted from the page — link state is evaluated live inside the frozen manifest.</div>';
+  }
+  if (!gate.ok) {
+    const parts = [];
+    if (gate.unbacked.length) parts.push(gate.unbacked.length + (gate.unbacked.length === 1 ? ' memory is' : ' memories are') + ' not yet in an offsite backup');
+    if (gate.restricted.length) parts.push(gate.restricted.length + (gate.restricted.length === 1 ? ' memory is' : ' memories are') + ' marked tailnet-only');
+    warnings += '<div class="warnbox"><b>Printing is unavailable.</b><ul><li>' + parts.join('</li><li>') + '</li></ul></div>';
+  }
+
+  const labelCard = label
+    ? '<div class="card"><div class="spread"><div><h3 style="margin-bottom:3px">Label on this page</h3>'
+      + '<div class="mono" style="font-size:13px">' + esc(label.id) + '</div>'
+      + '<div class="fine">' + esc(label.printedAt) + ' · ' + label.memberIds.length + ' memories frozen</div></div>'
+      + statusBadge(label.status) + '</div>'
+      + '<div class="btnrow mt"><button class="btn small" data-action="label" data-id="' + label.id + '">Open label</button>'
+      + '<button class="btn small" data-action="viewerLabel" data-id="' + label.id + '">Preview viewer</button></div></div>'
+    : '';
+
+  const cta = gate.ok
+    ? '<button class="btn primary block" data-action="print" data-page="' + p.id + '">' + icon('qr') + 'Print labels for this page</button>'
+    : '<button class="btn primary block" disabled>' + icon('alert') + 'Printing unavailable</button>';
+
+  const body = '<p class="pmeta" style="margin:0 0 12px">' + esc(a.title) + ' · page ' + p.no + '</p>'
+    + '<h2 class="dtitle" style="font-size:24px">' + esc(p.title) + '</h2>'
+    + '<p class="fine" style="margin:0 0 16px">' + mems.length + ' memories on this page' + (label ? ' · label ' + esc(label.id) + ' shows ' + label.memberIds.length : '') + '</p>'
+    + warnings + labelCard
+    + '<div class="card tight" style="padding:0 14px">' + mems.map(memoryRow).join('') + '</div>'
+    + '<div class="mt">' + cta + '</div>'
+    + '<p class="fine" style="text-align:center;margin-top:10px">One code per page. A code per memory is possible for a single long clip.</p>';
+  return { chrome: 'back', title: 'Page ' + p.no, body: body };
+}
+
+/* ============================================================
+   10. Print preview
+   ============================================================ */
+function labelArt(l, big) {
+  return '<div class="labelpaper ' + (big ? 'big' : '') + '">'
+    + '<div class="qrwrap">' + qrSvg(l.id + l.slug) + '</div>'
+    + '<div class="lcode">' + groupCode(l.slug) + '</div>'
+    + '<div class="ldomain">qmbr.de</div>'
+    + '<div class="lstrip">errata strip · prints blank</div>'
+    + '<div class="lmeta"><span>Qmember · 2026</span><span>' + esc(l.id) + '</span></div>'
+    + '</div>';
+}
+
+function viewPrint() {
+  const p = findPage(state.params.page);
+  if (!p) return viewMissing('Page not found');
+  const a = albumOfPage(p);
+  const gate = gateFor(p);
+  const existing = labelForPage(p.id);
+  const preview = { id: existing ? existing.id : 'L-26-' + String(labelSeq).padStart(4, '0'), slug: p.slug, targetType: 'page' };
+  const count = gate.members.length;
+
+  const manifest = gate.members.map((m) => (
+    '<li>' + esc(m.title) + (m.sensitivity === 'private' ? ' <span class="badge">Private</span>' : '') + '</li>'
+  )).join('');
+
+  const warnings = [];
+  if (existing) warnings.push('This page already has label ' + existing.id + ' (' + existing.status + '). Printing again creates a second label with a new manifest.');
+  if (gate.unbacked.length) warnings.push(gate.unbacked.length + ' memories are not yet in an offsite backup: ' + gate.unbacked.map((m) => m.title).join(', ') + '.');
+  if (gate.restricted.length) warnings.push(gate.restricted.length + ' memories are marked tailnet-only and can never be printed.');
+  if (gate.privateOnes.length) warnings.push(gate.privateOnes.length + ' memories are marked private. Print only if this album stays in the family.');
+
+  const body = '<p class="fine" style="margin:0 0 14px">' + esc(a.title) + ' · page ' + p.no + ' · ' + count + ' memories</p>'
+    + '<div class="sheetwrap"><div class="sheethead"><span>A4 · 6-up · 100 %</span><span>' + esc(preview.id) + '</span></div>'
+    + labelArt(preview, true)
+    + '<div class="cutline"></div>'
+    + '<p class="fine" style="text-align:center;max-width:250px;margin:0 auto">Pigment or laser only. Scan the printed sheet with a second phone before gluing.</p></div>'
+    + (warnings.length ? '<div class="warnbox">' + warnings.map((w) => '<p style="margin:0 0 6px">' + esc(w) + '</p>').join('') + '</div>' : '')
+    + '<div class="card"><h3>What this code will always show</h3><ul class="fine" style="margin:6px 0 0;padding-left:18px">' + manifest + '</ul>'
+    + '<p class="fine" style="margin-top:10px">Frozen at print time. Adding memories later does not change this code — print a new label instead.</p></div>'
+    + '<form id="printform">'
+    + '<label class="check" style="margin-bottom:14px"><input type="checkbox" name="alsomem" value="1"><span>Also print one code per memory (' + count + ' extra). Useful for a single long clip; usually unnecessary.</span></label>'
+    + '<button class="btn primary block" type="submit"' + (gate.ok ? '' : ' disabled') + '>' + icon('qr') + 'Print label · ' + count + (count === 1 ? ' memory' : ' memories') + '</button>'
+    + '</form>'
+    + '<p class="fine" style="margin-top:10px">Prototype: the QR symbol is a decorative rendering, not scannable. The shipped build emits the real EC-Q symbol and archives the PDF.</p>';
+  return { chrome: 'back', title: 'Print label sheet', body: body };
+}
+
+/* ============================================================
+   11. Labels registry & label detail
+   ============================================================ */
+function viewLabels() {
+  const filters = [
+    ['all', 'All'],
+    ['printed', 'Printed'],
+    ['glued', 'Glued'],
+    ['void', 'Void']
+  ];
+  const chips = filters.map((f) => {
+    const n = f[0] === 'all' ? db.labels.length : db.labels.filter((l) => l.status === f[0]).length;
+    return '<button class="chip ' + (state.labelFilter === f[0] ? 'on' : '') + '" data-action="lfilter" data-filter="' + f[0] + '">' + f[1] + '<span class="n">' + n + '</span></button>';
+  }).join('');
+  const rows = db.labels
+    .filter((l) => state.labelFilter === 'all' || l.status === state.labelFilter)
+    .slice()
+    .reverse()
+    .map((l) => (
+      '<button class="mrow" data-action="label" data-id="' + l.id + '">'
+      + '<div class="qrbox" style="width:52px;padding:4px;flex:none">' + qrSvg(l.id) + '</div>'
+      + '<span class="mbody"><span class="mtitle mono" style="font-size:12px">' + esc(l.id) + '</span>'
+      + '<span class="mmeta">' + esc(targetTitle(l)) + '</span>'
+      + '<span class="mmeta">' + esc(l.printedAt) + ' · ' + esc(l.batchId) + '</span></span>'
+      + statusBadge(l.status) + '</button>'
+    )).join('');
+  return {
+    chrome: 'tabs', tab: 'labels', eyebrow: 'Physical objects', title: 'Labels',
+    body: '<p class="fine" style="margin:0 0 12px">Every printed code is tracked as an object, not just a batch: which page it lives on, whether it is glued, and what it will always show.</p>'
+      + '<div class="chips">' + chips + '</div>'
+      + (rows ? '<div class="mlist">' + rows + '</div>' : emptyState('tag', 'No labels', 'Print a page to create the first one.'))
+  };
+}
+
+function viewLabel() {
+  const l = findLabel(state.params.id);
+  if (!l) return viewMissing('Label not found');
+  const target = targetTitle(l);
+  const mems = l.memberIds.map(findMemory).filter(Boolean);
+  const removed = mems.filter(isRemoved);
+  const timeline = [['Printed', l.printedAt]];
+  if (l.gluedAt) timeline.push(['Glued into the album', l.gluedAt]);
+  if (l.status === 'void') timeline.push(['Voided', '—']);
+
+  const openTarget = l.targetType === 'memory'
+    ? '<button class="btn small" data-action="memory" data-id="' + l.targetId + '">Open memory</button>'
+    : l.targetType === 'page'
+      ? '<button class="btn small" data-action="page" data-id="' + l.targetId + '">Open page</button>'
+      : '<button class="btn small" data-action="album" data-id="' + l.targetId + '">Open album</button>';
+
+  const actions = [];
+  if (l.status === 'printed') actions.push('<button class="btn" data-action="glue" data-id="' + l.id + '">' + icon('check') + 'Mark glued</button>');
+  actions.push('<button class="btn" data-action="viewerLabel" data-id="' + l.id + '">' + icon('arrow') + 'Open viewer</button>');
+  actions.push('<button class="btn" data-action="reprint" data-id="' + l.id + '">' + icon('download') + 'Reprint</button>');
+  if (l.status !== 'void') actions.push('<button class="btn danger" data-action="void" data-id="' + l.id + '">' + icon('x') + 'Void</button>');
+
+  const manifest = mems.map((m) => (
+    '<li>' + esc(m.title) + (isRemoved(m) ? ' <span class="badge danger">Removed — omitted</span>' : '') + '</li>'
+  )).join('');
+
+  const body = labelArt(l, true)
+    + '<p class="qrlink" style="text-align:center;margin:14px auto 4px;max-width:300px">' + esc(l.payload) + '</p>'
+    + '<div class="badges" style="justify-content:center;margin-bottom:16px">' + statusBadge(l.status) + badge(l.batchId, '') + '</div>'
+    + '<div class="card"><h3>Target</h3><div class="spread"><div><div style="font-size:14px;font-weight:600">' + esc(target) + '</div><div class="fine">Frozen at print time</div></div>' + openTarget + '</div></div>'
+    + '<div class="card"><h3>What this code always shows</h3><ul class="fine" style="margin:6px 0 0;padding-left:18px">' + manifest + '</ul>'
+    + (removed.length ? '<p class="fine" style="margin-top:8px">' + removed.length + ' removed ' + (removed.length === 1 ? 'member is' : 'members are') + ' omitted live. The paper cannot be edited; the link state can.</p>' : '')
+    + '<p class="fine" style="margin-top:8px">Adding a memory to the page later does not change this label. Print a new one to include it.</p></div>'
+    + '<div class="card"><h3>History</h3><ul class="tl">' + timeline.map((t) => (
+      '<li><b>' + esc(t[0]) + '</b><span>' + esc(t[1]) + '</span></li>'
+    )).join('') + '</ul></div>'
+    + '<div class="card"><h3>The blank strip</h3><p class="fine" style="margin:0">If the domain ever changes, the QR keeps its old address and stops working. The strip is where a sticker or handwriting can put the new address; the code underneath is still typeable at <span class="mono">/c</span>. This is why the slug, not the domain, is printed large.</p></div>'
+    + '<div class="btnrow">' + actions.join('') + '</div>';
+  return { chrome: 'back', title: l.id, body: body };
+}
+
+/* ============================================================
+   12. Public viewer (what the QR opens)
+   ============================================================ */
+const shortSlug = (s) => s.slice(0, 4) + '…' + s.slice(-3);
+
+function viewerData(params) {
+  if (params && params.labelId) {
+    const l = findLabel(params.labelId);
+    if (!l) return null;
+    let title = '', sub = '', target = null;
+    if (l.targetType === 'memory') {
+      const m = findMemory(l.targetId);
+      title = m.title; sub = m.recorded; target = { type: 'memory', id: m.id };
+    } else if (l.targetType === 'page') {
+      const p = findPage(l.targetId);
+      title = p.title; sub = albumOfPage(p).title; target = { type: 'page', id: p.id };
+    } else {
+      const a = findAlbum(l.targetId);
+      title = a.title; sub = 'Album index'; target = { type: 'album', id: a.id };
+    }
+    return {
+      title, sub, target,
+      date: l.printedAt,
+      live: l.memberIds.map(findMemory).filter((m) => m && !isRemoved(m))
+    };
+  }
+  if (params && params.pageId) {
+    const p = findPage(params.pageId);
+    if (!p) return null;
+    return {
+      title: p.title, sub: albumOfPage(p).title, target: { type: 'page', id: p.id },
+      date: 'not printed',
+      live: p.memoryIds.map(findMemory).filter((m) => m && !isRemoved(m))
+    };
+  }
+  return null;
+}
+
+function pubFooter(minimal) {
+  return '<div class="pubfoot">'
+    + (minimal ? '' : '<p>This link is the key — share the album, not the link.</p>')
+    + '<button class="linkbtn" data-action="find">Camera won’t open it? Enter the code</button>'
+    + '<p style="margin-top:16px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;opacity:.7">Qmember · a family archive</p>'
+    + '<button class="linkbtn" style="margin-top:14px;font-size:10px;color:var(--muted);opacity:.65" data-action="exitViewer">← Back to the app (prototype)</button></div>';
+}
+
+function viewViewerPage() {
+  const data = viewerData(state.params);
+  if (!data) return viewRemoved();
+  const url = 'qmbr.de/G/' + (state.params.labelId ? shortSlug(findLabel(state.params.labelId).slug) : shortSlug(findPage(state.params.pageId).slug));
+  const rows = data.live.length
+    ? data.live.map((m) => (
+      '<button class="vrow" data-action="viewerMemory" data-id="' + m.id + '" data-from="' + esc(state.params.labelId || '') + '">'
+      + thumb(m)
+      + '<span class="mbody"><span class="vtitle">' + esc(m.title) + '</span>'
+      + '<span class="vmeta">' + esc([m.duration, m.recorded].filter(Boolean).join(' · ')) + '</span></span>'
+      + icon('chev', 'chev') + '</button>'
+    )).join('')
+    : emptyState('clock', 'Nothing to show yet', 'The memories on this page are not available.');
+
+  const body = '<div class="pubwrap"><p class="pubeyebrow">' + esc(data.sub) + '</p>'
+    + '<h1 class="pubh1">' + esc(data.title) + '</h1>'
+    + '<p class="pubmeta">' + data.live.length + (data.live.length === 1 ? ' memory' : ' memories')
+    + ' · chosen ' + esc(data.date) + '</p></div>'
+    + '<div class="viewerbody">' + rows + '</div>'
+    + (state.params.labelId ? pubFooter() : pubFooter());
+  return { chrome: 'public', url: url, body: body };
+}
+
+function viewViewerMemory() {
+  const m = findMemory(state.params.id);
+  if (!m) return viewRemoved();
+  if (isRemoved(m)) return viewRemoved();
+  const from = state.params.from || '';
+  const backToPage = from
+    ? '<button class="backbtn" style="padding-left:0" data-action="viewerLabel" data-id="' + esc(from) + '">' + icon('back') + '<span>' + esc(targetTitle(findLabel(from))) + '</span></button>'
+    : '';
+  const meta = [m.kind === 'audio' ? 'Audio' : m.kind === 'image' ? 'Scan' : 'Video', m.duration, m.recorded, m.place]
+    .filter(Boolean).join(' · ');
+  const body = '<div class="pubwrap" style="padding-bottom:0">' + backToPage
+    + '<p class="pubeyebrow">' + esc(m.place || 'Memory') + '</p>'
+    + '<h1 class="pubh1">' + esc(m.title) + '</h1>'
+    + '<p class="pubmeta">' + esc(meta) + '</p></div>'
+    + '<div class="viewerbody">' + heroHTML(m)
+    + (m.people.length ? '<div class="people">' + m.people.map((p) => '<span class="person">' + esc(p) + '</span>').join('') + '</div>' : '')
+    + (m.note ? '<p class="note">' + esc(m.note) + '</p>' : '')
+    + (m.transcript ? '<details class="fold"><summary>Transcript</summary><p>' + esc(m.transcript) + '</p></details>' : '')
+    + '<a class="dlbtn mt" href="#" data-action="download" data-id="' + m.id + '">' + icon('download') + 'Download original</a>'
+    + '</div>' + pubFooter();
+  return { chrome: 'public', url: 'qmbr.de/M/' + shortSlug(m.slug), body: body };
+}
+
+function viewRemoved() {
+  return {
+    chrome: 'public',
+    url: 'qmbr.de/M/…',
+    body: '<div class="removed"><div class="mark">' + icon('x') + '</div>'
+      + '<h2>This memory was removed</h2>'
+      + '<p>It was removed by the family. The album page is unchanged; the code simply no longer plays anything.</p></div>'
+      + pubFooter(true)
+  };
+}
+
+/* ============================================================
+   13. Typed code (/c)
+   ============================================================ */
+function viewFind() {
+  const body = '<div class="card">'
+    + '<h3>Printed code</h3>'
+    + '<p class="fine" style="margin:0 0 14px">Type the letters under the QR, in groups of four. Case and dashes do not matter. This is the fallback when a camera will not focus on 20-year-old paper.</p>'
+    + '<form id="codeform" novalidate>'
+    + '<input class="input mono" id="code" name="code" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH-IJKL-MNOP" value="' + esc(state.codeValue || '') + '" autofocus>'
+    + (state.codeError ? '<p class="err">' + esc(state.codeError) + '</p>' : '')
+    + '<button class="btn primary block mt" type="submit">' + icon('arrow') + 'Open this code</button>'
+    + '</form>'
+    + '<button class="linkbtn" style="margin-top:12px" data-action="demoCode">Use a demo code from this prototype</button>'
+    + '</div>'
+    + '<div class="card"><h3>Why the code is long</h3>'
+    + '<p class="fine" style="margin:0">27 letters is not a design choice, it is 135 bits of address space that no successor can accidentally reuse. The letters are the identity; the domain above them is only a forwarding address. If qmbr.de ever disappears, the same letters can be served from another name.</p></div>';
+  return { chrome: 'back', title: 'Enter code', body: body };
+}
+
+function resolveCode(raw) {
+  const code = normalizeCode(raw);
+  if (!code) return { error: 'Enter the letters from under the code.' };
+  const label = db.labels.find((l) => normalizeCode(l.slug) === code);
+  if (label) return { label: label };
+  const page = db.pages.find((p) => normalizeCode(p.slug) === code);
+  if (page) return { page: page };
+  const memory = db.memories.find((m) => normalizeCode(m.slug) === code);
+  if (memory) return { memory: memory };
+  return { error: 'No item in this archive carries that code. Check for a swapped letter.' };
+}
+
+/* ============================================================
+   14. Bottom sheet
+   ============================================================ */
+function sheetHTML() {
+  if (!state.sheet) return '';
+  if (state.sheet.type === 'pagepicker') {
+    const m = findMemory(state.sheet.memoryId);
+    if (!m) return '';
+    const rows = db.pages.map((p) => {
+      const a = albumOfPage(p);
+      const here = m.pageId === p.id;
+      return '<button class="pickrow" data-action="pickpage" data-page="' + p.id + '">'
+        + '<span class="pbody"><b>' + esc(a.title) + ' · p.' + p.no + '</b><small>' + esc(p.title) + (here ? ' · current' : '') + '</small></span>'
+        + (here ? badge('Here', 'ok', 'check') : icon('chev', 'chev')) + '</button>';
+    }).join('');
+    return '<div class="scrim" data-action="closesheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Choose a page">'
+      + '<div class="grab"></div><h3>Put “' + esc(m.title) + '” on a page</h3>'
+      + '<p class="fine" style="margin:0 0 10px">A memory belongs to one page. Moving it here changes which label will include it next time; existing labels do not change.</p>'
+      + '<button class="pickrow" data-action="pickpage" data-page=""><span class="pbody"><b>No page</b><small>Keep it in the library only</small></span>' + (m.pageId ? '' : badge('Here', 'ok', 'check')) + '</button>'
+      + rows + '</div></div>';
+  }
+  return '';
+}
+
+/* ============================================================
+   15. Render & dispatch
+   ============================================================ */
+function currentView() {
+  switch (state.screen) {
+    case 'library': return viewLibrary();
+    case 'memory': return viewMemory();
+    case 'add': return viewAdd();
+    case 'albums': return viewAlbums();
+    case 'album': return viewAlbum();
+    case 'page': return viewPage();
+    case 'print': return viewPrint();
+    case 'labels': return viewLabels();
+    case 'label': return viewLabel();
+    case 'viewerPage': return viewViewerPage();
+    case 'viewerMemory': return viewViewerMemory();
+    case 'find': return viewFind();
+    default: return viewLibrary();
+  }
+}
+
+function render() {
+  const v = currentView();
+  let head = '';
+  if (v.chrome === 'tabs') head = topbar(v);
+  else if (v.chrome === 'back') head = backbar(v.title);
+  else if (v.chrome === 'public') head = pubbar(v.url);
+  const mainClass = v.chrome === 'public' ? 'main pubmain' : 'main';
+  const bar = v.chrome === 'tabs' ? tabbar(v.tab) : '';
+  $('#app').innerHTML = head + '<div class="' + mainClass + '" id="main">' + v.body + '</div>' + bar + sheetHTML();
+}
+
+/* ---------- actions ---------- */
+function doPrint(pageId) {
+  const p = findPage(pageId);
+  if (!p) return;
+  const gate = gateFor(p);
+  if (!gate.ok) { toast('Printing is blocked until every memory is backed up offsite.'); return; }
+  const label = {
+    id: 'L-26-' + String(labelSeq).padStart(4, '0'),
+    targetType: 'page',
+    targetId: p.id,
+    batchId: 'B-26-' + String(batchSeq).padStart(2, '0'),
+    printedAt: '31 Oct 2026',
+    status: 'printed',
+    memberIds: gate.members.map((m) => m.id),
+    gluedAt: null
+  };
+  label.slug = p.slug;
+  label.payload = payloadFor('page', p.slug);
+  db.labels.push(label);
+  db.batches.push({ id: label.batchId, date: label.printedAt, labelIds: [label.id], sheet: 'A4 · 6-up' });
+  labelSeq += 1;
+  batchSeq += 1;
+  toast('Label ' + label.id + ' printed. Scan it with a second phone, then glue.');
+  go('label', { id: label.id });
+}
+
+function addMemory(form) {
+  const fd = new FormData(form);
+  const title = String(fd.get('title') || '').trim() || 'Untitled capture';
+  const dateRaw = String(fd.get('date') || '');
+  const kind = String(fd.get('kind') || 'video');
+  const people = String(fd.get('people') || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const note = String(fd.get('note') || '').trim();
+  const pageId = String(fd.get('page') || '') || null;
+  const id = 'm' + (db.memories.reduce((max, m) => Math.max(max, Number(String(m.id).slice(1)) || 0), 0) + 1);
+  const memory = {
+    id: id,
+    title: title,
+    kind: kind,
+    duration: null,
+    recordedAt: dateRaw || '2026-10-31',
+    recorded: fmtDate(dateRaw || '2026-10-31'),
+    people: people,
+    place: '',
+    note: note,
+    transcript: '',
+    pageId: pageId,
+    collections: [],
+    backedUp: false,
+    backedUpAt: null,
+    linkState: 'active',
+    sensitivity: 'normal',
+    originalName: 'capture_' + id + (kind === 'audio' ? '.m4a' : kind === 'image' ? '.jpg' : '.mp4'),
+    addedAt: '31 Oct 2026'
+  };
+  memory.slug = slugFor('memory/' + id);
+  db.memories.push(memory);
+  if (pageId) {
+    const p = findPage(pageId);
+    if (p && !p.memoryIds.includes(id)) p.memoryIds.push(id);
+  }
+  toast('Saved. It becomes printable after the next verified offsite backup.');
+  go('memory', { id: id });
+}
+
+function fmtDate(iso) {
+  const d = new Date(iso + 'T12:00:00');
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function toast(message) {
+  const box = document.createElement('div');
+  box.className = 'toast';
+  box.textContent = message;
+  $('#toasts').appendChild(box);
+  setTimeout(() => {
+    box.classList.add('out');
+    setTimeout(() => box.remove(), 220);
+  }, 2600);
+}
+
+function copyText(text) {
+  const done = () => toast('Link copied.');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => toast('Copy blocked here. The link is on screen.'));
+    return;
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    done();
+  } catch (err) {
+    toast('Copy blocked here. The link is on screen.');
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const action = el.getAttribute('data-action');
+  const id = el.getAttribute('data-id');
+
+  switch (action) {
+    case 'tab': tabTo(el.getAttribute('data-screen')); break;
+    case 'back': back(); break;
+    case 'memory': go('memory', { id: id }); break;
+    case 'page': go('page', { id: id }); break;
+    case 'album': go('album', { id: id }); break;
+    case 'label': go('label', { id: id }); break;
+    case 'print': go('print', { page: el.getAttribute('data-page') }); break;
+    case 'find': go('find', {}); break;
+    case 'filter':
+      state.filter = el.getAttribute('data-filter');
+      render();
+      break;
+    case 'lfilter':
+      state.labelFilter = el.getAttribute('data-filter');
+      render();
+      break;
+    case 'person':
+      state.query = el.getAttribute('data-name');
+      state.filter = 'all';
+      tabTo('library');
+      break;
+    case 'copy':
+      copyText(el.getAttribute('data-url'));
+      break;
+    case 'viewerPage':
+      go('viewerPage', { pageId: id });
+      break;
+    case 'viewerMemory':
+      go('viewerMemory', { id: id, from: el.getAttribute('data-from') || '' });
+      break;
+    case 'viewerLabel':
+      go('viewerPage', { labelId: id });
+      break;
+    case 'backup': {
+      const m = findMemory(id);
+      if (m) {
+        m.backedUp = true;
+        m.backedUpAt = '31 Oct 2026';
+        toast('Backup verified on the offsite disk. This memory can be printed now.');
+        render();
+      }
+      break;
+    }
+    case 'toggleRemoved': {
+      const m = findMemory(id);
+      if (m) {
+        m.linkState = isRemoved(m) ? 'active' : 'removed';
+        toast(isRemoved(m) ? 'Restored. The old code works again.' : 'Removed. The code now opens the removal notice.');
+        render();
+      }
+      break;
+    }
+    case 'togglePlay':
+      state.playing = state.playing === id ? null : id;
+      render();
+      break;
+    case 'addToPage':
+      state.sheet = { type: 'pagepicker', memoryId: id };
+      render();
+      break;
+    case 'closesheet':
+      if (e.target === el) { state.sheet = null; render(); }
+      break;
+    case 'pickpage': {
+      const mid = state.sheet ? state.sheet.memoryId : null;
+      const m = findMemory(mid);
+      const target = el.getAttribute('data-page');
+      if (m) {
+        const old = m.pageId ? findPage(m.pageId) : null;
+        if (old) old.memoryIds = old.memoryIds.filter((x) => x !== mid);
+        m.pageId = target || null;
+        const p = target ? findPage(target) : null;
+        if (p && !p.memoryIds.includes(mid)) p.memoryIds.push(mid);
+        state.sheet = null;
+        toast(target ? 'Moved to ' + albumOfPage(p).title + ' · p.' + p.no + '.' : 'Removed from its page.');
+        render();
+      }
+      break;
+    }
+    case 'glue': {
+      const l = findLabel(id);
+      if (l) {
+        l.status = 'glued';
+        l.gluedAt = '31 Oct 2026';
+        toast('Marked glued. The paper is now part of the album.');
+        render();
+      }
+      break;
+    }
+    case 'void': {
+      const l = findLabel(id);
+      if (l) {
+        l.status = 'void';
+        toast('Voided. The code still opens its frozen page, but the label is no longer trusted.');
+        render();
+      }
+      break;
+    }
+    case 'reprint':
+      toast('Reprint queued as a new batch. The original label keeps its own manifest.');
+      break;
+    case 'demoCode': {
+      const demo = db.labels.find((l) => l.id === 'L-26-0140') || db.labels[0];
+      state.codeValue = groupCode(demo.slug);
+      go('viewerPage', { labelId: demo.id });
+      break;
+    }
+    case 'download':
+      e.preventDefault();
+      toast('In the shipped build this downloads the original file from the archive.');
+      break;
+    case 'toast':
+      toast(el.getAttribute('data-message') || '');
+      break;
+    case 'exitViewer':
+      tabTo('library');
+      break;
+    default: break;
+  }
+});
+
+document.addEventListener('submit', (e) => {
+  if (e.target.id === 'addform') {
+    e.preventDefault();
+    addMemory(e.target);
+  } else if (e.target.id === 'printform') {
+    e.preventDefault();
+    doPrint(state.params.page);
+  } else if (e.target.id === 'codeform') {
+    e.preventDefault();
+    const value = String(new FormData(e.target).get('code') || '');
+    state.codeValue = value;
+    const hit = resolveCode(value);
+    if (hit.error) {
+      state.codeError = hit.error;
+      render();
+      const box = $('#code');
+      if (box) box.focus();
+      return;
+    }
+    state.codeError = '';
+    if (hit.label) go('viewerPage', { labelId: hit.label.id });
+    else if (hit.page) go('viewerPage', { pageId: hit.page.id });
+    else go('viewerMemory', { id: hit.memory.id, from: '' });
+  }
+});
+
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'q') {
+    state.query = e.target.value;
+    const list = $('#mlist');
+    if (list) list.innerHTML = memoryListHTML();
+  } else if (e.target.id === 'code') {
+    state.codeValue = e.target.value;
+    if (state.codeError) {
+      state.codeError = '';
+      const err = $('.err');
+      if (err) err.remove();
+    }
+  }
+});
+
+render();
+</script>
+</body>
+</html>

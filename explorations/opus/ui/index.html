@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Qmember: mobile UI prototype</title>
+<style>
+:root{
+  --ink:#1d2321; --ink2:#4b5552; --ink3:#7d8784; --line:#e2e6e4; --bg:#f4f6f5; --card:#fff;
+  --accent:#0f6b5c; --accent2:#e3f1ee; --warn:#9a5b00; --warnbg:#fff4e0; --bad:#a3352b; --badbg:#fbeae8;
+  --ok:#1f7a3a; --okbg:#e6f4ea; --grey:#5f6866; --greybg:#eceeed; --blue:#2457a6; --bluebg:#e8eefa;
+  --paper:#fbf7ef; --paperink:#2a2520; --paperline:#e6dccb; --paperaccent:#8a4b1f;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#d9dedc;font-family:var(--font);color:var(--ink);-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit}
+#stage{min-height:100%;display:flex;align-items:flex-start;justify-content:center}
+#phone{position:relative;width:100%;max-width:390px;height:100vh;background:var(--bg);overflow:hidden;display:flex;flex-direction:column}
+@media (min-width:500px){
+  #stage{padding:16px 0}
+  #phone{height:844px;max-height:calc(100vh - 32px);border-radius:28px;box-shadow:0 0 0 10px #222,0 20px 50px rgba(0,0,0,.35)}
+}
+/* prototype bar */
+#protobar{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:6px 8px;background:#1d2321;color:#dfe7e4;font-size:12px}
+#protobar .seg{display:flex;background:#333c39;border-radius:8px;padding:2px}
+#protobar .seg button{border:0;background:transparent;color:#c5d0cc;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:12px}
+#protobar .seg button.on{background:#dfe7e4;color:#1d2321;font-weight:600}
+#protobar .plane{flex:1;text-align:right;color:#9fb0aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#protobar .mapbtn{border:1px solid #55625e;background:transparent;color:#dfe7e4;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px}
+#screen{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;position:relative;-webkit-overflow-scrolling:touch}
+#bottomnav{flex:0 0 auto;display:flex;border-top:1px solid var(--line);background:#fff}
+#bottomnav button{flex:1;border:0;background:none;padding:8px 0 10px;font-size:11px;color:var(--ink3);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+#bottomnav button.on{color:var(--accent);font-weight:600}
+#bottomnav svg{width:22px;height:22px}
+/* app chrome */
+.appbar{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;align-items:center;gap:8px;padding:12px 14px 8px}
+.appbar h1{font-size:22px;margin:0;flex:1;letter-spacing:-.2px}
+.appbar h2{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{border:0;background:transparent;width:36px;height:36px;border-radius:18px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink)}
+.iconbtn:hover{background:rgba(0,0,0,.06)}
+.iconbtn svg{width:22px;height:22px}
+.pad{padding:0 14px 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+.card h3{font-size:14px;margin:0 0 8px;color:var(--ink2);text-transform:uppercase;letter-spacing:.4px}
+.muted{color:var(--ink3)}
+.small{font-size:12px}
+.row{display:flex;align-items:center;gap:10px}
+.grow{flex:1;min-width:0}
+.ellip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;cursor:pointer;font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn.ghost{background:transparent}
+.btn.block{display:flex;width:100%}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn svg{width:18px;height:18px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.btns .btn{flex:1 1 auto}
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--greybg);color:var(--grey)}
+.chip.ok{background:var(--okbg);color:var(--ok)} .chip.warn{background:var(--warnbg);color:var(--warn)}
+.chip.bad{background:var(--badbg);color:var(--bad)} .chip.blue{background:var(--bluebg);color:var(--blue)}
+.chip.acc{background:var(--accent2);color:var(--accent)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.filter{display:flex;gap:6px;overflow-x:auto;padding:2px 14px 8px;scrollbar-width:none}
+.filter button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;white-space:nowrap}
+.filter button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.search{margin:0 14px 8px;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.search input{border:0;outline:0;flex:1;font-size:15px;background:transparent}
+.sect{font-size:12px;font-weight:700;color:var(--ink3);text-transform:uppercase;letter-spacing:.5px;padding:12px 14px 4px}
+.list{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.item{display:flex;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);cursor:pointer;background:#fff;width:100%;text-align:left;border-left:0;border-right:0;border-top:0}
+.item:last-child{border-bottom:0}
+.item:hover{background:#fafbfa}
+.thumb{width:54px;height:54px;border-radius:10px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;color:#fff;position:relative;overflow:hidden}
+.thumb svg{width:24px;height:24px;opacity:.95}
+.thumb .dur{position:absolute;bottom:2px;right:3px;font-size:9px;font-weight:700;background:rgba(0,0,0,.45);padding:0 3px;border-radius:3px}
+.ititle{font-weight:600;font-size:15px;line-height:1.25}
+.imeta{font-size:12px;color:var(--ink3);margin-top:2px}
+.istat{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+.fab{position:absolute;right:16px;bottom:16px;width:58px;height:58px;border-radius:18px;border:0;background:var(--accent);color:#fff;box-shadow:0 6px 16px rgba(15,107,92,.4);cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:6}
+.fab svg{width:28px;height:28px}
+.option{display:flex;gap:14px;align-items:center;padding:14px;background:#fff;border:1px solid var(--line);border-radius:14px;margin:10px 0;cursor:pointer;width:100%;text-align:left}
+.option:hover{border-color:var(--accent)}
+.option .oi{width:46px;height:46px;border-radius:12px;background:var(--accent2);color:var(--accent);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.option .oi svg{width:24px;height:24px}
+.option b{font-size:16px}
+.field{margin:12px 0}
+.field label{display:flex;justify-content:space-between;font-size:13px;font-weight:600;color:var(--ink2);margin-bottom:5px}
+.vis{font-weight:500;font-size:11px;color:var(--ink3)}
+.vis.pub{color:var(--blue)} .vis.own{color:var(--warn)}
+.field input[type=text],.field textarea,.field select{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:15px;background:#fff}
+.field textarea{min-height:70px;resize:vertical}
+.seg2{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.seg2 button{flex:1;border:0;background:transparent;padding:8px 2px;font-size:12px;cursor:pointer;border-right:1px solid var(--line)}
+.seg2 button:last-child{border-right:0}
+.seg2 button.on{background:var(--ink);color:#fff;font-weight:600}
+.tagin{display:flex;flex-wrap:wrap;gap:6px;border:1px solid var(--line);border-radius:10px;padding:8px;background:#fff;align-items:center}
+.tag{background:var(--accent2);color:var(--accent);border-radius:999px;padding:4px 6px 4px 10px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:4px}
+.tag button{border:0;background:transparent;cursor:pointer;color:var(--accent);padding:0 2px;font-size:14px;line-height:1}
+.tagin input{border:0;outline:0;flex:1;min-width:90px;font-size:14px}
+.sugg{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.sugg button{border:1px dashed var(--line);background:transparent;border-radius:999px;padding:3px 9px;font-size:12px;cursor:pointer;color:var(--ink2)}
+.toggle{display:flex;align-items:center;gap:10px;cursor:pointer;border:0;background:none;padding:0;text-align:left}
+.sw{width:40px;height:24px;border-radius:12px;background:#c9d0cd;position:relative;flex:0 0 auto;transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+.sw.on{background:var(--accent)} .sw.on::after{left:19px}
+.progress{height:6px;background:var(--greybg);border-radius:3px;overflow:hidden;margin-top:6px}
+.progress i{display:block;height:100%;background:var(--accent);border-radius:3px;transition:width .4s}
+.banner{border-radius:12px;padding:10px 12px;font-size:13px;margin:10px 0;display:flex;gap:8px;align-items:flex-start;line-height:1.4}
+.banner svg{width:18px;height:18px;flex:0 0 auto;margin-top:1px}
+.banner.info{background:var(--bluebg);color:#1e3f73} .banner.warn{background:var(--warnbg);color:#6b4000}
+.banner.grey{background:var(--greybg);color:#3e4644} .banner.ok{background:var(--okbg);color:#14572a}
+.banner.bad{background:var(--badbg);color:#7a231b}
+.proto{border:1.5px dashed #9aa5a1;border-radius:12px;padding:10px;margin:14px 0;font-size:12px;color:var(--ink2);background:rgba(255,255,255,.6)}
+.proto b{display:block;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px;font-size:11px;color:var(--ink3)}
+/* player mock */
+.player{border-radius:14px;overflow:hidden;position:relative;color:#fff;background:#222}
+.player .poster{height:200px;display:flex;align-items:center;justify-content:center;position:relative}
+.player .pbtn{width:64px;height:64px;border-radius:32px;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.85);display:flex;align-items:center;justify-content:center;cursor:pointer;color:#fff}
+.player .pbtn svg{width:30px;height:30px}
+.player .bar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#111;font-size:12px;font-family:var(--mono)}
+.player .track{flex:1;height:4px;background:#444;border-radius:2px;overflow:hidden}
+.player .track i{display:block;height:100%;background:#fff;width:0}
+.wave{display:flex;align-items:center;gap:2px;height:80px;padding:0 16px}
+.wave i{flex:1;background:rgba(255,255,255,.75);border-radius:1px}
+/* QR */
+.qrbox{display:flex;gap:14px;align-items:center}
+.qr{background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px;flex:0 0 auto}
+.qr svg{display:block}
+.code{font-family:var(--mono);font-size:13px;letter-spacing:.5px;word-break:break-all;line-height:1.45}
+.steps{display:flex;gap:0;margin:12px 0 4px}
+.step{flex:1;text-align:center;font-size:10.5px;color:var(--ink3);position:relative;padding-top:18px}
+.step::before{content:"";position:absolute;top:5px;left:50%;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#c9d0cd;z-index:1}
+.step::after{content:"";position:absolute;top:9px;left:-50%;width:100%;height:2px;background:#d9dfdc}
+.step:first-child::after{display:none}
+.step.done{color:var(--accent);font-weight:600} .step.done::before{background:var(--accent)} .step.done::after{background:var(--accent)}
+.step.cur::before{box-shadow:0 0 0 4px var(--accent2)}
+/* label sheet */
+.labels{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.label{background:#fff;border:1px dashed #b9c1be;border-radius:6px;padding:8px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px}
+.label .lt{font-size:10px;font-weight:700;line-height:1.2}
+.label .lc{font-family:var(--mono);font-size:7.5px;line-height:1.3;word-break:break-all;color:#333}
+/* modal */
+#modal{position:absolute;inset:0;background:rgba(20,26,24,.45);z-index:50;display:none;align-items:flex-end}
+#modal.open{display:flex}
+#modal .sheet{background:#fff;width:100%;border-radius:18px 18px 0 0;padding:16px 16px 20px;max-height:88%;overflow-y:auto}
+#modal .sheet h3{margin:0 0 8px;font-size:18px}
+.grab{width:40px;height:4px;border-radius:2px;background:#cfd5d3;margin:0 auto 12px}
+.maplist button{display:flex;justify-content:space-between;width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 4px;cursor:pointer;font-size:14px;text-align:left}
+.maplist .grp{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--ink3);margin:12px 0 2px}
+/* record */
+.rec{display:flex;flex-direction:column;align-items:center;padding:20px 14px}
+.rec .timer{font-size:54px;font-weight:300;font-family:var(--mono);letter-spacing:1px;margin:10px 0}
+.rec .lvl{display:flex;align-items:center;gap:3px;height:70px;width:100%;justify-content:center}
+.rec .lvl i{width:5px;background:var(--accent);border-radius:3px;transition:height .12s}
+.recbtn{width:78px;height:78px;border-radius:39px;border:4px solid #fff;box-shadow:0 0 0 3px var(--bad);background:var(--bad);cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff}
+.recbtn svg{width:30px;height:30px}
+.prompt{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;width:100%;margin-top:16px}
+/* admin web */
+.browser{background:#e9ecea;padding:8px 10px;display:flex;align-items:center;gap:6px;font-size:12px;border-bottom:1px solid #cfd5d3;position:sticky;top:0;z-index:5}
+.browser .url{flex:1;background:#fff;border-radius:16px;padding:6px 10px;font-family:var(--mono);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:6px;align-items:center}
+.browser .url svg{width:12px;height:12px;flex:0 0 auto}
+.adminpage{padding:12px 14px 20px;background:#fff;min-height:100%}
+.adminpage h1{font-size:18px;margin:6px 0 2px}
+.adminbadge{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.5px;background:#1d2321;color:#fff;border-radius:4px;padding:2px 6px;text-transform:uppercase}
+.radio{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;background:#fff;width:100%;text-align:left}
+.radio .dot{width:18px;height:18px;border-radius:9px;border:2px solid #9aa5a1;flex:0 0 auto;margin-top:1px}
+.radio.on{border-color:var(--bad)} .radio.on .dot{border:5px solid var(--bad)}
+/* viewer (public) */
+.vpage{background:var(--paper);color:var(--paperink);min-height:100%;font-size:18px;line-height:1.5}
+.vpage .vwrap{padding:18px 18px 28px}
+.vpage h1{font-family:Georgia,"Times New Roman",serif;font-weight:600;font-size:28px;line-height:1.2;margin:8px 0 6px;letter-spacing:-.2px}
+.vpage .vdate{font-size:17px;color:#6d6257}
+.vpage .vmeta{font-size:16px;color:#6d6257;margin:2px 0 14px}
+.vpage .vnote{font-size:18px;margin:16px 0}
+.vpage .vdl{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:2px solid var(--paperink);background:transparent;border-radius:12px;padding:14px;font-size:17px;font-weight:600;cursor:pointer;color:var(--paperink)}
+.vpage .vdl svg{width:20px;height:20px}
+.vpage .vfoot{border-top:1px solid var(--paperline);margin-top:26px;padding-top:12px;font-size:14px;color:#7d7266}
+.vpage .vgroup{font-size:15px;color:#7d7266;margin-top:10px}
+.vpage .member{border-top:1px solid var(--paperline);padding:18px 0}
+.vpage .member h2{font-family:Georgia,"Times New Roman",serif;font-size:21px;margin:0 0 2px}
+.vpage .mini{font-size:14px;color:#7d7266}
+.vpage .codebig{font-family:var(--mono);font-size:20px;letter-spacing:1px;background:#fff;border:1px solid var(--paperline);border-radius:10px;padding:12px;text-align:center;margin:14px 0;word-break:break-all}
+.vpage .codebig em{font-style:normal;background:#f6d9c4;border-radius:3px}
+.vpage .vplay{border-radius:12px;overflow:hidden}
+.vpage .vplay .poster{height:210px}
+.vpage .vplay .pbtn{width:78px;height:78px;border-radius:39px}
+.vpage .vplay .pbtn svg{width:38px;height:38px}
+.vpage .vplay .bar{font-size:13px}
+.vpage .removed{font-family:Georgia,"Times New Roman",serif;font-size:22px;margin:40px 0 10px}
+.vurl{background:#ece6da;padding:8px 10px;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--paperline);position:sticky;top:0;z-index:5}
+.vurl .url{flex:1;background:#fff;border-radius:16px;padding:6px 10px;font-family:var(--mono);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:6px;align-items:center;color:#333}
+.vurl .url svg{width:12px;height:12px;flex:0 0 auto}
+.hr{height:1px;background:var(--line);margin:12px 0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
+.kv dt{color:var(--ink3)} .kv dd{margin:0}
+.lock{display:inline-flex;align-items:center;gap:3px}
+.lock svg{width:13px;height:13px}
+.reorder{display:flex;flex-direction:column;gap:2px}
+.reorder button{border:1px solid var(--line);background:#fff;border-radius:6px;width:28px;height:22px;cursor:pointer;font-size:11px;line-height:1;padding:0}
+.check{display:flex;gap:10px;align-items:center;padding:8px 0;border:0;background:none;width:100%;text-align:left;cursor:pointer;font-size:14px}
+.box{width:20px;height:20px;border-radius:5px;border:2px solid #9aa5a1;display:flex;align-items:center;justify-content:center;flex:0 0 auto;color:#fff}
+.box.on{background:var(--accent);border-color:var(--accent)}
+.box svg{width:14px;height:14px}
+.toast{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);background:#1d2321;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;z-index:60;max-width:330px;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+.empty{padding:30px 14px;text-align:center;color:var(--ink3);font-size:14px}
+.albumpage{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.albumpage:first-of-type{border-top:0}
+.pg{width:44px;height:54px;border:1.5px solid #c9d0cd;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--ink2);background:#fffdf8;flex:0 0 auto}
+.backcard{background:var(--paper);border:1px solid var(--paperline);border-radius:8px;padding:12px;font-size:12px;color:var(--paperink)}
+.backcard table{width:100%;border-collapse:collapse;margin-top:6px}
+.backcard td{border-top:1px solid var(--paperline);padding:4px 2px;vertical-align:top}
+.backcard .c{font-family:var(--mono);font-size:10px}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="phone">
+    <div id="protobar">
+      <div class="seg" role="tablist" aria-label="Prototype mode">
+        <button type="button" data-act="mode" data-v="owner" id="m-owner">Owner app</button>
+        <button type="button" data-act="mode" data-v="viewer" id="m-viewer">Viewer (scan)</button>
+      </div>
+      <div class="plane" id="planeLbl"></div>
+      <button type="button" class="mapbtn" data-act="map">Screens</button>
+    </div>
+    <div id="screen"></div>
+    <div id="bottomnav"></div>
+    <div id="modal"><div class="sheet" id="sheet"></div></div>
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ------------------------------------------------------------------ icons */
+var I = {
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+  mic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  video:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>',
+  phone:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>',
+  tape:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2.5"/><circle cx="16" cy="12" r="2.5"/><path d="M8 14.5h8"/></svg>',
+  photo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>',
+  play:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
+  pause:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>',
+  stop:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  lib:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  coll:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7h16v12H4z"/><path d="M7 4h10"/></svg>',
+  album:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 4h12a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"/><path d="M4 17a3 3 0 0 1 3-3h12"/></svg>',
+  gear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>',
+  upload:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>',
+  download:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"/></svg>',
+  share:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>',
+  printer:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>',
+  lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  info:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+  warn:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>',
+  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
+  wifi:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>',
+  cloud:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/></svg>',
+  padlock:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>',
+  dots:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+  edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20h4L20 8l-4-4L4 16z"/></svg>',
+  eye:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>'
+};
+
+/* ------------------------------------------------------------- mock data */
+var DOMAIN = "qmb.test"; // placeholder under the reserved .test TLD (<= 9 chars keeps QR at version 3-Q)
+
+var S = {
+  mode:"owner", screen:"library", param:null, stack:[],
+  filter:"all", q:"", tunnelDown:false, anyNetwork:false,
+  draft:null, printChecks:{a:false,b:false,c:false}, adminScope:"memory", adminNotice:"This recording was removed by the family.",
+  glue:{}, playing:null, recSec:0, recRunning:false, promptIdx:0, viewerSlug:null, viewerGroup:null, mistyped:null
+};
+
+var M = [
+ {id:"m1", slug:"4GO4DQHPWMGFY74KJDEM7KCRVWC", type:"voice", kind:"audio", title:"Grandpa Heinz tells the winter-of-1963 story", date:"2026-08-17", dateLabel:"17 August 2026", precision:"exact", dur:"19:47", size:"38 MB", people:["Grandpa Heinz"], place:"Garden, Kassel", note:"Recorded after Sunday lunch. He tells how the lake froze over and the whole village walked across it.", upload:"safe", code:"placed", batches:["2026-09-b1"], placements:[], colls:["c1"], hue:28},
+ {id:"m2", slug:"UQNBLCFV6VWADDYPBGUZR5YZHS3", type:"video", kind:"video", title:"Lena's first ride without training wheels", date:"2026-08-16", dateLabel:"16 August 2026", precision:"exact", dur:"2:13", size:"412 MB", people:["Lena (6)","Dad"], place:"Grandpa's driveway", note:"Third attempt. Grandpa running behind.", upload:"safe", code:"placed", batches:["2026-09-b1"], placements:[], colls:["c1","c3"], hue:200},
+ {id:"m3", slug:"KGI2QKGAN7LNJOVC5ZHRE6TO3ZJ", type:"video", kind:"video", title:"Summer party: Grandma's toast", date:"2026-08-16", dateLabel:"16 August 2026", precision:"exact", dur:"4:05", size:"760 MB", people:["Grandma Ilse"], place:"Garden, Kassel", note:"", upload:"safe", code:"printed", batches:["2026-10-b2"], placements:[], colls:["c1"], hue:140},
+ {id:"m4", slug:"MK76XBQ625KL7OGRS7XS6Q4TWMC", type:"tape", kind:"video", title:"Christmas Eve 1987", date:"1987-12-24", dateLabel:"Christmas 1987", precision:"day", dur:"47:02", size:"2.1 GB", people:["Grandpa Heinz","Grandma Ilse","Mum (9)"], place:"Old flat, Göttingen", note:"Unwrapping presents, then the carol nobody remembers the words to.", source:"Digitised from VHS 'Weihnachten 87' (2026)", upload:"safe", code:"sheet", batches:[], placements:[], colls:["c2"], hue:0},
+ {id:"m5", slug:"NBALPKFJWZW4JG7YGM4PNOYHUXJ", type:"tape", kind:"audio", title:"Grandma Ilse sings at the kitchen table", date:"1980-07-01", dateLabel:"around 1975–1985", precision:"decade", dur:"3:31", size:"6 MB", people:["Grandma Ilse"], place:"", note:"Found on a cassette labelled only 'Küche'.", source:"Digitised from compact cassette", upload:"safe", code:"draft", batches:[], placements:[], colls:["c2"], hue:330},
+ {id:"m6", slug:"N3FCZBOM5STINL2ENHS7ZDDXCLL", type:"voice", kind:"audio", title:"Lena explains her drawing", date:"2026-09-28", dateLabel:"28 September 2026", precision:"exact", dur:"1:12", size:"2 MB", people:["Lena (6)"], place:"", note:"", upload:"server", code:"draft", batches:[], placements:[], colls:["c3"], hue:260},
+ {id:"m7", slug:"HLRMVRNDHU7KA3OGBUHQFF2YAHH", type:"video", kind:"video", title:"Hiking at the Edersee", date:"2026-10-25", dateLabel:"25 October 2026", precision:"exact", dur:"3:40", size:"412 MB", people:[], place:"Edersee", note:"", upload:"wifi", code:"draft", batches:[], placements:[], colls:[], hue:90},
+ {id:"m8", slug:"6AVPGCF3HBMOICA26CQGMCDF4OG", type:"voice", kind:"audio", title:"Interview: Grandma's first job", date:"2026-10-30", dateLabel:"30 October 2026", precision:"exact", dur:"24:18", size:"46 MB", people:["Grandma Ilse"], place:"", note:"", upload:"uploading", pct:43, code:"draft", batches:[], placements:[], colls:[], hue:330},
+ {id:"m9", slug:"NRRBPZEUUTDRKK7MCTHYCQAM2SI", type:"video", kind:"video", title:"Uncle Jürgen's 60th: the speech", date:"2025-05-10", dateLabel:"10 May 2025", precision:"exact", dur:"8:20", size:"1.4 GB", people:["Uncle Jürgen"], place:"", note:"", upload:"safe", code:"removed", removedNotice:"This recording was removed by the family.", batches:["2025-06-b1"], placements:[{album:"Family album 2025", page:"31"}], colls:[], hue:50},
+ {id:"m10", slug:"KX3QT75JFYDSN5R4AWAXJXIABZ4", type:"photo", kind:"audio", title:"Grandpa explains the 1958 harbour photo", date:"2026-10-12", dateLabel:"October 2026 (photo: 1958)", precision:"exact", dur:"2:44", size:"5 MB", people:["Grandpa Heinz"], place:"Hamburg harbour", note:"The photo shows the ship he worked on as an apprentice.", upload:"safe", code:"sheet", cover:true, batches:[], placements:[], colls:[], hue:210}
+];
+var C = [
+ {id:"c1", slug:"ZFXPD2YNL7SXFNN4GTXOIL76N6N", title:"Summer at Grandpa's", desc:"Summer 2026 at Grandma and Grandpa's house", members:["m1","m2","m3"], code:"placed", batches:["2026-09-b1"], placements:[{album:"Family album 2026", page:"14"}]},
+ {id:"c2", slug:"NKISL2YLOW4WRDFQOWZHJBRVZSX", title:"Christmas tapes of the 1980s", desc:"Digitised VHS and cassettes", members:["m4","m5"], code:"sheet", batches:[], placements:[]},
+ {id:"c3", slug:"FDEEBSCJEGBBOLOELBBKPALCWFT", title:"Lena, age 6", desc:"", members:["m2","m6"], code:"draft", batches:[], placements:[]}
+];
+var ALBUMS = ["Family album 2025","Family album 2026"];
+var PROMPTS = ["What was your very first job, and how did you get it?","What did a normal Sunday look like when you were a child?","Who was your best friend at school?","What is something your parents always said?"];
+
+/* --------------------------------------------------------------- helpers */
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function mem(id){for(var i=0;i<M.length;i++) if(M[i].id===id) return M[i]; return null}
+function coll(id){for(var i=0;i<C.length;i++) if(C[i].id===id) return C[i]; return null}
+function bySlug(slug){var s=String(slug).toUpperCase().replace(/-/g,"");for(var i=0;i<M.length;i++) if(M[i].slug===s) return {t:"m",o:M[i]};for(var j=0;j<C.length;j++) if(C[j].slug===s) return {t:"g",o:C[j]};return null}
+function grp(slug){return slug.match(/.{1,4}/g).join("-")}
+var SCHEME="HTTPS:"+"/"+"/";
+function url(slug,g){return SCHEME+DOMAIN.toUpperCase()+(g?"/G/":"/M/")+slug}
+function fallback(slug,g){return DOMAIN+(g?"/g/":"/m/")+grp(slug)}
+function hueBg(h){return "linear-gradient(135deg,hsl("+h+",42%,46%),hsl("+((h+40)%360)+",48%,30%))"}
+function typeIcon(t){return t==="voice"?I.mic:t==="tape"?I.tape:t==="photo"?I.photo:I.video}
+function typeName(t){return {voice:"Voice recording",video:"Video clip",tape:"Digitised tape/film",photo:"Narrated photo"}[t]}
+
+function hash(s){var h=2166136261;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function rng(seed){var x=seed||1;return function(){x^=x<<13;x>>>=0;x^=x>>>17;x^=x<<5;x>>>=0;return x/4294967296}}
+/* Decorative, deterministic QR-like pattern (29x29 = version 3, + 4-module quiet zone). NOT scannable. */
+function qrSvg(seed,px){
+  var N=29,q=4,T=N+2*q,r=rng(hash(seed)),d="",i,j;
+  function finder(x,y){d+="M"+(x+q)+" "+(y+q)+"h7v7h-7zM"+(x+q+1)+" "+(y+q+1)+"v5h5v-5zM"+(x+q+2)+" "+(y+q+2)+"h3v3h-3z"}
+  function inFinder(x,y){return (x<8&&y<8)||(x>=N-8&&y<8)||(x<8&&y>=N-8)}
+  for(j=0;j<N;j++)for(i=0;i<N;i++){
+    if(inFinder(i,j))continue;
+    var on;
+    if(j===6) on=(i%2===0); else if(i===6) on=(j%2===0);
+    else if(i>=20&&i<=24&&j>=20&&j<=24){on=(i===20||i===24||j===20||j===24||(i===22&&j===22))}
+    else on=r()<0.5;
+    if(on) d+="M"+(i+q)+" "+(j+q)+"h1v1h-1z";
+  }
+  finder(0,0);finder(N-7,0);finder(0,N-7);
+  return '<svg width="'+px+'" height="'+px+'" viewBox="0 0 '+T+' '+T+'" shape-rendering="crispEdges" role="img" aria-label="QR code (illustration)"><rect width="'+T+'" height="'+T+'" fill="#fff"/><path fill="#111" fill-rule="evenodd" d="'+d+'"/></svg>';
+}
+function waveBars(seed,n){var r=rng(hash(seed)),s="";for(var i=0;i<n;i++){s+='<i style="height:'+(18+Math.round(r()*80))+'%"></i>'}return s}
+
+function uploadChip(m){
+  if(m.upload==="uploading") return '<span class="chip blue">'+(S.tunnelDown?"Waiting for home server":"Uploading "+m.pct+"%")+'</span>';
+  if(m.upload==="wifi") return '<span class="chip">'+(S.tunnelDown?"Waiting for home server":"Waiting for Wi-Fi")+'</span>';
+  if(m.upload==="server") return '<span class="chip warn">On server only</span>';
+  if(m.upload==="safe") return '<span class="chip ok">In 2 backups</span>';
+  return "";
+}
+function codeChip(o){
+  var c=o.code;
+  if(c==="draft") return '<span class="chip">Code: not printed</span>';
+  if(c==="sheet") return '<span class="chip acc">On print sheet</span>';
+  if(c==="printed") return '<span class="chip blue">Printed · not glued</span>';
+  if(c==="placed"){var p=o.placements[0];return '<span class="chip ok">'+(p?esc(shortAlbum(p.album))+" p."+esc(p.page):"Glued")+'</span>'}
+  if(c==="removed") return '<span class="chip bad">Removed</span>';
+  if(c==="never") return '<span class="chip">Never print</span>';
+  return "";
+}
+function shortAlbum(a){return a.replace("Family album ","Album ")}
+function memPlacement(m){
+  if(m.placements.length) return m.placements[0];
+  for(var i=0;i<m.colls.length;i++){var c=coll(m.colls[i]);if(c&&c.placements.length) return {album:c.placements[0].album,page:c.placements[0].page,via:c.title}}
+  return null;
+}
+function toast(t){var el=$("toast");el.textContent=t;el.classList.add("show");clearTimeout(toast._t);toast._t=setTimeout(function(){el.classList.remove("show")},2200)}
+
+/* ------------------------------------------------------------ navigation */
+var TITLES = {
+  library:"Library", add:"Add memory", record:"Record", details:"Details", queue:"Upload queue", memory:"Memory",
+  collections:"Collections", collection:"Collection", print:"Print sheet", glue:"Mark as glued", albums:"Albums", settings:"Settings",
+  admin:"Admin: remove link",
+  vmemory:"Viewer: memory", vgroup:"Viewer: page code", vremoved:"Viewer: removed", vmistyped:"Viewer: mistyped code", vhome:"Viewer: home"
+};
+var OWNER_SCREENS=["library","add","record","details","queue","memory","collections","collection","print","glue","albums","settings","admin"];
+var VIEWER_SCREENS=["vmemory","vgroup","vremoved","vmistyped","vhome"];
+
+function go(screen,param,noPush){
+  if(!noPush) S.stack.push({screen:S.screen,param:S.param,mode:S.mode});
+  stopTimers();
+  S.screen=screen; S.param=(param===undefined?null:param);
+  S.mode=(VIEWER_SCREENS.indexOf(screen)>=0)?"viewer":"owner";
+  render(); $("screen").scrollTop=0;
+}
+function back(){
+  var p=S.stack.pop();
+  if(!p){go(S.mode==="viewer"?"vhome":"library",null,true);return}
+  stopTimers(); S.screen=p.screen; S.param=p.param; S.mode=p.mode; render(); $("screen").scrollTop=0;
+}
+function openViewer(slug){
+  var r=bySlug(slug);
+  if(!r){S.mistyped=slug;go("vmistyped",slug);return}
+  if(r.o.code==="removed"){go("vremoved",r.o.slug);return}
+  go(r.t==="g"?"vgroup":"vmemory",r.o.slug);
+}
+
+/* timers (record + fake upload progress + fake playback) */
+var timers=[];
+function stopTimers(){timers.forEach(clearInterval);timers=[];S.recRunning=false;S.playing=null}
+
+/* ---------------------------------------------------------------- chrome */
+function appbar(title,opts){
+  opts=opts||{};
+  var b=opts.back?'<button type="button" class="iconbtn" data-act="back" aria-label="Back">'+I.back+'</button>':'';
+  var right=opts.right||"";
+  return '<div class="appbar">'+b+(opts.big?'<h1>'+esc(title)+'</h1>':'<h2>'+esc(title)+'</h2>')+right+'</div>';
+}
+function bottomnav(){
+  var tabs=[["library","Library",I.lib],["collections","Collections",I.coll],["albums","Albums",I.album],["settings","Settings",I.gear]];
+  var cur={library:"library",memory:"library",add:"library",record:"library",details:"library",queue:"library",collections:"collections",collection:"collections",print:"collections",glue:"albums",albums:"albums",settings:"settings"}[S.screen];
+  return tabs.map(function(t){return '<button type="button" data-act="tab" data-v="'+t[0]+'" class="'+(cur===t[0]?"on":"")+'">'+t[2]+'<span>'+t[1]+'</span></button>'}).join("");
+}
+
+/* ================================================================ SCREENS */
+var R = {};
+
+/* ---------- Library */
+R.library=function(){
+  var q=S.q.toLowerCase();
+  var list=M.filter(function(m){
+    if(S.filter==="unprinted"&&!(m.code==="draft"||m.code==="sheet"))return false;
+    if(S.filter==="placed"&&!(m.code==="placed"||memPlacement(m)))return false;
+    if(S.filter==="uploading"&&!(m.upload==="uploading"||m.upload==="wifi"||m.upload==="server"))return false;
+    if(q){var hay=(m.title+" "+m.people.join(" ")+" "+m.place+" "+m.dateLabel+" "+(m.source||"")).toLowerCase();if(hay.indexOf(q)<0)return false}
+    return true;
+  }).sort(function(a,b){return a.date<b.date?1:-1});
+  var pending=M.filter(function(m){return m.upload==="uploading"||m.upload==="wifi"}).length;
+  var h=appbar("Library",{big:true,right:'<button type="button" class="iconbtn" data-act="go" data-v="queue" aria-label="Upload queue">'+I.upload+'</button>'});
+  h+='<div class="search">'+'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7d8784" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>'+'<input id="q" type="text" placeholder="Filter by title, person, place, year" value="'+esc(S.q)+'" aria-label="Filter"></div>';
+  var F=[["all","All"],["unprinted","Not printed"],["placed","In an album"],["uploading","Not yet backed up"]];
+  h+='<div class="filter">'+F.map(function(f){return '<button type="button" data-act="filter" data-v="'+f[0]+'" class="'+(S.filter===f[0]?"on":"")+'">'+f[1]+'</button>'}).join("")+'</div>';
+  if(pending){h+='<div class="pad" style="padding-bottom:0"><button type="button" class="banner '+(S.tunnelDown?"grey":"info")+'" style="width:100%;border:0;cursor:pointer;text-align:left" data-act="go" data-v="queue">'+I.upload+'<span><b>'+pending+' waiting to upload.</b> '+(S.tunnelDown?"Home server not reachable. They'll resume on their own.":"Tap to see the queue.")+'</span></button></div>'}
+  if(!list.length){h+='<div class="empty">Nothing matches.</div>';return h}
+  var lastSec="";
+  list.forEach(function(m){
+    var sec=m.date.slice(0,4)<"2000"? "Older memories" : new Date(m.date+"T12:00:00").toLocaleString("en-GB",{month:"long",year:"numeric"});
+    if(sec!==lastSec){if(lastSec)h+='</div>';h+='<div class="sect">'+esc(sec)+'</div><div class="list">';lastSec=sec}
+    h+='<button type="button" class="item" data-act="go" data-v="memory" data-p="'+m.id+'">'+
+      '<div class="thumb" style="background:'+hueBg(m.hue)+'">'+typeIcon(m.type)+'<span class="dur">'+m.dur+'</span></div>'+
+      '<div class="grow"><div class="ititle">'+esc(m.title)+'</div>'+
+      '<div class="imeta ellip">'+esc(m.dateLabel)+(m.people.length?" · "+esc(m.people.join(", ")):"")+'</div>'+
+      '<div class="istat">'+uploadChip(m)+((m.upload==="server"||m.upload==="safe")?codeChip(m):'')+'</div></div></button>';
+  });
+  h+='</div><div style="height:90px"></div>';
+  h+='<button type="button" class="fab" data-act="go" data-v="add" aria-label="Add memory">'+I.plus+'</button>';
+  return h;
+};
+
+/* ---------- Add memory */
+R.add=function(){
+  var h=appbar("Add memory",{back:true});
+  h+='<div class="pad">';
+  h+='<button type="button" class="option" data-act="newentry" data-v="voice"><div class="oi">'+I.mic+'</div><div><b>Record voice</b><div class="muted small">A story, an interview, a song. Interview prompts available.</div></div></button>';
+  h+='<button type="button" class="option" data-act="newentry" data-v="video"><div class="oi">'+I.video+'</div><div><b>Record video</b><div class="muted small">Full resolution. The server makes a web copy if needed.</div></div></button>';
+  h+='<button type="button" class="option" data-act="newentry" data-v="import"><div class="oi">'+I.phone+'</div><div><b>From this phone</b><div class="muted small">Pick one or more existing videos or recordings.</div></div></button>';
+  h+='<button type="button" class="option" data-act="newentry" data-v="tape"><div class="oi">'+I.tape+'</div><div><b>Digitised tape or film</b><div class="muted small">VHS, cassette, Super-8 transfers. Approximate dates welcome.</div></div></button>';
+  h+='<button type="button" class="option" data-act="newentry" data-v="photo"><div class="oi">'+I.photo+'</div><div><b>Narrated photo <span class="chip warn" style="margin-left:4px">v1.x</span></b><div class="muted small">One photo plus a voice explaining it. The photo becomes the cover on the viewer page.</div></div></button>';
+  h+='<div class="banner grey">'+I.info+'<span>Big backlog? Use the <b>upload page on your laptop</b> (admin web, tailnet). Same pipeline, and it has no Android background limits.</span></div>';
+  h+='<div class="muted small" style="margin-top:14px">Not offered on purpose: photo galleries (the album is the gallery), text-only notes and documents. Put the words into a recording\'s story field.</div>';
+  return h+'</div>';
+};
+
+/* ---------- Record */
+R.record=function(){
+  var video=S.draft&&S.draft.type==="video";
+  var mm=("0"+Math.floor(S.recSec/60)).slice(-2), ss=("0"+(S.recSec%60)).slice(-2);
+  var h=appbar(video?"Record video":"Record voice",{back:true});
+  h+='<div class="rec">';
+  if(video){h+='<div class="player" style="width:100%"><div class="poster" style="height:260px;background:'+hueBg(190)+'"><span class="chip" style="position:absolute;top:10px;left:10px;background:rgba(0,0,0,.5);color:#fff">4K · HEVC → server makes web copy</span></div></div>'}
+  else {h+='<div class="muted small">Microphone · AAC .m4a · keeps recording with the screen off</div>'}
+  h+='<div class="timer" id="rtimer">'+mm+':'+ss+'</div>';
+  if(!video){h+='<div class="lvl" id="lvl">'+new Array(32).join(",").split(",").map(function(){return '<i style="height:6px"></i>'}).join("")+'</div>'}
+  h+='<div class="row" style="gap:26px;margin-top:14px">'+
+     '<button type="button" class="btn ghost" data-act="recpause">'+(S.recRunning?I.pause+" Pause":I.play+" Resume")+'</button>'+
+     '<button type="button" class="recbtn" data-act="recstop" aria-label="Stop and save">'+I.stop+'</button>'+
+     '<span style="width:84px"></span></div>';
+  if(!video){
+    h+='<div class="prompt"><div class="row"><b class="grow small" style="color:var(--accent)">INTERVIEW PROMPT '+(S.promptIdx+1)+'/'+PROMPTS.length+'</b><button type="button" class="btn ghost" style="padding:4px 8px;font-size:12px" data-act="nextprompt">Next</button></div><div style="font-size:17px;margin-top:6px">'+esc(PROMPTS[S.promptIdx])+'</div><div class="muted small" style="margin-top:6px">Only on your screen. Never stored or shown to viewers.</div></div>';
+  }
+  h+='<div class="muted small" style="margin-top:14px;text-align:center">The phone hashes the file while recording, so the server can verify every byte later.</div>';
+  return h+'</div>';
+};
+
+/* ---------- Details */
+function newDraft(type){
+  var today="2026-10-31";
+  var d={type:type==="import"?"video":type, kind:(type==="voice"||type==="photo")?"audio":"video", title:"", date:today, precision:type==="tape"?"year":"exact", dateLabel:"", people:[], place:"", note:"", ownerNote:"", source:type==="tape"?"Digitised from ":"", colls:[], never:false};
+  if(type==="voice") d.title="Voice recording · 31 Oct";
+  if(type==="video") d.title="Video · 31 Oct";
+  if(type==="import") d.title="PXL_20261029_181204.mp4";
+  if(type==="tape"){d.title="";d.date="1985";}
+  if(type==="photo") d.title="Narrated photo · 31 Oct";
+  return d;
+}
+R.details=function(){
+  var d=S.draft||newDraft("voice"); S.draft=d;
+  var allPeople=[];M.forEach(function(m){m.people.forEach(function(p){if(allPeople.indexOf(p)<0)allPeople.push(p)})});
+  var sugg=allPeople.filter(function(p){return d.people.indexOf(p)<0}).slice(0,5);
+  var P=[["exact","Exact"],["day","Day"],["month","Month"],["year","Year"],["decade","Decade"]];
+  var h=appbar("Details",{back:true,right:'<button type="button" class="btn primary" style="padding:7px 14px" data-act="savedraft">Save</button>'});
+  h+='<div class="pad">';
+  h+='<div class="banner ok">'+I.check+'<span><b>'+esc(typeName(d.type))+'</b> saved on the phone. Everything below is optional and can be filled in later.</span></div>';
+  if(d.type==="photo") h+='<div class="card row"><div class="thumb" style="background:'+hueBg(210)+';width:64px;height:64px">'+I.photo+'</div><div class="grow small">Cover photo picked. It will be re-encoded on the server and <b>location data removed</b>.<div class="muted">Then record or pick the narration.</div></div></div>';
+  h+='<div class="field"><label>Title <span class="vis pub">shown to viewers</span></label><input type="text" data-bind="title" value="'+esc(d.title)+'" placeholder="e.g. Christmas Eve 1987"></div>';
+  h+='<div class="field"><label>When <span class="vis pub">shown to viewers</span></label><div class="seg2">'+P.map(function(p){return '<button type="button" data-act="prec" data-v="'+p[0]+'" class="'+(d.precision===p[0]?"on":"")+'">'+p[1]+'</button>'}).join("")+'</div>'+
+       '<div class="row" style="margin-top:8px"><input type="text" data-bind="date" value="'+esc(d.date)+'" style="flex:1;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:15px" aria-label="Date"><input type="text" data-bind="dateLabel" value="'+esc(d.dateLabel)+'" placeholder="Label, e.g. Christmas 1987" style="flex:1.3;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:15px" aria-label="Date label"></div>'+
+       '<div class="muted small" style="margin-top:4px">'+(d.precision==="exact"?"Taken from the recording.":"Stored with precision “"+d.precision+"”, so nobody later mistakes a guess for a fact.")+'</div></div>';
+  h+='<div class="field"><label>People <span class="vis pub">shown to viewers</span></label><div class="tagin">'+d.people.map(function(p,i){return '<span class="tag">'+esc(p)+'<button type="button" data-act="rmperson" data-v="'+i+'" aria-label="Remove">×</button></span>'}).join("")+'<input id="personin" type="text" placeholder="Add a name, press Enter"></div>'+
+       (sugg.length?'<div class="sugg">'+sugg.map(function(p){return '<button type="button" data-act="addperson" data-v="'+esc(p)+'">+ '+esc(p)+'</button>'}).join("")+'</div>':'')+'</div>';
+  h+='<div class="field"><label>Place <span class="vis pub">shown to viewers</span></label><input type="text" data-bind="place" value="'+esc(d.place)+'" placeholder="e.g. Garden, Kassel (no GPS is stored)"></div>';
+  h+='<div class="field"><label>The story <span class="vis pub">shown to viewers</span></label><textarea data-bind="note" placeholder="What is happening, why it matters">'+esc(d.note)+'</textarea></div>';
+  if(d.type==="tape"||d.source) h+='<div class="field"><label>Source <span class="vis own">only you</span></label><input type="text" data-bind="source" value="'+esc(d.source)+'" placeholder="Digitised from VHS …"></div>';
+  h+='<div class="field"><label>Collections <span class="vis">a collection can get its own printed code</span></label><div class="chips">'+C.map(function(c){var on=d.colls.indexOf(c.id)>=0;return '<button type="button" class="chip '+(on?"acc":"")+'" style="border:0;cursor:pointer;padding:6px 10px" data-act="togcoll" data-v="'+c.id+'">'+(on?"✓ ":"")+esc(c.title)+(c.code==="placed"||c.code==="printed"?" 🔒":"")+'</button>'}).join("")+'</div></div>';
+  h+='<div class="field"><label>Private note <span class="vis own">only you</span></label><input type="text" data-bind="ownerNote" value="'+esc(d.ownerNote)+'" placeholder="e.g. ask Mum who is in the background"></div>';
+  h+='<div class="field"><button type="button" class="toggle" data-act="tognever"><span class="sw '+(d.never?"on":"")+'"></span><span><b style="font-size:14px">Never print a code for this</b><br><span class="muted small">Keeps it off print sheets and warns before sharing the link.</span></span></button></div>';
+  h+='<button type="button" class="btn primary block" data-act="savedraft">Save and queue upload</button>';
+  return h+'</div>';
+};
+
+/* ---------- Upload queue */
+R.queue=function(){
+  var q=M.filter(function(m){return m.upload==="uploading"||m.upload==="wifi"||m.upload==="server"});
+  var h=appbar("Upload queue",{back:true});
+  h+='<div class="pad">';
+  if(S.tunnelDown) h+='<div class="banner grey">'+I.info+'<span><b>Home server not reachable</b> (last contact 4 h ago). Uploads wait and resume on their own; nothing is lost. If this lasts, check that the VPN app is on and exempt from battery saving.</span></div>';
+  else h+='<div class="banner info">'+I.wifi+'<span>Uploads use <b>Wi-Fi only</b> by default. Each item can go over mobile data if you choose.</span></div>';
+  q.forEach(function(m){
+    h+='<div class="card"><div class="row"><div class="thumb" style="background:'+hueBg(m.hue)+';width:44px;height:44px">'+typeIcon(m.type)+'</div><div class="grow"><div class="ititle ellip">'+esc(m.title)+'</div><div class="imeta">'+esc(m.size)+' · '+esc(m.dur)+'</div></div></div>';
+    if(m.upload==="uploading"){
+      h+=S.tunnelDown?'<div class="small muted" style="margin-top:8px">Paused at '+m.pct+'%. Will continue from here, not from the start.</div><div class="progress"><i style="width:'+m.pct+'%;background:#9aa5a1"></i></div>'
+        :'<div class="row small" style="margin-top:8px"><span class="grow">Uploading… resumes after any interruption</span><b id="pct-'+m.id+'">'+m.pct+'%</b></div><div class="progress"><i id="bar-'+m.id+'" style="width:'+m.pct+'%"></i></div>';
+    } else if(m.upload==="wifi"){
+      h+='<div class="small muted" style="margin-top:8px">'+(S.tunnelDown?"Waiting for home server.":"Waiting for Wi-Fi.")+'</div>';
+      h+='<div class="btns"><button type="button" class="btn" data-act="mobile" data-v="'+m.id+'">Upload now over mobile ('+esc(m.size)+')</button></div>';
+    } else if(m.upload==="server"){
+      h+='<div class="banner warn" style="margin:8px 0 0">'+I.warn+'<span><b>On the server only.</b> Keep the phone copy until tonight\'s backup confirms it (then: “safe to delete, in 2 backups”).</span></div>';
+    }
+    h+='</div>';
+  });
+  if(!q.length) h+='<div class="empty">All caught up. Everything is in at least two backups.</div>';
+  h+='<div class="proto"><b>Prototype only</b><button type="button" class="toggle" data-act="tunnel"><span class="sw '+(S.tunnelDown?"on":"")+'"></span><span>Simulate: VPN tunnel down</span></button></div>';
+  return h+'</div>';
+};
+
+/* ---------- Memory detail (owner) */
+function playerHtml(m,big){
+  var playing=S.playing===m.id;
+  var poster;
+  if(m.kind==="audio"&&!m.cover) poster='<div class="poster" style="background:'+hueBg(m.hue)+';flex-direction:column"><div class="wave" style="width:100%;position:absolute;opacity:.55">'+waveBars(m.slug,48)+'</div><button type="button" class="pbtn" data-act="play" data-v="'+m.id+'" aria-label="Play" style="position:relative">'+(playing?I.pause:I.play)+'</button></div>';
+  else if(m.cover) poster='<div class="poster" style="background:linear-gradient(160deg,#c9b79a,#6f604c)"><span style="position:absolute;bottom:8px;left:10px;font-size:11px;background:rgba(0,0,0,.45);padding:2px 6px;border-radius:4px">cover photo · Hamburg 1958</span><button type="button" class="pbtn" data-act="play" data-v="'+m.id+'" aria-label="Play">'+(playing?I.pause:I.play)+'</button></div>';
+  else poster='<div class="poster" style="background:'+hueBg(m.hue)+'"><button type="button" class="pbtn" data-act="play" data-v="'+m.id+'" aria-label="Play">'+(playing?I.pause:I.play)+'</button></div>';
+  return '<div class="player'+(big?" vplay":"")+'">'+poster+'<div class="bar"><span id="pt-'+m.id+'">0:00</span><div class="track"><i id="pb-'+m.id+'"></i></div><span>'+m.dur+'</span></div></div>';
+}
+function lifecycle(o){
+  var order=["draft","sheet","printed","placed"], idx=order.indexOf(o.code);
+  var names=["Draft","On sheet","Printed","Glued"];
+  if(o.code==="removed") return '<div class="banner bad" style="margin:10px 0 0">'+I.info+'<span><b>Removed.</b> The code still opens a page, but it only shows the notice. No bytes are served. Restore from the admin page.</span></div>';
+  if(o.code==="never") return '<div class="banner grey" style="margin:10px 0 0">'+I.info+'<span>Marked <b>never print</b>.</span></div>';
+  return '<div class="steps">'+names.map(function(n,i){return '<div class="step '+(i<=idx?"done":"")+(i===idx?" cur":"")+'">'+n+'</div>'}).join("")+'</div>';
+}
+function codeCard(o,isGroup){
+  var h='<div class="card"><h3>Link &amp; printed code</h3><div class="qrbox"><div class="qr">'+qrSvg(o.slug,112)+'</div><div class="grow"><div class="small muted">Under the QR the label prints:</div><div class="code">'+esc(fallback(o.slug,isGroup))+'</div><div class="small muted" style="margin-top:6px">QR encodes</div><div class="code" style="font-size:11px">'+esc(url(o.slug,isGroup))+'</div></div></div>';
+  h+=lifecycle(o);
+  var pl=o.placements&&o.placements[0];
+  if(o.code==="placed"&&pl) h+='<div class="small" style="margin-top:6px">'+I.album.replace("<svg",'<svg width="14" height="14" style="vertical-align:-2px"')+' Glued in <b>'+esc(pl.album)+'</b>, page <b>'+esc(pl.page)+'</b> · batch '+esc(o.batches[o.batches.length-1]||"")+'</div>';
+  if(!isGroup){var via=memPlacement(o); if(via&&via.via) h+='<div class="small muted" style="margin-top:6px">Also reachable through the page code “'+esc(via.via)+'” ('+esc(shortAlbum(via.album))+' p.'+esc(via.page)+')</div>'}
+  h+='<div class="btns">';
+  if(o.code==="draft") h+='<button type="button" class="btn primary" data-act="tosheet" data-v="'+o.id+'">'+I.printer+' Add to print sheet</button>';
+  if(o.code==="sheet") h+='<button type="button" class="btn" data-act="go" data-v="print">'+I.printer+' Open print sheet</button>';
+  if(o.code==="printed") h+='<button type="button" class="btn primary" data-act="go" data-v="glue">'+I.album+' Mark as glued</button>';
+  h+='<button type="button" class="btn" data-act="share" data-v="'+o.id+'">'+I.share+' Share link</button>';
+  h+='<button type="button" class="btn" data-act="viewas" data-v="'+o.slug+'">'+I.eye+' Viewer page</button>';
+  h+='</div></div>';
+  return h;
+}
+R.memory=function(){
+  var m=mem(S.param)||M[0];
+  var h=appbar("",{back:true,right:'<button type="button" class="iconbtn" data-act="memmenu" data-v="'+m.id+'" aria-label="More">'+I.dots+'</button>'});
+  h+='<div class="pad">'+playerHtml(m);
+  h+='<div style="margin-top:12px"><span class="chip">'+typeIcon(m.type).replace("<svg",'<svg width="12" height="12"')+' '+esc(typeName(m.type))+'</span></div>';
+  h+='<h2 style="font-size:22px;margin:8px 0 2px;line-height:1.25">'+esc(m.title)+'</h2>';
+  h+='<div class="muted">'+esc(m.dateLabel)+(m.precision!=="exact"?' <span class="chip warn">approx. · '+m.precision+'</span>':'')+'</div>';
+  if(m.people.length||m.place) h+='<div class="muted" style="margin-top:2px">'+esc(m.people.join(", "))+(m.people.length&&m.place?" · ":"")+esc(m.place)+'</div>';
+  if(m.note) h+='<p style="margin:10px 0;line-height:1.45">'+esc(m.note)+'</p>';
+  h+='<button type="button" class="btn" style="margin-top:4px" data-act="editmem" data-v="'+m.id+'">'+I.edit+' Edit details</button>';
+  // safety card
+  h+='<div class="card"><h3>Safety</h3>';
+  if(m.upload==="safe") h+='<div class="row"><span class="chip ok">In 2 backups</span><span class="grow small muted">Offsite backup confirmed last night.</span></div><div class="btns"><button type="button" class="btn" data-act="delphone">'+I.trash+' Delete phone copy</button></div>';
+  else if(m.upload==="server") h+='<div class="row"><span class="chip warn">On server only</span><span class="grow small muted">Not in a backup yet. Keep the phone copy.</span></div><div class="btns"><button type="button" class="btn" disabled>'+I.trash+' Delete phone copy</button></div><div class="small muted" style="margin-top:6px">Unlocks after the next successful offsite backup.</div>';
+  else h+='<div class="row">'+uploadChip(m)+'<span class="grow small muted">Still on the phone only.</span></div><div class="btns"><button type="button" class="btn" data-act="go" data-v="queue">Open upload queue</button></div>';
+  h+='</div>';
+  if(m.upload==="server"||m.upload==="safe") h+=codeCard(m,false);
+  else h+='<div class="card"><h3>Link &amp; printed code</h3><div class="small muted">The server creates this memory\'s link and QR code when the upload finishes. QR codes are only ever generated by the server, so every code you print comes from the same tested encoder.</div></div>';
+  if(m.colls.length){h+='<div class="card"><h3>In collections</h3>'+m.colls.map(function(cid){var c=coll(cid);return '<button type="button" class="item" style="padding:8px 0;border-bottom:1px solid var(--line)" data-act="go" data-v="collection" data-p="'+c.id+'"><div class="grow"><b>'+esc(c.title)+'</b><div class="imeta">'+c.members.length+' memories</div></div>'+codeChip(c)+'</button>'}).join("")+'<div class="small muted" style="margin-top:6px">Viewers of this memory\'s code see the collection title as plain text only, never a link to the other memories.</div></div>'}
+  h+='<div class="card"><h3>Owner-only details</h3><dl class="kv"><dt>Source</dt><dd>'+esc(m.source||"Recorded with this phone")+'</dd><dt>Size</dt><dd>'+esc(m.size)+'</dd><dt>Print batches</dt><dd>'+esc(m.batches.join(", ")||"–")+'</dd><dt>Uploaded by</dt><dd>owner</dd></dl></div>';
+  h+='<button type="button" class="btn ghost block" style="color:var(--bad);margin-top:6px" data-act="removeinfo" data-v="'+m.id+'">Remove from viewers…</button>';
+  return h+'</div>';
+};
+
+/* ---------- Collections */
+R.collections=function(){
+  var h=appbar("Collections",{big:true,right:'<button type="button" class="iconbtn" data-act="newcoll" aria-label="New collection">'+I.plus+'</button>'});
+  h+='<div class="pad"><div class="banner info">'+I.info+'<span>A <b>collection</b> is a few memories that share one printed code, usually <b>one album page</b>. Single memories can have their own code too.</span></div></div>';
+  h+='<div class="list">';
+  C.forEach(function(c){
+    var sealed=c.code==="placed"||c.code==="printed";
+    h+='<button type="button" class="item" data-act="go" data-v="collection" data-p="'+c.id+'"><div class="qr" style="padding:2px">'+qrSvg(c.slug,48)+'</div><div class="grow"><div class="ititle">'+esc(c.title)+(sealed?' <span class="lock muted">'+I.lock+'</span>':'')+'</div><div class="imeta">'+c.members.length+' memories'+(c.desc?" · "+esc(c.desc):"")+'</div><div class="istat">'+codeChip(c)+'</div></div></button>';
+  });
+  h+='</div><div class="pad"><button type="button" class="btn block" style="margin-top:12px" data-act="go" data-v="print">'+I.printer+' Print sheet ('+printQueue().length+')</button></div>';
+  return h;
+};
+
+/* ---------- Collection */
+R.collection=function(){
+  var c=coll(S.param)||C[0];
+  var sealed=c.code==="placed"||c.code==="printed";
+  var h=appbar(c.title,{back:true});
+  h+='<div class="pad">';
+  if(sealed){var pl=c.placements[0];h+='<div class="banner warn">'+I.lock+'<span><b>Sealed:</b> this code is '+(pl?'glued in '+esc(pl.album)+', page '+esc(pl.page):'printed')+'. Changing members changes what anyone holding that page can see, so you\'ll be asked to confirm.</span></div>'}
+  h+='<div class="field"><label>Description <span class="vis pub">shown to viewers</span></label><input type="text" data-cbind="desc" data-v="'+c.id+'" value="'+esc(c.desc)+'"></div>';
+  h+='<div class="sect" style="padding-left:0">Members, in viewer order</div><div class="list" style="border:1px solid var(--line);border-radius:12px;overflow:hidden">';
+  c.members.forEach(function(id,i){var m=mem(id);
+    h+='<div class="item" style="cursor:default"><div class="reorder"><button type="button" data-act="mvup" data-v="'+c.id+'|'+i+'" aria-label="Move up">▲</button><button type="button" data-act="mvdn" data-v="'+c.id+'|'+i+'" aria-label="Move down">▼</button></div>'+
+      '<div class="thumb" style="background:'+hueBg(m.hue)+';width:42px;height:42px">'+typeIcon(m.type)+'</div><div class="grow"><div class="ititle ellip" style="font-size:14px">'+(i+1)+'. '+esc(m.title)+'</div><div class="imeta">'+esc(m.dateLabel)+' · '+m.dur+(m.code==="removed"?" · <b style=\"color:var(--bad)\">removed, hidden from viewers</b>":"")+'</div></div>'+
+      '<button type="button" class="iconbtn" data-act="rmmember" data-v="'+c.id+'|'+id+'" aria-label="Remove from collection">×</button></div>';
+  });
+  h+='</div><button type="button" class="btn block" style="margin-top:8px" data-act="addmembers" data-v="'+c.id+'">'+I.plus+' Add memories</button>';
+  h+=codeCard(c,true);
+  h+='<div class="banner warn">'+I.warn+'<span>Printing this code shares <b>all '+c.members.length+' memories</b> with whoever holds the page, plus any you add later.</span></div>';
+  return h+'</div>';
+};
+
+/* ---------- Print sheet */
+function printQueue(){return C.filter(function(c){return c.code==="sheet"}).map(function(c){return {o:c,g:true}}).concat(M.filter(function(m){return m.code==="sheet"}).map(function(m){return {o:m,g:false}}))}
+R.print=function(){
+  var q=printQueue();
+  var h=appbar("Print sheet",{back:true});
+  h+='<div class="pad">';
+  if(!q.length){h+='<div class="empty">The print sheet is empty. Add codes from a memory or a collection.</div>'}
+  else{
+    h+='<div class="small muted" style="margin-bottom:8px">'+q.length+' labels · 20 mm QR + quiet zone · preview at reduced size</div>';
+    h+='<div class="labels">'+q.map(function(x){return '<div class="label">'+qrSvg(x.o.slug,92)+'<div class="lt">'+esc(x.o.title)+'</div><div class="lc">'+esc(fallback(x.o.slug,x.g))+'</div>'+(x.g?'<span class="chip warn" style="font-size:9px">page code · '+x.o.members.length+' memories</span>':'')+'<button type="button" class="btn ghost" style="padding:2px 6px;font-size:11px" data-act="unsheet" data-v="'+x.o.id+'">remove</button></div>'}).join("")+'</div>';
+    if(q.some(function(x){return x.g})) h+='<div class="banner warn">'+I.warn+'<span>This sheet contains a <b>page code</b>. Everyone holding that page will see every memory in the collection, now and later.</span></div>';
+    h+='<div class="card"><h3>1 · Print</h3><div class="small">Printing happens in the browser on your laptop (admin web, tailnet): <span class="code" style="font-size:12px">/admin/print</span>. Print at <b>100%</b>, pigment or laser only, never dye inkjet.</div><div class="btns"><button type="button" class="btn" data-act="sendlaptop">'+I.printer+' Send sheet to laptop</button></div></div>';
+    h+='<div class="card"><h3>2 · Before gluing anything</h3>';
+    [["a","Printed at 100% scale (no “fit to page”)"],["b","Pigment or laser printer"],["c","Every label scanned with a second phone and it played"]].forEach(function(k){
+      h+='<button type="button" class="check" data-act="pcheck" data-v="'+k[0]+'"><span class="box '+(S.printChecks[k[0]]?"on":"")+'">'+(S.printChecks[k[0]]?I.check:"")+'</span>'+k[1]+'</button>'});
+    var ok=S.printChecks.a&&S.printChecks.b&&S.printChecks.c;
+    h+='<button type="button" class="btn primary block" style="margin-top:8px" data-act="recordbatch" '+(ok?"":"disabled")+'>Record print batch 2026-10-b3</button><div class="small muted" style="margin-top:6px">Recording the batch makes “remove everything on this sheet” one action later. The exact printed URLs and the sheet are archived on the server.</div></div>';
+  }
+  return h+'</div>';
+};
+
+/* ---------- Mark as glued */
+R.glue=function(){
+  var items=C.filter(function(c){return c.code==="printed"}).map(function(c){return {o:c,g:true}}).concat(M.filter(function(m){return m.code==="printed"}).map(function(m){return {o:m,g:false}}));
+  var h=appbar("Mark as glued",{back:true});
+  h+='<div class="pad"><div class="small muted">Record where each printed code went. This later lets you remove everything in a lost album, prints the album\'s index card, and tells whoever comes after you which page holds which recording.</div>';
+  if(!items.length) h+='<div class="empty">No printed codes are waiting to be glued.</div>';
+  items.forEach(function(x){
+    var g=S.glue[x.o.id]||(S.glue[x.o.id]={album:ALBUMS[ALBUMS.length-1],page:""});
+    h+='<div class="card"><div class="row"><div class="qr" style="padding:2px">'+qrSvg(x.o.slug,52)+'</div><div class="grow"><div class="ititle">'+esc(x.o.title)+'</div><div class="imeta">'+(x.g?"Page code":"Single memory")+' · batch '+esc(x.o.batches[x.o.batches.length-1]||"")+'</div></div></div>';
+    h+='<div class="field"><label>Album</label><div class="chips">'+ALBUMS.map(function(a){return '<button type="button" class="chip '+(g.album===a?"acc":"")+'" style="border:0;cursor:pointer;padding:6px 10px" data-act="gluealbum" data-v="'+x.o.id+'|'+esc(a)+'">'+esc(a)+'</button>'}).join("")+'<button type="button" class="chip" style="border:1px dashed #9aa5a1;cursor:pointer;padding:6px 10px;background:#fff" data-act="newalbum">+ New album</button></div></div>';
+    h+='<div class="field"><label>Page</label><input type="text" data-gbind="'+x.o.id+'" value="'+esc(g.page)+'" placeholder="e.g. 15" inputmode="numeric"></div>';
+    h+='<button type="button" class="btn primary block" data-act="doglue" data-v="'+x.o.id+'">Glued here</button></div>';
+  });
+  return h+'</div>';
+};
+
+/* ---------- Albums */
+function placedIndex(){
+  var idx={};
+  function add(o,g){o.placements.forEach(function(p){(idx[p.album]=idx[p.album]||{});(idx[p.album][p.page]=idx[p.album][p.page]||[]).push({o:o,g:g})})}
+  C.forEach(function(c){add(c,true)});M.forEach(function(m){add(m,false)});
+  return idx;
+}
+R.albums=function(){
+  var idx=placedIndex();
+  var h=appbar("Albums",{big:true});
+  h+='<div class="pad"><div class="small muted">Where your printed codes physically are.</div>';
+  ALBUMS.slice().reverse().forEach(function(a){
+    var pages=idx[a]||{}; var keys=Object.keys(pages).sort(function(x,y){return (+x)-(+y)});
+    h+='<div class="card"><div class="row"><div class="grow"><b style="font-size:16px">'+esc(a)+'</b><div class="imeta">'+keys.length+' page'+(keys.length===1?"":"s")+' with codes</div></div><button type="button" class="btn" style="padding:6px 10px;font-size:12px" data-act="backcard" data-v="'+esc(a)+'">Index card</button></div><div class="hr"></div>';
+    if(!keys.length) h+='<div class="small muted">No codes glued yet.</div>';
+    keys.forEach(function(k){pages[k].forEach(function(x){
+      h+='<button type="button" class="albumpage" style="width:100%;border-left:0;border-right:0;border-bottom:0;background:none;cursor:pointer;text-align:left" data-act="go" data-v="'+(x.g?"collection":"memory")+'" data-p="'+x.o.id+'"><div class="pg">p.'+esc(k)+'</div><div class="grow"><div class="ititle" style="font-size:14px">'+esc(x.o.title)+'</div><div class="imeta">'+(x.g?"Page code · "+x.o.members.length+" memories":"Single memory")+'</div></div>'+(x.o.code==="removed"?'<span class="chip bad">Removed</span>':'')+'</button>';
+    })});
+    h+='<div class="btns"><button type="button" class="btn ghost" style="color:var(--bad);font-size:12px" data-act="albumlost" data-v="'+esc(a)+'">Album lost or stolen…</button></div></div>';
+  });
+  var unplaced=C.filter(function(c){return c.code==="printed"}).concat(M.filter(function(m){return m.code==="printed"}));
+  if(unplaced.length){h+='<div class="card"><h3>Printed, not yet glued</h3>'+unplaced.map(function(o){return '<div class="row" style="padding:6px 0"><span class="grow">'+esc(o.title)+'</span></div>'}).join("")+'<div class="btns"><button type="button" class="btn primary" data-act="go" data-v="glue">Mark as glued</button></div></div>'}
+  return h+'</div>';
+};
+
+/* ---------- Settings */
+R.settings=function(){
+  var h=appbar("Settings",{big:true});
+  h+='<div class="pad">';
+  h+='<div class="card"><h3>Home server</h3><div class="row"><span class="chip '+(S.tunnelDown?"":"ok")+'">'+(S.tunnelDown?"Not reachable":"Reachable")+'</span><span class="grow small muted">'+(S.tunnelDown?"Last contact 4 h ago. Is the VPN app on?":"Last contact just now")+'</span></div>'+
+     '<dl class="kv" style="margin-top:10px"><dt>Address</dt><dd class="code" style="font-size:11px">archive-box.tail-net.ts.net:8081</dd><dt>Last offsite backup</dt><dd>today 03:12 · OK</dd><dt>Free space</dt><dd>1.31 TB</dd></dl>'+
+     (S.tunnelDown?'<div class="banner grey" style="margin-bottom:0">'+I.info+'<span>The phone must be on your private network (VPN) to upload. Uploads wait, they never fail. Exempt the VPN app from battery saving.</span></div>':'')+'</div>';
+  h+='<div class="card"><h3>Uploads</h3><button type="button" class="toggle" data-act="anynet"><span class="sw '+(S.anyNetwork?"on":"")+'"></span><span><b style="font-size:14px">Upload on any network</b><br><span class="muted small">Off: Wi-Fi only, with a per-item “upload now over mobile”.</span></span></button></div>';
+  h+='<div class="card"><h3>This device</h3><dl class="kv"><dt>Paired</dt><dd>Pixel 8 · since 2026-09-02</dd><dt>Can</dt><dd>upload, edit details &amp; collections</dd><dt>Cannot</dt><dd>remove memories or change links (admin page only, so a lost phone can\'t damage the archive)</dd></dl></div>';
+  h+='<div class="card"><h3>Versions</h3><dl class="kv"><dt>App</dt><dd>0.4.0</dd><dt>Server</dt><dd>v1.0.2 · API v1</dd><dt>Public domain</dt><dd class="code" style="font-size:12px">'+DOMAIN+'</dd></dl></div>';
+  h+='<button type="button" class="btn block" data-act="go" data-v="admin">Open admin page (laptop/web)</button>';
+  h+='<div class="proto"><b>Prototype only</b><button type="button" class="toggle" data-act="tunnel"><span class="sw '+(S.tunnelDown?"on":"")+'"></span><span>Simulate: VPN tunnel down</span></button></div>';
+  return h+'</div>';
+};
+
+/* ---------- Admin: remove link (admin WEB, tailnet) */
+R.admin=function(){
+  var m=mem(S.param)||mem("m3");
+  var c=m.colls.length?coll(m.colls[0]):null;
+  var pl=memPlacement(m);
+  var removed=m.code==="removed";
+  var scopes=[["memory","Only this memory","“"+m.title+"”"]];
+  if(c) scopes.push(["collection","The whole collection","“"+c.title+"” · "+c.members.length+" memories"]);
+  if(m.batches.length) scopes.push(["batch","Everything on print batch "+m.batches[m.batches.length-1],"e.g. a lost label sheet"]);
+  if(pl) scopes.push(["album","Everything glued in "+pl.album,"e.g. the album was lost or stolen"]);
+  var h='<div class="browser">'+'<button type="button" class="iconbtn" style="width:28px;height:28px" data-act="back" aria-label="Back">'+I.back+'</button><div class="url">'+I.padlock+'archive-box.tail-net.ts.net:8081/admin/links/'+m.id+'</div></div>';
+  h+='<div class="adminpage"><span class="adminbadge">Admin web · tailnet only</span><h1>'+(removed?"Restore link":"Remove from viewers")+'</h1><div class="small muted">'+esc(m.title)+'</div>';
+  if(removed){
+    h+='<div class="banner bad">'+I.info+'<span>Currently <b>removed</b>. Viewers see: “'+esc(m.removedNotice)+'”</span></div><button type="button" class="btn primary block" data-act="restore" data-v="'+m.id+'">Restore: the code plays again</button>';
+  } else {
+    h+='<div class="banner grey">'+I.info+'<span>The printed code keeps working, but only shows your notice. Video, audio and downloads stop immediately. The file stays in the archive and can be restored.</span></div>';
+    h+='<div class="sect" style="padding-left:0">Scope</div>'+scopes.map(function(s){return '<button type="button" class="radio '+(S.adminScope===s[0]?"on":"")+'" data-act="scope" data-v="'+s[0]+'"><span class="dot"></span><span><b style="font-size:14px">'+esc(s[1])+'</b><br><span class="small muted">'+esc(s[2])+'</span></span></button>'}).join("");
+    h+='<div class="field"><label>Notice shown on the page <span class="vis pub">public</span></label><textarea data-bind2="adminNotice">'+esc(S.adminNotice)+'</textarea></div>';
+    h+='<button type="button" class="btn danger block" data-act="doremove" data-v="'+m.id+'">Remove from viewers</button>';
+    h+='<div class="small muted" style="margin-top:8px">Permanent deletion of the file is a separate, logged action and is not offered here.</div>';
+  }
+  return h+'</div>';
+};
+
+/* ================================================================ VIEWER */
+function vbar(slug,g){return '<div class="vurl">'+'<span style="font-size:11px;color:#6d6257">'+'</span><div class="url">'+I.padlock+esc(slug?(DOMAIN+(g?"/G/":"/M/")+slug):DOMAIN+"/")+'</div></div>'}
+function vfoot(){return '<div class="vfoot">This link is the key: share the album, not the link.<br><span style="font-size:12px">A family archive. No account, no app, no tracking.</span></div>'}
+R.vmemory=function(){
+  var m=(bySlug(S.param||mem("m1").slug)||{o:mem("m1")}).o;
+  var h=vbar(m.slug,false)+'<div class="vpage"><div class="vwrap">';
+  h+=playerHtml(m,true);
+  h+='<h1>'+esc(m.title)+'</h1><div class="vdate">'+esc(m.dateLabel)+'</div>';
+  if(m.people.length||m.place) h+='<div class="vmeta">'+esc(m.people.join(", "))+(m.people.length&&m.place?" · ":"")+esc(m.place)+'</div>';
+  if(m.note) h+='<div class="vnote">'+esc(m.note)+'</div>';
+  h+='<button type="button" class="vdl" data-act="dl" data-v="'+esc(m.size)+'">'+I.download+' Download the original ('+esc(m.size)+')</button>';
+  if(m.colls.length) h+='<div class="vgroup">Part of: '+esc(coll(m.colls[0]).title)+'</div>';
+  h+=vfoot();
+  return h+'</div></div>';
+};
+R.vgroup=function(){
+  var c=(bySlug(S.param||C[0].slug)||{o:C[0]}).o;
+  var h=vbar(c.slug,true)+'<div class="vpage"><div class="vwrap">';
+  h+='<div class="mini">'+c.members.filter(function(id){return mem(id).code!=="removed"}).length+' recordings</div><h1>'+esc(c.title)+'</h1>';
+  if(c.desc) h+='<div class="vdate">'+esc(c.desc)+'</div>';
+  c.members.forEach(function(id){var m=mem(id); if(m.code==="removed")return;
+    h+='<div class="member"><h2>'+esc(m.title)+'</h2><div class="mini" style="margin-bottom:10px">'+esc(m.dateLabel)+(m.people.length?" · "+esc(m.people.join(", ")):"")+'</div>'+playerHtml(m,true)+(m.note?'<div style="font-size:16px;margin-top:10px">'+esc(m.note)+'</div>':'')+'<div style="margin-top:10px"><button type="button" class="vdl" style="padding:10px;font-size:15px" data-act="dl" data-v="'+esc(m.size)+'">'+I.download+' Download ('+esc(m.size)+')</button></div></div>';
+  });
+  h+=vfoot();
+  return h+'</div></div>';
+};
+R.vremoved=function(){
+  var r=bySlug(S.param||"NRRBPZEUUTDRKK7MCTHYCQAM2SI"); var o=r?r.o:mem("m9");
+  var h=vbar(o.slug,r&&r.t==="g")+'<div class="vpage"><div class="vwrap" style="text-align:center">';
+  h+='<div class="removed">This memory is no longer shown here.</div><div style="font-size:18px;color:#6d6257;margin-bottom:20px">'+esc(o.removedNotice||"This recording was removed by the family.")+'</div>';
+  h+='<div style="font-size:15px;color:#7d7266">The code in your album is still genuine. It just doesn\'t open anything any more.</div>';
+  h+=vfoot();
+  return h+'</div></div>';
+};
+R.vmistyped=function(){
+  var raw=S.param||"4GO4-DQHP-WMGF-Y74K-JDEM-7KCR-VWX";
+  var clean=String(raw).toUpperCase().replace(/-/g,"");
+  var h=vbar(raw,false)+'<div class="vpage"><div class="vwrap">';
+  h+='<h1>This code looks mistyped</h1><div style="font-size:18px">Please compare it with the letters printed <b>under the QR code</b> in the album, group by group:</div>';
+  h+='<div class="codebig">'+grp(clean).split("").map(function(ch,i,arr){return (i===arr.length-1)?'<em>'+esc(ch)+'</em>':esc(ch)}).join("")+'</div>';
+  h+='<div style="font-size:16px;color:#6d6257">The last letter is a check letter. It catches most typing mistakes. Letters that are easy to confuse: <b>0/O</b> and <b>1/I</b>. Only letters A–Z and digits 2–7 appear in codes.</div>';
+  h+=vfoot();
+  return h+'</div></div>';
+};
+R.vhome=function(){
+  var h=vbar(null)+'<div class="vpage"><div class="vwrap">';
+  h+='<h1>Family recordings</h1><div style="font-size:18px">The QR codes in our photo albums open video and audio recordings stored here.</div>';
+  h+='<div style="font-size:18px;margin-top:14px"><b>Scanning doesn\'t work?</b> Type the address printed under the code into your browser, for example:</div><div class="codebig" style="font-size:15px">'+esc(fallback(mem("m1").slug,false))+'</div>';
+  h+='<div style="font-size:15px;color:#6d6257">Upper or lower case and the dashes don\'t matter.</div>';
+  h+='<div class="proto" style="background:rgba(255,255,255,.7)"><b>Prototype only: simulate scanning a label</b>'+
+     '<div class="btns" style="flex-direction:column">'+
+     '<button type="button" class="btn" data-act="scan" data-v="'+mem("m1").slug+'">Single memory · Album 2026 p.14 area</button>'+
+     '<button type="button" class="btn" data-act="scan" data-v="'+C[0].slug+'">Page code · “Summer at Grandpa\'s”</button>'+
+     '<button type="button" class="btn" data-act="scan" data-v="'+mem("m4").slug+'">Digitised tape · Christmas 1987</button>'+
+     '<button type="button" class="btn" data-act="scan" data-v="'+mem("m10").slug+'">Narrated photo (cover image)</button>'+
+     '<button type="button" class="btn" data-act="scan" data-v="'+mem("m9").slug+'">A removed memory</button>'+
+     '<button type="button" class="btn" data-act="scan" data-v="4GO4-DQHP-WMGF-Y74K-JDEM-7KCR-VWX">A mistyped code</button></div></div>';
+  h+=vfoot();
+  return h+'</div></div>';
+};
+
+/* ================================================================ RENDER */
+function render(){
+  $("m-owner").className=S.mode==="owner"?"on":"";
+  $("m-viewer").className=S.mode==="viewer"?"on":"";
+  $("planeLbl").textContent=S.mode==="viewer"?"Public page · no login":(S.screen==="admin"?"Admin web · tailnet":"Android app · tailnet");
+  var fn=R[S.screen]||R.library;
+  $("screen").innerHTML=fn();
+  var showNav=S.mode==="owner"&&["library","collections","albums","settings","memory","collection","queue"].indexOf(S.screen)>=0;
+  $("bottomnav").style.display=showNav?"flex":"none";
+  if(showNav) $("bottomnav").innerHTML=bottomnav();
+  afterRender();
+}
+function afterRender(){
+  if(S.screen==="queue"&&!S.tunnelDown){
+    timers.push(setInterval(function(){
+      M.forEach(function(m){ if(m.upload==="uploading"){ m.pct=Math.min(100,m.pct+3);
+        var b=$("bar-"+m.id),p=$("pct-"+m.id); if(b)b.style.width=m.pct+"%"; if(p)p.textContent=m.pct+"%";
+        if(m.pct>=100){m.upload="server";toast("Uploaded and verified (hash matches). Keep the phone copy until the next backup.");stopTimers();render()}
+      }});
+    },700));
+  }
+  if(S.screen==="record"&&S.recRunning) startRecTimer();
+}
+function startRecTimer(){
+  timers.push(setInterval(function(){
+    S.recSec++; var t=$("rtimer"); if(t)t.textContent=("0"+Math.floor(S.recSec/60)).slice(-2)+":"+("0"+(S.recSec%60)).slice(-2);
+  },1000));
+  timers.push(setInterval(function(){
+    var l=$("lvl"); if(!l)return; var bars=l.children;
+    for(var i=0;i<bars.length;i++){bars[i].style.height=(6+Math.round(Math.random()*58*Math.sin((i/bars.length)*Math.PI)))+"px"}
+  },130));
+}
+function startPlay(id){
+  var m=mem(id); var parts=m.dur.split(":"); var total=(+parts[0])*60+(+parts[1]); var t=0;
+  S.playing=id;
+  timers.push(setInterval(function(){
+    t=Math.min(total,t+Math.max(1,Math.round(total/60)));
+    var pb=$("pb-"+id),pt=$("pt-"+id); if(pb)pb.style.width=(t/total*100)+"%"; if(pt)pt.textContent=Math.floor(t/60)+":"+("0"+(t%60)).slice(-2);
+    if(t>=total){stopTimers();render()}
+  },250));
+}
+
+/* ------------------------------------------------------------- modal */
+function openModal(html){$("sheet").innerHTML='<div class="grab"></div>'+html;$("modal").className="open"}
+function closeModal(){$("modal").className=""}
+function screenMap(){
+  var h='<h3>Screens</h3><div class="maplist"><div class="grp">Owner app (Android, tailnet)</div>';
+  OWNER_SCREENS.forEach(function(k){h+='<button type="button" data-act="mapgo" data-v="'+k+'"><span>'+TITLES[k]+'</span><span class="muted small">'+(k==="admin"?"admin web":"")+'</span></button>'});
+  h+='<div class="grp">Viewer (public page a QR scan opens)</div>';
+  VIEWER_SCREENS.forEach(function(k){h+='<button type="button" data-act="mapgo" data-v="'+k+'"><span>'+TITLES[k]+'</span></button>'});
+  h+='</div><div class="small muted" style="margin-top:10px">QR codes here are decorative patterns, not scannable. Domain <span class="code">'+DOMAIN+'</span> is a placeholder.</div>';
+  openModal(h);
+}
+
+/* ------------------------------------------------------------- actions */
+function saveDraft(){
+  var d=S.draft; if(!d)return;
+  var id="m"+(M.length+1+Math.floor(Math.random()*1000));
+  var A="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",s="",r=rng(hash(id+Date.now()));for(var i=0;i<26;i++)s+=A[Math.floor(r()*32)];
+  var sum=0;for(var j=0;j<26;j++)sum+=A.indexOf(s[j]);s+=A[sum%32];
+  var dl=d.dateLabel||(d.precision==="exact"?"31 October 2026":d.date);
+  var m={id:id,slug:s,type:d.type,kind:d.kind,title:d.title||"Untitled",date:d.precision==="exact"?"2026-10-31":(String(d.date).length===4?d.date+"-07-01":d.date),dateLabel:dl,precision:d.precision,dur:d.type==="video"?"0:"+("0"+Math.max(5,S.recSec)).slice(-2):"0:"+("0"+Math.max(5,S.recSec%60)).slice(-2),size:d.kind==="video"?"180 MB":"3 MB",people:d.people.slice(),place:d.place,note:d.note,source:d.source&&d.source!=="Digitised from "?d.source:"",upload:S.anyNetwork?"uploading":"wifi",pct:0,code:d.never?"never":"draft",batches:[],placements:[],colls:d.colls.slice(),hue:Math.floor(Math.random()*360)};
+  M.unshift(m); d.colls.forEach(function(cid){var c=coll(cid); if(c)c.members.push(id)});
+  S.draft=null; S.recSec=0; S.stack=[];
+  go("queue",null,true); S.stack=[{screen:"library",param:null,mode:"owner"}];
+  toast("Saved. Queued for upload. The phone copy stays until it's backed up.");
+}
+function confirmSealed(c,verb,title,fn){
+  var pl=c.placements[0];
+  openModal('<h3>This page code is sealed</h3><div class="banner warn">'+I.lock+'<span>The code for “'+esc(c.title)+'” is '+(pl?'glued in <b>'+esc(pl.album)+', page '+esc(pl.page)+'</b>':'printed')+'.</span></div><p style="font-size:15px">Anyone holding that page will '+(verb==="add"?'also see':'no longer see')+' <b>“'+esc(title)+'”</b>.</p><div class="btns"><button type="button" class="btn" data-act="close">Cancel</button><button type="button" class="btn primary" data-act="confirmsealed">'+(verb==="add"?"Add anyway":"Remove anyway")+'</button></div><div class="small muted" style="margin-top:8px">The change is recorded in the collection\'s history.</div>');
+  confirmSealed.fn=fn;
+}
+
+document.addEventListener("click",function(e){
+  var t=e.target.closest("[data-act]"); if(!t)return;
+  var a=t.getAttribute("data-act"), v=t.getAttribute("data-v"), p=t.getAttribute("data-p");
+  if(a==="mode"){closeModal(); if(v==="viewer"){S.stack=[];go("vhome",null,true)} else {S.stack=[];go("library",null,true)} return}
+  if(a==="map"){screenMap();return}
+  if(a==="mapgo"){closeModal();S.stack=[];
+    var def={memory:"m1",collection:"c1",admin:"m3",vmemory:mem("m1").slug,vgroup:C[0].slug,vremoved:mem("m9").slug,vmistyped:null};
+    if(v==="details"&&!S.draft)S.draft=newDraft("voice");
+    if(v==="record"){S.draft=S.draft||newDraft("voice");S.recRunning=true;}
+    go(v,def[v],true); if(v==="record"){S.recRunning=true;render()} return}
+  if(a==="close"){closeModal();return}
+  if(a==="back"){back();return}
+  if(a==="tab"){S.stack=[];go(v,null,true);return}
+  if(a==="go"){go(v,p);return}
+  if(a==="filter"){S.filter=v;render();return}
+  if(a==="newentry"){
+    S.draft=newDraft(v);
+    if(v==="voice"||v==="video"){S.recSec=0;go("record");S.recRunning=true;render();return}
+    if(v==="import"){toast("System photo picker opens (no permissions needed).");}
+    go("details");return}
+  if(a==="recpause"){if(S.recRunning){stopTimers();S.recRunning=false}else{S.recRunning=true}render();return}
+  if(a==="recstop"){stopTimers();go("details");return}
+  if(a==="nextprompt"){S.promptIdx=(S.promptIdx+1)%PROMPTS.length;var keep=S.recRunning;stopTimers();S.recRunning=keep;render();return}
+  if(a==="prec"){S.draft.precision=v;render();return}
+  if(a==="addperson"){S.draft.people.push(v);render();return}
+  if(a==="rmperson"){S.draft.people.splice(+v,1);render();return}
+  if(a==="togcoll"){var i=S.draft.colls.indexOf(v);if(i>=0)S.draft.colls.splice(i,1);else S.draft.colls.push(v);render();return}
+  if(a==="tognever"){S.draft.never=!S.draft.never;render();return}
+  if(a==="savedraft"){saveDraft();return}
+  if(a==="mobile"){var mm=mem(v);mm.upload="uploading";mm.pct=mm.pct||0;toast("Uploading "+mm.size+" over mobile data.");render();return}
+  if(a==="tunnel"){S.tunnelDown=!S.tunnelDown;stopTimers();render();return}
+  if(a==="anynet"){S.anyNetwork=!S.anyNetwork;render();return}
+  if(a==="play"){if(S.playing===v){stopTimers();render()}else{stopTimers();S.playing=v;render();startPlay(v)}return}
+  if(a==="tosheet"){var o=mem(v)||coll(v);o.code="sheet";toast("Added to the print sheet.");render();return}
+  if(a==="unsheet"){var o2=mem(v)||coll(v);o2.code="draft";render();return}
+  if(a==="share"){var o3=mem(v)||coll(v);var g=!!coll(v);
+    openModal('<h3>Share link</h3><div class="small muted">Sent as plain text:</div><div class="card code" style="font-size:12px">'+esc(o3.title)+' — '+esc(url(o3.slug,g).toLowerCase().replace(o3.slug.toLowerCase(),o3.slug))+'</div>'+(o3.code==="draft"||o3.code==="never"?'<div class="banner warn">'+I.warn+'<span>Anyone with this link can watch'+(g?' every memory in this collection':'')+'. Links can\'t be un-shared, only removed for everyone.</span></div>':'')+'<div class="btns"><button type="button" class="btn" data-act="close">Cancel</button><button type="button" class="btn primary" data-act="close">Share…</button></div>');return}
+  if(a==="viewas"){openViewer(v);return}
+  if(a==="scan"){openViewer(v);return}
+  if(a==="editmem"){var em=mem(v);S.draft={type:em.type,kind:em.kind,title:em.title,date:em.date,precision:em.precision,dateLabel:em.dateLabel,people:em.people.slice(),place:em.place,note:em.note,ownerNote:"",source:em.source||"",colls:em.colls.slice(),never:em.code==="never"};toast("Edit mode (prototype: saving creates a copy)");go("details");return}
+  if(a==="delphone"){toast("Phone copy deleted. The archive keeps it in 2+ backups.");return}
+  if(a==="memmenu"||a==="removeinfo"){
+    openModal('<h3>Remove from viewers</h3><div class="banner grey">'+I.info+'<span>The phone app can\'t remove memories or change links. That\'s deliberate, so a lost phone can\'t damage the archive. Use the <b>admin page</b> on your laptop (tailnet).</span></div><div class="btns"><button type="button" class="btn" data-act="close">OK</button><button type="button" class="btn primary" data-act="openadmin" data-v="'+v+'">Show admin page</button></div>');return}
+  if(a==="openadmin"){closeModal();S.adminScope="memory";go("admin",v);return}
+  if(a==="scope"){S.adminScope=v;render();return}
+  if(a==="doremove"){var rm=mem(v);var targets=[rm];
+    if(S.adminScope==="collection"&&rm.colls.length){targets=coll(rm.colls[0]).members.map(mem)}
+    if(S.adminScope==="batch"){var b=rm.batches[rm.batches.length-1];targets=M.filter(function(x){return x.batches.indexOf(b)>=0})}
+    if(S.adminScope==="album"){var al=memPlacement(rm).album;targets=M.filter(function(x){var q=memPlacement(x);return q&&q.album===al})}
+    targets.forEach(function(x){x.prevCode=x.code;x.code="removed";x.removedNotice=S.adminNotice});
+    toast(targets.length+" memor"+(targets.length===1?"y":"ies")+" removed. Sidecar written first, then index.");render();return}
+  if(a==="restore"){var rs=mem(v);rs.code=rs.prevCode||(rs.placements.length?"placed":"printed");render();toast("Restored. The code plays again.");return}
+  if(a==="pcheck"){S.printChecks[v]=!S.printChecks[v];render();return}
+  if(a==="sendlaptop"){toast("Opened /admin/print on your laptop. Print from the browser at 100%.");return}
+  if(a==="recordbatch"){printQueue().forEach(function(x){x.o.code="printed";x.o.batches.push("2026-10-b3")});S.printChecks={a:false,b:false,c:false};toast("Batch 2026-10-b3 recorded. Exact URLs and sheet archived.");go("glue");return}
+  if(a==="gluealbum"){var parts=v.split("|");S.glue[parts[0]].album=parts[1];render();return}
+  if(a==="newalbum"){var n="Family album 2027";if(ALBUMS.indexOf(n)<0)ALBUMS.push(n);toast("New album “"+n+"” (prototype: fixed name)");render();return}
+  if(a==="doglue"){var gl=S.glue[v];if(!gl.page){toast("Enter the page number first.");return}var go2=mem(v)||coll(v);go2.code="placed";go2.placements=[{album:gl.album,page:gl.page}];toast("Glued: "+gl.album+", page "+gl.page+".");render();return}
+  if(a==="backcard"){var idx=placedIndex()[v]||{};var rows="";Object.keys(idx).sort(function(x,y){return x-y}).forEach(function(k){idx[k].forEach(function(x){rows+='<tr><td>p.'+esc(k)+'</td><td>'+esc(x.o.title)+'</td><td class="c">'+esc(fallback(x.o.slug,x.g))+'</td></tr>'})});
+    openModal('<h3>Index card for the back cover</h3><div class="backcard"><b>'+esc(v)+': recordings</b><div>The QR codes in this album open family recordings at <b>'+DOMAIN+'</b>.</div><table>'+(rows||'<tr><td colspan="3">No codes yet.</td></tr>')+'</table><div style="margin-top:8px">If the codes stop working, the recordings are also on the family archive disk (kept by Aunt Petra). Look the code up in <b>INDEX.html</b> there. Contact: Petra, 0561 …</div></div><div class="small muted" style="margin-top:8px">Printed once, glued inside the back cover. It survives every digital failure.</div><div class="btns"><button type="button" class="btn" data-act="close">Close</button><button type="button" class="btn primary" data-act="close">Print card</button></div>');return}
+  if(a==="albumlost"){openModal('<h3>Album lost or stolen?</h3><p style="font-size:15px">On the admin page you can remove <b>everything glued in “'+esc(v)+'”</b> in one action. The codes then show a notice instead of the recordings, and you can restore them if the album turns up.</p><div class="btns"><button type="button" class="btn" data-act="close">Cancel</button><button type="button" class="btn danger" data-act="albumadmin" data-v="'+esc(v)+'">Open admin page</button></div>');return}
+  if(a==="albumadmin"){closeModal();var any=M.filter(function(x){var q=memPlacement(x);return q&&q.album===v&&x.code!=="removed"})[0]||mem("m1");S.adminScope="album";go("admin",any.id);return}
+  if(a==="newcoll"){var pool=["IRVEBXZ55WCBOB4WRUOW53OLMYV","N3FCZBOM5STINL2ENHS7ZDDXCLM","HLRMVRNDHU7KA3OGBUHQFF2YAHK"];var nc={id:"c"+(C.length+1),slug:pool[(C.length-3)%pool.length],title:"Family album 2026, page "+(12+C.length),desc:"",members:[],code:"draft",batches:[],placements:[]};C.push(nc);go("collection",nc.id);toast("Collection created. Its code exists now; nothing is printed yet.");return}
+  if(a==="addmembers"){var ac=coll(v);var opts=M.filter(function(x){return ac.members.indexOf(x.id)<0&&x.code!=="removed"});
+    openModal('<h3>Add to “'+esc(ac.title)+'”</h3><div class="list" style="border:1px solid var(--line);border-radius:12px;overflow:hidden">'+opts.map(function(x){return '<button type="button" class="item" data-act="pickmember" data-v="'+ac.id+'|'+x.id+'"><div class="thumb" style="background:'+hueBg(x.hue)+';width:40px;height:40px">'+typeIcon(x.type)+'</div><div class="grow"><div class="ititle ellip" style="font-size:14px">'+esc(x.title)+'</div><div class="imeta">'+esc(x.dateLabel)+'</div></div><span style="font-size:22px;color:var(--accent)">+</span></button>'}).join("")+'</div><div class="btns"><button type="button" class="btn" data-act="close">Done</button></div>');return}
+  if(a==="pickmember"){var pm=v.split("|");var pc=coll(pm[0]);var px=mem(pm[1]);
+    var doAdd=function(){pc.members.push(px.id);if(px.colls.indexOf(pc.id)<0)px.colls.push(pc.id);closeModal();render();toast("Added “"+px.title+"”.")};
+    if(pc.code==="placed"||pc.code==="printed"){confirmSealed(pc,"add",px.title,doAdd)}else doAdd();return}
+  if(a==="rmmember"){var rp=v.split("|");var rc=coll(rp[0]);var rx=mem(rp[1]);
+    var doRm=function(){rc.members=rc.members.filter(function(x){return x!==rx.id});rx.colls=rx.colls.filter(function(x){return x!==rc.id});closeModal();render()};
+    if(rc.code==="placed"||rc.code==="printed"){confirmSealed(rc,"remove",rx.title,doRm)}else doRm();return}
+  if(a==="confirmsealed"){if(confirmSealed.fn)confirmSealed.fn();return}
+  if(a==="mvup"||a==="mvdn"){var mp=v.split("|");var mc=coll(mp[0]);var ix=+mp[1];var jx=a==="mvup"?ix-1:ix+1;if(jx<0||jx>=mc.members.length)return;var tmp=mc.members[ix];mc.members[ix]=mc.members[jx];mc.members[jx]=tmp;render();return}
+  if(a==="dl"){toast("Download starts: original file, "+v+" (archival master).");return}
+});
+document.addEventListener("input",function(e){
+  var t=e.target;
+  if(t.id==="q"){S.q=t.value;var pos=t.selectionStart;render();var n=$("q");n.focus();try{n.setSelectionRange(pos,pos)}catch(_){}return}
+  var b=t.getAttribute("data-bind"); if(b&&S.draft){S.draft[b]=t.value;return}
+  var b2=t.getAttribute("data-bind2"); if(b2){S[b2]=t.value;return}
+  var cb=t.getAttribute("data-cbind"); if(cb){coll(t.getAttribute("data-v"))[cb]=t.value;return}
+  var gb=t.getAttribute("data-gbind"); if(gb){S.glue[gb].page=t.value;return}
+});
+document.addEventListener("keydown",function(e){
+  if(e.target&&e.target.id==="personin"&&e.key==="Enter"){var val=e.target.value.trim();if(val&&S.draft){S.draft.people.push(val);render();var n=$("personin");if(n)n.focus()}e.preventDefault()}
+});
+$("modal").addEventListener("click",function(e){if(e.target.id==="modal")closeModal()});
+
+render();
+})();
+</script>
+</body>
+</html>

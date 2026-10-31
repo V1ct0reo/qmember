@@ -1,0 +1,104 @@
+{
+  "state_headline": "The kickoff is complete and of high quality (a full architecture, 19 proposed ADRs, three adversarial review passes already folded in, ops runbooks, a roadmap) — but the owner has answered nothing, the feedback file is empty, and no product code exists; the project is a finished design waiting on human sign-off.",
+  "decided": [
+    "Nothing is owner-decided yet: docs/FEEDBACK.json contains an empty answers object and docs/FEEDBACK.md says 'None yet' — the whole decision ledger is still open.",
+    "Architect-settled as 'proposed' (not owner-signed): build-a-thin-custom-layer verdict (ADR 0001), own-the-printed-URL scheme with /m/<SLUG> (ADR 0002), 128-bit uppercase-base32 slug + checksum (ADR 0003), filesystem+sidecars as system of record with link state in the sidecar (ADR 0005), btrfs raid1 (ADR 0018), active/removed-only link states with no PIN gate (ADR 0007), browser upload page before the Android app (ADR 0008)."
+  ],
+  "still_open": [
+    "All 17 answers in docs/OPEN-QUESTIONS.md — notably #13 Go-vs-Kotlin ('first commit's decision'), #4 repo visibility, #7 second disk, #1 domain, #2 CGNAT/static IPv4, #9 storage+QuickSync CPU, #17 the second person.",
+    "A license decision: ROADMAP.md M0 requires 'visibility and license decided' but OPEN-QUESTIONS.md #4 asks only about visibility — the license question does not exist anywhere.",
+    "docs/ops/MIGRATION.md and docs/ops/DRILL-LOG.md are referenced by the architecture but not yet written (transcription of 03-key-flows.md section (e)).",
+    "Owner sign-off so no ADR status can move from 'proposed' to 'accepted'.",
+    "Naming the second person / contents of the succession envelope — the docs say the 20-year claim is 'dishonest' until answered."
+  ],
+  "contradictions": [
+    "README.md still links the durability review at docs/review/… (singular) although the file lives at docs/reviews/ and STATUS.md claims that tidy-up 'is done'.",
+    "docs/ROADMAP.md gates M0 on 'visibility and license decided', but no license question exists in docs/OPEN-QUESTIONS.md; README.md points the license at OQ #4 which does not cover it.",
+    "ADR 0018's title says 'decided' while its status line (like all other ADRs) says 'proposed' — technically consistent with pending owner sign-off but easy to misread.",
+    "The task framing 'no code exists' vs reality: site/server.py (the kickoff review site) is working code in the repo, contradicting the blanket claim in README/STATUS.",
+    "docs/FEEDBACK.md/STATUS.md instruct the next working session to treat FEEDBACK as owner decisions, but the file is empty — the workflow generated no decisions yet."
+  ],
+  "blockers": [
+    "Owner answers to the 17 open questions (especially #13/#4/#7) before the first commit/push/provisioning.",
+    "A recorded answer mechanism: run site/server.py, persist docs/FEEDBACK.json, flip affected ADR statuses.",
+    "Transcription of docs/ops/MIGRATION.md and creation of docs/ops/DRILL-LOG.md (M0 deliverables).",
+    "Domain registration for any real printing (engineering is domain-independent via example.invalid).",
+    "The successor (second person) named and the sealed envelope created before the archive holds memories that matter."
+  ],
+  "next_steps": [
+    "Run the review site and record all 17 owner answers (most are 'accept recommendation'); flip affected ADR statuses to accepted.",
+    "Answer the three gating questions first: #13 Go, #4 visibility, #7 second disk.",
+    "Add the missing license question (propose MIT/Apache-2.0) and decide it.",
+    "Write docs/ops/MIGRATION.md and docs/ops/DRILL-LOG.md from 03-key-flows.md section (e).",
+    "Fix the stale README link to docs/review/ → docs/reviews/.",
+    "Create the GitHub repo with branch protection, gitleaks/push-protection, govulncheck (per ENGINEERING.md §4).",
+    "Start the M1 walking skeleton in parallel (ingest fsync ordering, slug minting, link-state middleware, reindex, browser upload page) on example.invalid.",
+    "Name the second person and assemble the sealed envelope before real memories land.",
+    "Before first print: execute docs/ops/PRINT-CHECKLIST.md device matrix once on the real domain."
+  ],
+  "portability_score": 8,
+  "portability_score_rationale": "8/10 for the plan: the spine is as portable as the problem allows — data directory + domain is the declared unit of portability, the printed slug lives in the JSON sidecar (so total DB/hardware loss cannot orphan a printed code), SQLite is a rebuildable index, INDEX.csv/ARCHIVE-README make the archive human-readable, a plain-file backup leg needs no software, binary and static restic ship with every leg, and Go's 1.x promise keeps rebuilds plausible. Missing 2 points because: nothing is implemented or drilled yet, mandatory secrets (restic password, registrar access) are intentionally outside the data root so resurrection depends on an envelope that does not exist yet, the exact source behind a deployed binary has no guaranteed offline copy, and the one unrecoverable failure (domain lapse) is mitigated but not fixable by design.",
+  "link_survival_mechanism": "A printed QR encodes HTTPS://<own-domain>/M/<SLUG> with a 128-bit slug; the slug→file mapping lives in each memory's JSON sidecar on disk, so any restored or rebuilt server re-resolves every code without the database. The domain is kept alive operationally (rolling max-term registration never below ~9 years of runway, prepaid balance, RDAP expiry alerts, two off-domain mailboxes, the successor as registrar contact) because a lapsed domain is unrecoverable — a squatter owns the printed paths. As a last resort every label carries a hyphen-grouped human-readable code with checksum plus bare domain, and INDEX.csv on the backup legs lets a person locate and play the media even with no running server at all.",
+  "portability_risks": [
+    {"risk": "Domain lapses and is re-registered by a squatter — every printed QR permanently points at the wrong host; nothing technical can re-point paper.", "severity": "critical", "mitigation": "Maintain ADR 0002's stack without gaps: annual top-up to max term, prepaid balance + auto-renew, registrar lock, RDAP expiry alerts at 120/90/60/30 days, two off-domain mailboxes, successor as registrar contact; if it does lapse, rescue what is rescuable: the human-readable label code + INDEX.csv still locate files, and the archive serves on any new domain (old codes stay dead but files survive)."},
+    {"risk": "Maintainer is lost with no successor — OT-critical secrets (restic password, registrar access, LUKS passphrases) exist only in their head and alert channels go unread.", "severity": "critical", "mitigation": "Answer OPEN-QUESTIONS #17 now: name a minimally-technical successor, build the sealed envelope (contents specified in ADR 0019: restic password + repo URL + restore command, registrar account + payment + expiry, LUKS passphrases, console password) in a third location, verify annually, and note that the plain-file leg is servable with no secrets at all."},
+    {"risk": "The whole portability design is unimplemented prose — sidecars, reindex, drills and bootstrap.sh exist in no code, so 'the plan scores 8' is unearned until first build+drill.", "severity": "high", "mitigation": "Make the drilled paths the very first code: sidecar writer with fsync ordering, reindex-from-sidecars, and the annual drill ending in a printed-QR scan (ROADMAP M1/M4); treat the drill, not the docs, as the proof."},
+    {"risk": "Source-code/toolchain loss: var/releases/ holds binaries but no offline copy of the exact source lineage; a future rebuild then depends on GitHub being alive and findable.", "severity": "medium", "mitigation": "Add a git bundle (or source tarball) + SHA256SUMS of each tagged release into var/releases/ — it is already copied into every backup leg; state Go-version and vendored-deps facts in ARCHIVE-README.txt, published repo per OQ #4a as the public extra."},
+    {"risk": "Resurrection-without-config untested: a bare sidecar tree with an empty DB and fresh config is the least-tested cold-start shape.", "severity": "medium", "mitigation": "Add a CI test that cold-boots from sidecars only (fresh DB, fresh config) and serves a slug — extending the existing reindex-from-sidecars test; document the zero-config path in ARCHIVE-README.txt as a one-page RESURRECTION.md printed with the plain-file disk."},
+    {"risk": "Format rot in 2046: HEVC/odd codecs only survive if the H.264/AAC web copy exists; a failed transcode leaves the original unplayable for many viewers.", "severity": "medium", "mitigation": "Keep originals byte-identical, back up derived/ (already decided in ADR 0005/0006), alert on transcode failures via /healthz, and measure whole-archive regen time annually as the honest worst-case RTO."},
+    {"risk": "Printed-label linkification of the all-uppercase URL varies by camera app — a glued label that fails to linkify is unfixable on paper.", "severity": "medium", "mitigation": "Already handled: execute PRINT-CHECKLIST.md's 5-device matrix once on the real domain at final size before first production run; decide the lowercase-QR-version-4 fallback before printing."}
+  ],
+  "resurrection_steps": [
+    "Inventory: open the backup with a file manager; ARCHIVE-README.txt + INDEX.csv + media/…/memory.json confirm you hold the system of record (sidecars).",
+    "Read ARCHIVE-README.txt: it names the layout, sidecar schema version, registrar and expiry, where the envelope is, restic repo URL and format.",
+    "Domain first: RDAP/whois the domain (commands are in the README). Registered → proceed; expired-but-reregistrable → re-register immediately before a squatter takes the printed paths; unrecoverable old domain → the codes are permanently dead, use the label's human-readable code + INDEX.csv and serve on any new domain.",
+    "Get the software: run the pre-built binary from var/releases/ (travels in every backup leg), or rebuild from source (Go, vendored deps, no proxy), or worst case rewrite the server against the two frozen contracts (sidecar-schema.md + URL scheme).",
+    "Populate /srv/qmember from the best copy: plain-file leg rsyncs directly; a restic repo restores with the static restic on the plain-leg disk and the password from the envelope.",
+    "qmember reindex — rebuild SQLite and INDEX.csv/html from sidecars alone, preserving link state (removed stays removed).",
+    "qmember verify — re-hash every original against its sidecar; 0 mismatches expected; a sidecar-without-valid-media is a loud separate category.",
+    "Minimal config: write config.toml naming the real domain (slug scheme is domain-independent; domain is runtime config only) and certs via DNS-01 (lego + stock Caddy works at any host, even without the old home network).",
+    "Verify the promise, not the process: scan one physically printed label with a phone on LTE — it must play and seek.",
+    "Re-arm safety: re-point DNS, restart nightly backups and dead-man switches, re-stamp rituals — otherwise you are one careless year from repeating the outage."
+  ],
+  "entry_types": [
+    {"type": "Video memory", "description": "A captured or uploaded clip; ffprobe-whitelisted container; original kept byte-identical plus an H.264/AAC web copy served by range requests. The core use case of the brief."},
+    {"type": "Audio memory", "description": "An .m4a/AAC recording (first-class asset — the reason a build beats adopting gallery software); served with native <audio> and a waveform."},
+    {"type": "Photo / scan (noted extension, not v1)", "description": "Deliberately out of v1: photos belong on the album page itself; keeping the type whitelist tight keeps the viewer page and type gate honest. The additive sidecar rule leaves the door open cheaply later."}
+  ],
+  "entry_metadata": [
+    "title (required, plain text)",
+    "note (free text, rendered on the viewer page)",
+    "recorded_at (ISO-8601 with UTC offset, required)",
+    "date_display_precision (proposed additive: exact | month | year | period — fuzzy dates are the normal case for digitized/remembered content)",
+    "uploaded_by (required; reserved for a possible second uploader)",
+    "people[] (proposed additive: who appears in or tells the memory)",
+    "place (proposed additive: free text, no geocoding dependency)",
+    "album_ref {album_title, page} (proposed additive: where the QR is glued — the reverse pointer the docs omit)",
+    "groups[] (album chapter ULIDs; rendered text-only on the viewer page)",
+    "link_state {state: active|removed, changed_at, notice_text} (system of record — sidecar-first)",
+    "print_batches[] (label-sheet print runs this code appeared in — the bulk-revocation unit)",
+    "sha256, original_file, probed_container, size_bytes, duration_seconds, derivative {status,file,ffmpeg_version} (technical facts from ingest)"
+  ],
+  "qr_scope": "both — each memory has its own /m/<slug> code and each group has its own /g/<slug> code; per-memory codes are the default output, a group code is only printed consciously ('one album page = N stories') with the pre-print warning 'printing this code shares all N memories'. Lifecycle: draft (queued upload) → active/unprinted → active/printed (print batch recorded on the link) → later reprints → removed (sidecar-first; the code resolves forever to a dignified notice page and the media bytes stop).",
+  "org_model": "Two layers, no tags, no search: groups are digital mirrors of physical album chapters (a memory usually belongs to one), and the group view lists members by printed page number so the app mirrors the album itself. Everything else is list filtering (kind, year, printed/unprinted, backup state), which is enough at the assumed low-hundreds scale. The album is the primary index; the app is the finding aid.",
+  "key_screens": [
+    "Library (filter chips: All/Videos/Audio/Unprinted/In albums; per-row backup-status chips as ADR 0013's delete gate)",
+    "Entry detail (media preview, facts incl. proposed album_ref/people/place, QR + hyphen-grouped URL, copy/share, print label, lifecycle stepper, remove/restore)",
+    "Add entry (type picker: video / audio / upload)",
+    "Record (redundant big REC; queued-not-failed note; foreground note for audio)",
+    "Metadata form (title, date + precision, place, people chips, album title + page, group picker, viewer note)",
+    "Albums & groups (cards with members/glued/pages)",
+    "Group detail (group QR, scope warning banner, member list by page)",
+    "Viewer page (what a scanned code opens: player, date, people, note, download original, group as text, 'share the album, not the link')",
+    "Removed notice (what a removed memory's printed code serves)"
+  ],
+  "divergences_from_docs": [
+    "Mobile-first admin web plane: the docs stage group/print flows on an owner laptop (03-key-flows section (b)), but v1's only ingest path is the browser page and the motivating 'garden interview' happens on a phone — the admin plane must be 390px-usable or the app becomes mandatory by accident.",
+    "Add album_ref/people/place/fuzzy-date-precision to the sidecar as additive v1.x fields: the docs record WHERE a code was printed but not WHERE it is glued, and people/place are the metadata families will voluntarily maintain.",
+    "Surface 'printed/unprinted' as a first-class owner filter/status (docs treat print batches as a leak-response unit; its daily value is 'did I glue that yet?').",
+    "Keep link-state changes and removal out of the app (docs allow app-side state changes implicitly? No — ADR 0007 already bars the app from them; I keep that explicitly and add no removal UI in-app beyond the admin plane).",
+    "Explicitly reject a 'related memories' strip on the viewer page — group navigation there would widen capability scope, violating the containment rule in ADR 0007.",
+    "Only two entry types in v1 (video/audio): adds nothing to the docs, freezes the ffprobe whitelist honestly, keeps photo/scans and text notes parked behind the additive-schema door."
+  ],
+  "most_important_insight": "The portability and longevity story is already architecturally excellent — slug-in-sidecar, filesystem as system of record, plain-file backup leg, domain lifecycle, public repo — and the single weakest link is human: the owner must record the 17 answers, name the successor, and build/drill the first slice; until then zero of the promised guarantees exist outside prose."
+}

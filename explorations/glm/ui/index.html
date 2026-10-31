@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Qmember — mobile UI prototype</title>
+<style>
+  :root{
+    --bg:#f5f2ec; --card:#ffffff; --ink:#211d18; --muted:#847c70; --line:#e7e1d6;
+    --accent:#0d6e63; --amber-bg:#fbf1dd; --amber:#8a5b0a;
+    --green-bg:#e3f2ea; --green:#1d6b45; --blue-bg:#e5eef8; --blue:#2b5d8a;
+    --red-bg:#f8e6e4; --red:#9c352c;
+    --r:16px; --shadow:0 1px 2px rgba(35,28,18,.06),0 6px 18px rgba(35,28,18,.06);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{background:var(--bg);color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    font-size:16px;line-height:1.45;}
+  #app{max-width:430px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;}
+  input,select,textarea{font:inherit;color:inherit;}
+
+  .top{position:sticky;top:0;z-index:20;background:rgba(245,242,236,.93);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    padding:14px 18px 10px;display:flex;align-items:center;gap:10px;min-height:56px;}
+  .top .brand{display:flex;align-items:center;gap:10px;flex:1;min-width:0;}
+  .top h1{font-size:19px;font-weight:750;margin:0;letter-spacing:-.01em;}
+  .top .sub{font-size:12px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .back{width:36px;height:36px;border-radius:12px;background:#fff;box-shadow:var(--shadow);
+    display:flex;align-items:center;justify-content:center;flex:0 0 auto;}
+  .back svg{width:18px;height:18px;}
+  .syncdot{width:9px;height:9px;border-radius:50%;background:var(--green);flex:0 0 auto;}
+
+  .page{flex:1;padding:0 16px 110px;}
+  .sec-label{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--muted);margin:18px 2px 8px;}
+  .card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden;}
+  .warn{display:flex;gap:10px;background:var(--amber-bg);color:var(--amber);border-radius:13px;
+    padding:11px 13px;font-size:13.5px;font-weight:500;line-height:1.45;margin:14px 0 0;}
+  .warn svg{width:18px;height:18px;flex:0 0 auto;margin-top:1px;}
+
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 16px 10px;scrollbar-width:none;}
+  .chips::-webkit-scrollbar{display:none;}
+  .chip{flex:0 0 auto;padding:7px 14px;border-radius:999px;background:#fff;color:#5f574b;
+    font-size:13.5px;font-weight:600;box-shadow:var(--shadow);border:1px solid transparent;}
+  .chip.on{background:var(--ink);color:#fff;}
+  .chip .n{opacity:.55;margin-left:4px;font-variant-numeric:tabular-nums;}
+
+  .row{display:flex;align-items:center;gap:12px;padding:11px 14px;width:100%;text-align:left;}
+  .row + .row{border-top:1px solid var(--line);}
+  .thumb{width:52px;height:52px;border-radius:12px;flex:0 0 auto;display:flex;
+    align-items:center;justify-content:center;color:#fff;}
+  .thumb svg{width:20px;height:20px;}
+  .rw{flex:1;min-width:0;}
+  .rw .t{display:block;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .rw .m{display:block;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;margin-top:2px;}
+  .chev{color:#c9c1b4;flex:0 0 auto;}
+
+  .tag{display:inline-block;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;margin:1px 4px 1px 0;}
+  .tag.q{background:var(--amber-bg);color:var(--amber);}
+  .tag.s{background:var(--blue-bg);color:var(--blue);}
+  .tag.g{background:var(--green-bg);color:var(--green);}
+  .tag.r{background:var(--red-bg);color:var(--red);}
+  .tag.p{background:#efe9df;color:#6d6457;}
+
+  .year{font-size:13px;font-weight:700;color:var(--muted);margin:16px 4px 6px;display:flex;align-items:center;gap:8px;}
+  .year:after{content:"";flex:1;height:1px;background:var(--line);}
+
+  .media{position:relative;background:#161512;color:#fff;aspect-ratio:16/9;display:flex;
+    align-items:center;justify-content:center;border-radius:0;overflow:hidden;}
+  .media .track{position:absolute;left:14px;right:14px;bottom:12px;height:4px;border-radius:2px;background:rgba(255,255,255,.28);}
+  .media .track i{position:absolute;left:0;top:0;bottom:0;width:34%;border-radius:2px;background:#fff;}
+
+  .dpage{padding:16px 16px 0;}
+  .dtitle{font-size:20px;font-weight:750;letter-spacing:-.01em;margin:12px 0 4px;}
+  .dmeta{font-size:13.5px;color:var(--muted);margin-bottom:12px;}
+  .dnote{font-size:14.5px;color:#453f36;background:#fbf8f2;border:1px solid var(--line);
+    border-radius:12px;padding:11px 13px;margin:0 0 14px;}
+  .facts{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);
+    border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:2px;}
+  .fact{background:#fff;padding:10px 12px;min-width:0;}
+  .fact .k{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);}
+  .fact .v{font-size:13.5px;font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+  .qrwrap{display:flex;gap:14px;align-items:flex-start;}
+  .qrbox{width:132px;height:132px;border-radius:12px;background:#fff;border:1px solid var(--line);
+    padding:10px;flex:0 0 auto;}
+  .qrbox svg{width:100%;height:100%;display:block;}
+  .qrmeta{flex:1;min-width:0;}
+  .urltxt{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;
+    background:#f6f3ec;border:1px dashed #d8d0c1;border-radius:10px;padding:9px 10px;
+    word-break:break-all;line-height:1.55;}
+  .qrmeta .hint{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;}
+
+  .btnrow{display:flex;gap:10px;margin:14px 0 0;}
+  .btn{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;height:46px;
+    border-radius:13px;font-weight:650;font-size:14.5px;background:#fff;box-shadow:var(--shadow);}
+  .btn.primary{background:var(--accent);color:#fff;box-shadow:0 6px 16px rgba(13,110,99,.25);}
+  .btn.danger{background:#fff;color:var(--red);}
+  .btn svg{width:17px;height:17px;flex:0 0 auto;}
+  .btn.block{width:100%;}
+
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:rgba(255,255,255,.96);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);
+    display:flex;justify-content:space-around;padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px));}
+  .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;
+    font-weight:650;color:#9a9184;max-width:110px;margin:0 auto;}
+  .tab.on{color:var(--accent);}
+  .tab svg{width:22px;height:22px;}
+  .tab.plus{position:relative;top:-16px;}
+  .tab.plus .fab{width:54px;height:54px;border-radius:50%;background:var(--accent);color:#fff;
+    display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(13,110,99,.35);border:4px solid #fff;}
+  .tab.plus .fab svg{width:24px;height:24px;}
+
+  .pick{display:block;width:100%;text-align:left;background:#fff;border-radius:var(--r);
+    box-shadow:var(--shadow);padding:16px;display:flex;gap:14px;align-items:center;margin-bottom:12px;}
+  .pick .ic{width:44px;height:44px;border-radius:13px;display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 auto;}
+  .pick .ic svg{width:20px;height:20px;}
+  .pick .t{font-weight:700;font-size:15.5px;}
+  .pick .s{font-size:12.5px;color:var(--muted);margin-top:2px;}
+
+  .rec-wrap{display:flex;flex-direction:column;align-items:center;padding:34px 0 8px;}
+  .rec-ring{width:108px;height:108px;border-radius:50%;background:var(--accent);color:#fff;
+    display:flex;align-items:center;justify-content:center;box-shadow:0 10px 26px rgba(13,110,99,.35);}
+  .rec-ring svg{width:30px;height:30px;}
+  .rec-ring.stop{background:#1d1b18;}
+  .rectimer{font-variant-numeric:tabular-nums;font-weight:800;font-size:34px;letter-spacing:.02em;margin-top:16px;color:var(--ink);}
+  .rec-note{margin-top:14px;text-align:center;color:var(--muted);font-size:13px;max-width:300px;line-height:1.6;}
+  .dotrec{width:10px;height:10px;background:#e0492f;border-radius:50%;display:inline-block;margin-right:8px;animation:pulse 1.2s infinite;}
+  @keyframes pulse{0%{opacity:1}50%{opacity:.25}100%{opacity:1}}
+
+  form .f{margin-bottom:15px;}
+  form label{display:block;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+    color:var(--muted);margin:0 2px 6px;}
+  .inp{width:100%;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 13px;font-size:15px;outline:none;}
+  .inp:focus{border-color:var(--accent);}
+  textarea.inp{resize:none;min-height:70px;}
+  .dateprec{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;}
+  .pil{padding:6px 12px;border-radius:999px;background:#fff;border:1px solid var(--line);
+    font-size:12.5px;font-weight:600;color:#5f574b;display:inline-flex;align-items:center;gap:6px;}
+  .pil.on{background:var(--accent);color:#fff;border-color:var(--accent);}
+  .groupsel{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;}
+  .groupsel::-webkit-scrollbar{display:none;}
+  .gsel{flex:0 0 auto;padding:8px 13px;border-radius:12px;background:#fff;border:1px solid var(--line);
+    font-size:13px;font-weight:600;color:#5f574b;}
+  .gsel.on{background:var(--ink);color:#fff;border-color:var(--ink);}
+  .chipsline{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+
+  .gcard{padding:14px;display:block;width:100%;text-align:left;}
+  .ghead{display:flex;align-items:center;gap:12px;}
+  .gic{width:42px;height:42px;border-radius:12px;background:#efe9df;color:#6d6457;
+    display:flex;align-items:center;justify-content:center;flex:0 0 auto;}
+  .gic svg{width:19px;height:19px;}
+  .gm{color:var(--muted);font-size:12.5px;margin-top:2px;}
+  .pgbadge{width:30px;height:30px;border-radius:9px;background:#efe9df;color:#6d6457;display:flex;
+    align-items:center;justify-content:center;font-weight:700;font-size:12.5px;flex:0 0 auto;}
+
+  .viewer{background:#141210;color:#f3efe6;min-height:100vh;display:flex;flex-direction:column;}
+  .viewer .top{background:rgba(18,16,14,.9);color:#f5f1e8;border-bottom:1px solid #262220;}
+  .viewer .top .sub{color:#a99e8d;}
+  .hostpill{font-size:12px;color:#b7ad9c;background:#221f1b;border:1px solid #322d27;
+    padding:5px 11px;border-radius:999px;margin:0 auto;}
+  .vtitle{font-size:21px;font-weight:750;margin:14px 0 4px;letter-spacing:-.01em;color:#f6f2e7;}
+  .vmeta{font-size:13.5px;color:#a99e8d;margin-bottom:10px;}
+  .vnote{background:#221f1b;border:1px solid #2c2823;color:#d8d0bf;border-radius:12px;
+    padding:12px 14px;font-size:14.5px;margin:0 0 14px;}
+  .vdl{display:flex;align-items:center;gap:10px;background:#221f1b;border:1px solid #2c2823;
+    color:#e8e1d3;border-radius:13px;padding:13px 14px;width:100%;text-align:left;font-weight:600;font-size:14px;}
+  .vdl svg{width:18px;height:18px;flex:0 0 auto;}
+  .vdl .sz{color:#8d8474;font-weight:500;font-size:12.5px;margin-left:auto;}
+  .vgroup{font-size:13.5px;color:#a99e8d;margin:16px 0;line-height:1.6;}
+  .vkey{border-top:1px solid #2b2722;margin-top:6px;padding:18px 6px 40px;text-align:center;
+    color:#8d8474;font-size:12.5px;line-height:1.7;}
+  .vremoved{padding:60px 26px 40px;text-align:center;}
+  .vremoved h2{font-size:19px;margin:14px 0 8px;color:#e8e1d3;}
+  .vremoved p{color:#a99e8d;font-size:14px;margin:0 auto;max-width:300px;line-height:1.6;}
+  .vicon{width:56px;height:56px;border-radius:18px;background:#2a2620;color:#8d8474;
+    display:inline-flex;align-items:center;justify-content:center;}
+  .vicon svg{width:24px;height:24px;}
+
+  #toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#211d18;color:#fff;
+    font-size:13.5px;font-weight:600;padding:11px 16px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.3);
+    opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(-6px);}
+  #modal{position:fixed;inset:0;background:rgba(20,16,10,.5);z-index:50;display:none;
+    align-items:flex-end;justify-content:center;}
+  #modal.open{display:flex;}
+  .sheet{background:#fff;width:100%;max-width:430px;border-radius:20px 20px 0 0;
+    padding:20px 18px calc(18px + env(safe-area-inset-bottom,0px));}
+  .sheet h3{margin:0 0 10px;font-size:17px;}
+  .sheet p{margin:0 0 14px;color:var(--muted);font-size:14px;line-height:1.55;}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<div id="modal"><div class="sheet" id="sheet"></div></div>
+
+<script>
+"use strict";
+
+/* =====================================================================
+   Qmember — clickable mobile UI prototype (mock data, zero dependencies)
+   Mirrors sidecar schema qmember/memory/v1 (docs/architecture/sidecar-schema.md)
+   + proposed additive fields: album_ref, people, place, date_precision.
+   ===================================================================== */
+
+const DOMAIN = "qmember.example";   // mock, deliberately non-identifying (OPEN-QUESTIONS #1)
+const today = "2026-10-31";
+
+/* ---------- mock data ---------- */
+const groups = {
+  g1:{id:"g1",title:"Sommer 2026 · Oma & Garten",members:3,printed:2,pages:[1,3,14]},
+  g2:{id:"g2",title:"Rückblick 1994–2024",members:3,printed:3,pages:[6,7,12]},
+  g3:{id:"g3",title:"Interviews · Schiffswerft",members:1,printed:0,pages:[2]},
+  g4:{id:"g4",title:"Haus & Garten",members:0,printed:0,pages:[]}
+};
+
+const memories = [
+  {id:"m1",slug:"7K3QM2XW9PL4T6VB8N0DZRHJ5F",kind:"video",title:"Oma Bettina tells the 1963 winter story",
+   dur:"19:12",recLabel:"17 Aug 2026, evening",dateCore:"2026-08-17",precision:"exact",
+   place:"Oma's garden, Karlsruhe",people:["Bettina","Lena"],group:"g1",
+   albumRef:{album:"Sommer 2026",page:14},
+   note:"Recorded after Sunday lunch, camera resting on the fence post.",
+   backup:"two",printBatch:"Print batch 2026-09",link:"active",bytes:"6.4 GB"},
+  {id:"m2",slug:"8R4TW6YV2DN6F8TB0RHQ3KN4JM",kind:"audio",title:"Opa's accordion at the lake",
+   dur:"3:44",recLabel:"22 Jul 2026, evening",dateCore:"2026-07-22",precision:"month",
+   place:"Wörthersee holiday",people:["Opa Kurt"],group:"g1",
+   albumRef:{album:"Sommer 2026",page:3},
+   note:"He starts laughing halfway through and carries on playing anyway.",
+   backup:"queued",printBatch:null,link:"active",bytes:"3.6 MB"},
+  {id:"m3",slug:"9F7VJ3QC1WZ4KT6HV8LR0RQ8RWM",kind:"video",title:"Lena's first steps on the dike",
+   dur:"1:58",recLabel:"5 Apr 2024, morning",dateCore:"2024-04-05",precision:"exact",
+   place:"Elb dike, Brunsbüttel",people:["Lena","Felix"],group:"g2",
+   albumRef:{album:"Rückblick",page:6},
+   note:"Wobbling, then sprinting. The seagulls steal the scene.",
+   backup:"two",printBatch:"Print batch 2025-05",link:"active",bytes:"310 MB"},
+  {id:"m4",slug:"5CCDT8RM2JX09PW1HV6Q3NF4LM",kind:"video",title:"Uwe on the shipyard years",
+   dur:"52:07",recLabel:"17 Aug 2026, afternoon",dateCore:"2026-08-17",precision:"month",
+   place:"Old workshop, Kiel",people:["Uwe","Felix"],group:"g3",
+   albumRef:null,
+   note:"Part 1 of 3. He brought the 1971 photos and we filmed them up close.",
+   backup:"server",printBatch:null,link:"active",bytes:"4.1 GB"},
+  {id:"m5",slug:"2HLN6PF8QVY3SJ5DK9W2RT1CZQ",kind:"audio",title:"The good-night song, sung by everyone",
+   dur:"2:10",recLabel:"17 Aug 2026, late",dateCore:"2026-08-17",precision:"month",
+   place:"Terrace",people:["Bettina","Kurt","Lena","Felix"],group:"g1",
+   albumRef:{album:"Sommer 2026",page:1},
+   note:"Four voices, one very young, all off-key. Keep exactly as it is.",
+   backup:"queued",printBatch:null,link:"active",bytes:"2.1 MB"},
+  {id:"m6",slug:"4RVK2TN8XW69QB3FJ5MD0LP7HC",kind:"video",title:"Christmas 1998 — the VHS rescue",
+   dur:"8:23",recLabel:"24 Dec 1998, evening",dateCore:"1998-12-24",precision:"year",
+   place:"Living room, Neubrandenburg",people:["Uwe","Bettina","Felix"],group:"g2",
+   albumRef:{album:"Rückblick",page:12},
+   note:"Digitised from attic tape #7; the tape itself is retired afterwards.",
+   backup:"two",printBatch:"Print batch 2025-05",link:"active",bytes:"480 MB"},
+  {id:"m7",slug:"6QWY9MDC3FL8KT2HV0SJ7XP4BN",kind:"video",title:"Bakery tour with Opa",
+   dur:"11:40",recLabel:"14 Jun 2025, morning",dateCore:"2025-06-14",precision:"month",
+   place:"Backstube Merz, Speyer",people:["Opa Kurt"],group:"g2",
+   albumRef:{album:"Rückblick",page:7},
+   note:"He re-visits the bakery he ran for 31 years; the master baker joined in.",
+   backup:"two",printBatch:"Print batch 2025-05",link:"active",bytes:"1.0 GB"},
+  {id:"m8",slug:"1DL8N2PQ4RCFM6XH9TW3KJV7YB",kind:"video",title:"The garden plan, drawn on the kitchen table",
+   dur:"6:02",recLabel:"10 Oct 2026, evening",dateCore:"2026-10-10",precision:"month",
+   place:"Kitchen",people:["Lena"],group:"g4",
+   albumRef:null,
+   note:"4K, so it waits for unmetered Wi-Fi before it moves.",
+   backup:"queued",printBatch:null,link:"active",bytes:"2.3 GB"},
+  /* one removed memory — demonstrates the whole lifecycle incl. the notice page */
+  {id:"m9",slug:"4RK8MQTI2PVZRNL6SGBC1WFHD",kind:"video",title:"Pool jump, take 3",
+   dur:"0:41",recLabel:"2 Jul 2026, noon",dateCore:"2026-07-02",precision:"exact",
+   place:"Pool",people:["Lena"],group:"g1",
+   albumRef:null,note:"",
+   backup:"two",printBatch:"Print batch 2026-09",link:"removed",bytes:"41 MB"}
+];
+
+/* ---------- helpers ---------- */
+const allMems = () => memories;
+const mem     = id => memories.find(m => m.id === id);
+const group   = id => groups[id];
+const glued   = m => !!m.printBatch;
+function mkslug(gid){
+  return {g1:"8P2QW4K6RTHJZQ0K",g2:"3NF9HL2C7DRTJZQK",g3:"5VC1XJ8PIQRTJZ0K",g4:"7B4MDL9Q0ERTJZQK"}[gid];
+}
+function hash32(s){let h=2166136261;for(const c of s){h^=c.codePointAt(0);h=Math.imul(h,16777619);}return h>>>0;}
+function qrSVG(seed){
+  const n=21;let h=hash32(seed);
+  const rnd=()=>{h^=h<<13;h>>>=0;h^=h>>>17;h^=h<<5;h>>>=0;return h/4294967296;};
+  let out="";
+  const inFinder=(x,y)=>(x<8&&y<8)||(x>=n-8&&y<8)||(x<8&&y>=n-8);
+  const m=[];
+  for(let y=0;y<n;y++){m.push([]);for(let x=0;x<n;x++)m[y].push(rnd()>0.52?1:0);}
+  for(let x=8;x<n-8;x++)m[6][x]=(x%2===0)?1:0;          /* timing lines */
+  for(let y=8;y<n-8;y++)m[y][6]=(y%2===0)?1:0;
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    if(inFinder(x,y))continue;
+    if(m[y][x])out+='<rect x="'+x+'" y="'+y+'" width="1" height="1"/>';
+  }
+  const finder=(ox,oy)=>{for(let y=0;y<7;y++)for(let x=0;x<7;x++){
+    if(x===0||x===6||y===0||y===6||(x>=2&&x<=4&&y>=2&&y<=4))
+      out+='<rect x="'+(ox+x)+'" y="'+(oy+y)+'" width="1" height="1"/>';}};
+  finder(0,0);finder(n-7,0);finder(0,n-7);
+  return '<svg viewBox="-2 -2 '+(n+4)+' '+(n+4)+'" width="100%" height="100%" shape-rendering="crispEdges"><g fill="#211d18">'+out+'</g></svg>';
+}
+
+/* ---------- icons ---------- */
+const IC={
+  video:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2.5"/><path d="M15 10l7-3.5v11L15 14z"/></svg>',
+  audio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18.5V21M8.5 21h7"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="M9 5l7 7-7 7"/></svg>',
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  album:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H19a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H6.5A2.5 2.5 0 0 1 4 16.5z"/><path d="M4 16.5V19"/><circle cx="11" cy="11" r="3"/></svg>',
+  play:'<svg viewBox="0 0 24 24" fill="#fff" width="46" height="46"><path d="M8 5.5v13l11-6.5z"/></svg>',
+  dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 20h16"/></svg>',
+  share:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0-12L8 7m4-4l4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
+  copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M15 5.5A2.5 2.5 0 0 0 12.5 3h-7A2.5 2.5 0 0 0 3 5.5v7A2.5 2.5 0 0 0 5.5 15"/></svg>',
+  print:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8V3h10v5M5 8h14a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-2M7 14h10v7H7zM5 17h2"/></svg>',
+  warn:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.5 20h19zM12 10.5V14M12 17v.5"/></svg>',
+  home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5M6 10v9h12v-9"/></svg>',
+  qr:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM20 14h1M14 20h1v1h3v-3h2"/></svg>',
+  wave:'<svg viewBox="0 0 120 40" preserveAspectRatio="none" style="width:100%;height:64px;opacity:.6"><path d="M0 20 Q 6 4 12 20 T 24 20 T 36 6 T 48 34 T 60 20 T 72 12 T 84 28 T 96 20 T 108 16 T 120 20" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+  dots:'<svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>'
+};
+
+/* ---------- state & navigation ---------- */
+let S={
+  screen:"library", stack:[],
+  filter:"all",
+  memId:null, grpId:null,
+  recording:false, recSec:0, recorded:false, newMedia:null,
+  add:{kind:null,title:"",note:"",place:"",people:[],group:"g1",album:"",page:"",precision:"exact"}
+};
+function push(scr){S.stack.push({screen:S.screen,memId:S.memId,grpId:S.grpId});S.screen=scr;render();}
+function gonav(name,el){
+  const id=el?el.getAttribute("data-id"):null;
+  if(name==="back"){const p=S.stack.pop();if(p){S.screen=p.screen;S.memId=p.memId;S.grpId=p.grpId;}}
+  else if(name==="library"){S.stack=[];S.screen="library";}
+  else if(name==="groups"){S.stack=[];S.screen="groups";}
+  else if(name==="add"){S.stack=[];S.screen="add";resetAdd();}
+  else if(name==="detail"){push("detail");S.memId=id;}
+  else if(name==="groupdetail"){push("groupdetail");S.grpId=id;}
+  if(name==="back"&&!S.stack.length&&S.screen==="record"){}
+  render();
+}
+function resetAdd(){S.add={kind:null,title:"",note:"",place:"",people:[],group:"g1",album:"",page:"",precision:"exact"};
+  S.recording=false;S.recSec=0;S.recorded=false;S.newMedia=null;clearInterval(S.recTimer);}
+
+function toast(t){const e=document.getElementById("toast");e.textContent=t;e.classList.add("show");
+  clearTimeout(toast._t);toast._t=setTimeout(()=>e.classList.remove("show"),2200);}
+function openModal(html){document.getElementById("sheet").innerHTML=html;
+  document.getElementById("modal").classList.add("open");}
+function closeModal(){document.getElementById("modal").classList.remove("open");}
+
+/* ---------- chrome ---------- */
+function topbar(){
+  if(S.screen==="library"||S.screen==="groups"||S.screen==="add"){
+    return '<div class="top"><div class="brand"><span class="syncdot"></span>'+
+      '<div><h1>Qmember</h1><div class="sub">'+allMems().length+' memories · tailnet · backups green</div></div></div></div>';
+  }
+  const sub=document.createElement("div");sub.style.cssText="flex:1;min-width:0;margin-top:0;";
+  const b='<button class="back" data-nav="back">'+IC.back+'</button>';
+  if(S.screen==="detail"){
+    const m=mem(S.memId);
+    sub.className="sub";sub.style.marginTop="6px";
+    sub.innerHTML=m.link==="removed"?"removed · code shows a notice page"
+      :glued(m)?("printed · "+m.printBatch)
+      :(m.backup==="queued"?"queued for upload (Wi-Fi)":"on server · unprinted");
+    return '<div class="top">'+b+'<div class="brand">'+sub+'</div><span class="chev" style="visibility:hidden">'+IC.dots+'</span></div>';
+  }
+  if(S.screen==="groupdetail"){
+    const g=group(S.grpId);
+    sub.className="sub";sub.style.marginTop="6px";
+    sub.innerHTML=g.members+" memories · "+g.printed+" glued";
+    return '<div class="top">'+b+'<div class="brand">'+sub+'</div></div>';
+  }
+  if(S.screen==="add"){
+    sub.className="sub";sub.style.marginTop="6px";sub.textContent="What are we saving?";
+    return '<div class="top">'+b+'<div class="brand">'+sub+'</div></div>';
+  }
+  if(S.screen==="record"){
+    sub.className="sub";sub.style.marginTop="6px";
+    sub.innerHTML=S.recording
+      ? '<span style="color:#f5f1e8"><span class="dotrec"></span>Recording · stays foreground</span>'
+      : (S.add.kind==="audio"?"Audio recording":"Video recording");
+    return '<div class="top" style="'+(S.recording?"background:#1d1b18;color:#f5f1e8":"")+'">'+b+'<div class="brand">'+sub+'</div></div>';
+  }
+  if(S.screen==="form"){
+    sub.className="sub";sub.style.marginTop="6px";sub.textContent="Capture saved on this phone · details & context";
+    return '<div class="top">'+b+'<div class="brand">'+sub+'</div></div>';
+  }
+  if(S.screen==="viewer"){
+    return '<div class="top">'+b+'<span class="hostpill">'+DOMAIN+'</span><span style="width:36px"></span></div>';
+  }
+  return "";
+}
+function tabs(){
+  const on=s=>S.screen===s?"tab on":"tab";
+  return '<nav class="tabs">'+
+    '<button class="'+on("library")+'" data-nav="library">'+IC.home+'<span>Library</span></button>'+
+    '<button class="'+on("groups")+'" data-nav="groups">'+IC.album+'<span>Albums</span></button>'+
+    '<button class="tab plus'+(S.screen==="add"?" on":"")+'" data-nav="add"><span class="fab">'+IC.plus+'</span><span>Add</span></button>'+
+  '</nav>';
+}
+
+/* ---------- screens ---------- */
+function statusTag(m){
+  if(m.link==="removed")return '<span class="tag r">Removed</span>';
+  if(m.backup==="queued")return '<span class="tag q">Queued · Wi-Fi</span>';
+  if(m.backup==="server")return '<span class="tag s">On server only</span>';
+  return '<span class="tag g">In 2 backups</span>';
+}
+
+function screenLibrary(){
+  const chips=[["all","All"],["video","Videos"],["audio","Audio"],["unprinted","Unprinted"],["glued","In albums"]];
+  const cnt=k=>({all:allMems().length,video:allMems().filter(m=>m.kind==="video").length,
+    audio:allMems().filter(m=>m.kind==="audio").length,
+    unprinted:allMems().filter(m=>!glued(m)).length,
+    glued:allMems().filter(m=>glued(m)).length})[k];
+  const preds={all:()=>true,video:m=>m.kind==="video",audio:m=>m.kind==="audio",
+    unprinted:m=>!glued(m),glued:m=>glued(m)};
+  const list=memories.filter(preds[S.filter]||preds.all);
+  const years={};list.forEach(m=>{const y=(m.recLabel.match(/\d{4}/)||["…"])[0];(years[y]=years[y]||[]).push(m);});
+  let html='<div class="chips">'+chips.map(([k,l])=>
+    '<button class="chip'+(S.filter===k?" on":"")+'" data-filter="'+k+'">'+l+'<span class="n">'+cnt(k)+'</span></button>').join("")+'</div>';
+  html+=Object.keys(years).sort((a,b)=>b.localeCompare(a)).map(y=>
+    '<div class="year">'+y+'</div><div class="card">'+
+    years[y].map(m=>'<button class="row" data-nav="detail" data-id="'+m.id+'">'+
+      '<span class="thumb" style="background:'+(m.kind==="video"
+        ?"linear-gradient(135deg,#0d6e63,#12a08e)":"linear-gradient(135deg,#8a5b0a,#c98e2e)")+'">'+(m.kind==="video"?IC.video:IC.audio)+'</span>'+
+      '<span class="rw"><span class="t">'+m.title+'</span>'+
+      '<span class="m">'+m.recLabel.slice(0,12)+' · '+m.dur+(m.group?" · "+group(m.group).title:"")+'</span><span style="display:block;margin-top:5px">'+
+      statusTag(m)+(glued(m)?'<span class="tag p">glued</span>':'')+'</span></span>'+
+      '<span class="chev">'+IC.chev+'</span></button>').join("")+'</div>').join("");
+  html+='<p style="font-size:12px;color:var(--muted);margin:14px 6px 0">“In 2 backups” = you could delete the phone copy. Qmember never deletes anything for you.</p>';
+  return '<div class="page">'+html+'</div>';
+}
+
+function stepdot(take,t){
+  return '<div style="display:flex;align-items:center;gap:10px;padding:6px 2px;font-size:13.5px">'+
+    '<span style="width:18px;height:18px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;'+
+    (take?"background:var(--accent);color:#fff":"background:#f0ebe0;color:#c9c1b4;border:2px solid #e7e1d6")+'">'+
+    (take?'<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 13l4 4L19 7"/></svg>':'')+
+    '</span><span style="'+(take?"":"color:var(--muted)")+'">'+t+'</span></div>';
+}
+
+function screenDetail(){
+  const m=mem(S.memId);const g=m.group?group(m.group):null;
+  const url="HTTPS://"+DOMAIN.toUpperCase()+"/M/"+m.slug;
+  let head='';
+  if(m.link==="removed"){
+    head='<div class="page"><div class="dpage" style="padding-top:6px">'+
+      '<div class="warn" style="background:var(--red-bg);color:var(--red)">'+IC.warn+
+      '<span><b>Removed by the family.</b> The printed code silently serves a notice page instead — and the media bytes have stopped too, not just the HTML. The state lives in the sidecar, so no reindex or restore can resurrect it.</span></div>'+
+      '<button class="btn block" style="margin-top:12px" data-action="restore">Restore to active</button></div></div>';
+    return head;
+  }
+  const media=m.kind==="video"
+    ?'<div class="media">'+IC.play+'<div class="track"><i></i></div></div>'
+    :'<div class="media" style="flex-direction:column;gap:8px;aspect-ratio:16/7">'+IC.wave+
+     '<span style="font-size:12.5px;color:#b7ad9c">'+m.dur+' · AAC · '+m.bytes+'</span></div>';
+  return '<div class="page"><div class="dpage" style="padding-top:6px">'+
+    media+
+    '<div class="dtitle">'+m.title+'</div>'+
+    '<div class="dmeta">'+m.recLabel+(m.precision!=="exact"?" · date "+({month:"≈ month",year:"≈ year",period:"a period"})[m.precision]:"")+
+      (m.place?" · "+m.place:"")+'</div>'+
+    (m.note?'<p class="dnote">'+m.note+'</p>':'')+
+    '<div class="facts">'+
+      '<div class="fact"><div class="k">Kind</div><div class="v">'+m.kind+'</div></div>'+
+      '<div class="fact"><div class="k">Original</div><div class="v">'+m.bytes+'</div></div>'+
+      '<div class="fact"><div class="k">People</div><div class="v">'+(m.people.join(", ")||"—")+'</div></div>'+
+      '<div class="fact"><div class="k">Album page</div><div class="v">'+(m.albumRef?m.albumRef.album+" · p."+m.albumRef.page:"—")+'</div></div>'+
+      '<div class="fact"><div class="k">Group</div><div class="v">'+(g?g.title:"—")+'</div></div>'+
+      '<div class="fact"><div class="k">Web copy</div><div class="v">H.264 · ready</div></div>'+
+    '</div>'+
+    '<div class="sec-label">Printed link & QR</div>'+
+    '<div class="card" style="padding:14px">'+
+      '<div class="qrwrap"><div class="qrbox">'+qrSVG(m.slug)+'</div>'+
+      '<div class="qrmeta"><div class="urltxt">'+url+'</div>'+
+      '<div class="hint">One code = one memory. A printed code can never be re-pointed, so the slug also lives on disk in this memory’s sidecar — even a rebuilt server on new hardware keeps it valid.</div></div></div>'+
+      '<div class="btnrow"><button class="btn" data-action="copy">'+IC.copy+'Copy link</button>'+
+      '<button class="btn primary" data-action="share">'+IC.share+'Share</button></div>'+
+    '</div>'+
+    '<div class="btnrow"><button class="btn" data-action="print">'+IC.print+'Print a label</button>'+
+    '<button class="btn" data-action="preview">'+IC.qr+'Open as visitor</button></div>'+
+    '<div class="warn">'+IC.warn+'<span><b>Before printing:</b> a glued code can never be changed. Scan the printed sheet with a second phone before gluing.</span></div>'+
+    '<div class="sec-label">Lifecycle</div>'+
+    '<div class="card" style="padding:12px 14px">'+
+      stepdot(m.backup==="queued","Queued · unmetered Wi-Fi")+
+      stepdot(m.backup==="server","On server only (1 copy)")+
+      stepdot(m.backup==="two","In 2 backups — safe")+
+      stepdot(glued(m),glued(m)?("Printed · "+m.printBatch+" (bulk-removable as one set)"):"Not printed yet")+
+      '<button class="btn danger block" style="margin-top:10px" data-action="removemem">Mark memory removed…</button>'+
+    '</div>'+
+  '</div></div>';
+}
+
+function screenGroups(){
+  const order=Object.values(groups);
+  return '<div class="page">'+
+    '<div class="sec-label" style="margin-top:6px">Albums & groups</div>'+
+    order.map(g=>
+      '<button class="card gcard" style="margin-bottom:12px" data-nav="groupdetail" data-id="'+g.id+'">'+
+      '<div class="ghead"><span class="gic">'+IC.album+'</span>'+
+      '<div style="flex:1;min-width:0"><div style="font-weight:700">'+g.title+'</div>'+
+      '<div class="gm">'+g.members+' memories · '+g.printed+' glued · pages '+(g.pages.length?g.pages.slice(0,4).join(", ")+(g.pages.length>4?"…":""):"—")+'</div></div>'+
+      '<span class="chev">'+IC.chev+'</span></div></button>').join("")+
+    '<div class="warn">'+IC.warn+'<span>Groups mirror the physical album. One group QR, one warning: <b>printing it shares all of its memories</b> — including future members added later.</span></div>'+
+    '<p style="font-size:12px;color:var(--muted);margin:14px 6px 0">No tags, no search — at this scale the album and page numbers are the index.</p>'+
+  '</div>';
+}
+
+function screenGroupDetail(){
+  const g=group(S.grpId);
+  const url="HTTPS://"+DOMAIN.toUpperCase()+"/G/"+mkslug(g.id);
+  const members=memories.filter(m=>m.group===g.id);
+  return '<div class="page"><div class="dpage" style="padding-top:6px">'+
+    '<div class="dtitle" style="margin-top:0">'+g.title+'</div>'+
+    '<div class="dmeta">'+g.members+' memories · '+g.printed+' glued'+
+    (g.pages.length?" · pages "+g.pages.join(", "):"")+'</div>'+
+    '<div class="card" style="padding:14px;margin-bottom:2px">'+
+      '<div style="font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:10px">Group QR (optional)</div>'+
+      '<div class="qrwrap"><div class="qrbox">'+qrSVG(mkslug(g.id))+'</div>'+
+      '<div class="qrmeta"><div class="urltxt">'+url+'</div>'+
+      '<div class="hint">A group code re-checks each member’s link state live: removed members are never shown.</div></div></div>'+
+    '</div>'+
+    '<div class="warn" style="margin-top:12px">'+IC.warn+'<span><b>Printing this code shares all '+g.members+' memories in this group.</b> That scope is irreversible once on paper.</span></div>'+
+    (members.length?'<div class="sec-label">Members</div><div class="card">'+
+      members.map(m=>'<button class="row" data-nav="detail" data-id="'+m.id+'">'+
+        '<span class="pgbadge">'+((m.albumRef||{}).page||"—")+'</span>'+
+        '<span class="rw"><span class="t">'+m.title+'</span><span class="m">'+m.dur+'</span></span>'+
+        '<span class="chev">'+IC.chev+'</span></button>').join("")+'</div>':'')+
+  '</div></div>';
+}
+
+function screenAdd(){
+  const picks=[
+    ["video","Record video","Camera opens · full resolution, always","linear-gradient(135deg,#0d6e63,#12a08e)",IC.video],
+    ["audio","Record audio","Microphone · AAC .m4a · foreground service","linear-gradient(135deg,#8a5b0a,#c98e2e)",IC.audio],
+    ["upload","Upload existing file","Photo picker · zero permissions requested","linear-gradient(135deg,#42639d,#6c8cc4)",IC.plus]
+  ];
+  return '<div class="page">'+
+    picks.map(([k,t,s,bg,ic])=>'<button class="pick" data-action="pick" data-kind="'+k+'">'+
+      '<span class="ic" style="background:'+bg+'">'+ic+'</span>'+
+      '<span style="flex:1;min-width:0"><span class="t" style="display:block">'+t+'</span><span class="s">'+s+'</span></span>'+
+      '<span class="chev">'+IC.chev+'</span></button>').join("")+
+    '<p style="font-size:13px;color:var(--muted);margin:8px 6px 0;line-height:1.6">Photos already live on the album page. Qmember is for what <b>doesn’t fit</b> there: moving pictures and spoken words.</p>'+
+  '</div>';
+}
+
+function fmtRec(sec){const m=Math.floor(sec/60),s=String(sec%60).padStart(2,"0");return m+":"+s;}
+function screenRecord(){
+  const isAudio=S.add.kind==="audio";
+  return '<div class="page"><div class="rec-wrap">'+
+    '<button class="rec-ring'+(S.recording?" stop":"")+'" data-action="rec">'+
+      (S.recording?'<svg viewBox="0 0 24 24" fill="currentColor" width="30" height="30"><rect x="7" y="5" width="3.6" height="14" rx="1"/><rect x="13.4" y="5" width="3.6" height="14" rx="1"/></svg>'
+        :(isAudio?IC.audio:IC.video))+'</button>'+
+    '<div class="rectimer">'+
+      (S.recording?'<span class="dotrec"></span><span id="recsecs">'+fmtRec(S.recSec)+'</span>'
+                  :'<span style="color:#d8d0c1">—:—</span>')+'</div>'+
+    '<div class="rec-note">'+(isAudio
+      ?"Audio stays in the foreground: a phone call ends your take, and that becomes the memory."
+      :"Full resolution, H.264/HEVC aside — the format is decided on the server.")+
+      '<br><br>Saving keeps a local copy. Upload starts when Wi-Fi / the tunnel returns — <b>queued, never failed</b>.'+
+    '</div>'+
+    (S.recorded?'<button class="btn primary block" style="margin-top:22px" data-action="tonext">Next · details &amp; context</button>':'')+
+  '</div></div>';
+}
+
+function screenForm(){
+  const a=S.add;
+  const precLabel={exact:"exact",month:"≈ month",year:"≈ year",period:"a period…"};
+  const peopleHtml=a.people.map(p=>'<span class="pil on" style="border-radius:999px">'+p+
+    '<button type="button" data-action="ppeel" data-n="'+p+'" style="opacity:.7">✕</button></span>').join("")+
+    '<input class="inp" id="fk_person" placeholder="add name, press Enter" style="width:170px;flex:1;min-width:150px">';
+  return '<div class="page"><form style="margin-top:10px" onsubmit="return false">'+
+    '<div class="f"><label>Title</label><input class="inp" id="fk_title" value="'+a.title.replace(/"/g,"&quot;")+'" placeholder="What happened?"></div>'+
+    '<div class="f"><label>When</label><input class="inp" id="fk_date" type="date" value="'+today+'">'+
+      '<div class="dateprec">'+
+        ["exact","month","year","period"].map(p=>'<button type="button" class="pil'+(a.precision===p?" on":"")+'" data-action="prec" data-prec="'+p+'">'+precLabel[p]+'</button>').join("")+
+      '</div></div>'+
+    '<div class="f"><label>Place</label><input class="inp" id="fk_place" value="'+a.place.replace(/"/g,"&quot;")+'" placeholder="Where did this happen?"></div>'+
+    '<div class="f"><label>People in this memory</label><div class="chipsline">'+peopleHtml+'</div></div>'+
+    '<div class="f"><label>Where the QR will be glued</label>'+
+      '<input class="inp" id="fk_album" value="'+a.album.replace(/"/g,"&quot;")+'" placeholder="Album: Sommer 2026">'+
+      '<input class="inp" id="fk_page" value="'+a.page.replace(/"/g,"&quot;")+'" placeholder="page, e.g. 14" style="width:130px;margin-top:8px"></div>'+
+    '<div class="f"><label>Album chapter (group)</label><div class="groupsel">'+
+      Object.values(groups).map(g=>'<button type="button" class="gsel'+(a.group===g.id?" on":"")+'" data-action="gsel" data-group="'+g.id+'">'+g.title+'</button>').join("")+
+      '<button type="button" class="gsel" data-action="gselnew">＋ New group…</button></div></div>'+
+    '<div class="f"><label>Note for the viewer</label><textarea class="inp" id="fk_note" placeholder="Context only somebody alive today remembers…">'+a.note.replace(/"/g,"&quot;")+'</textarea></div>'+
+    '<button class="btn primary block" data-action="savemem">Save memory'+(S.newMedia?" ("+S.newMedia+" captured)":" (mock capture)")+'</button>'+
+    '<p style="font-size:12px;color:var(--muted);text-align:center;margin-top:10px;line-height:1.6">Saved memories start <b>queued</b>. Nothing leaves this phone until unmetered Wi-Fi or the tunnel returns. Deletion of your phone copy is only offered after the server says “in 2 backups”.</p>'+
+  '</form></div>';
+}
+
+function screenViewer(){
+  const m=mem(S.memId);
+  if(m.link==="removed"){
+    return '<div class="viewer">'+topbar()+
+      '<div class="vremoved">'+
+        '<span class="vicon">'+IC.album+'</span>'+
+        '<h2>This memory was removed.</h2>'+
+        '<p>The printed code still works — the memory just isn’t here anymore. Ask the family.</p>'+
+      '</div>'+
+      '<div class="vkey" style="margin-top:40px">qmember · a family memory box</div></div>';
+  }
+  const g=m.group?group(m.group):null;
+  const media=m.kind==="video"
+    ?'<div class="media">'+IC.play+'<div class="track"><i></i></div></div>'
+    :'<div class="media" style="flex-direction:column;gap:8px;aspect-ratio:16/8">'+IC.wave+
+     '<span style="font-size:12.5px;color:#b7ad9c">'+m.dur+' · AAC</span></div>';
+  return '<div class="viewer">'+topbar()+
+    '<div class="page" style="padding-bottom:24px">'+
+    media+
+    '<div class="vtitle">'+m.title+'</div>'+
+    '<div class="vmeta">'+m.recLabel+(m.precision!=="exact"?" · approx.":"")+(m.place?" · "+m.place:"")+'</div>'+
+    (m.people&&m.people.length?'<div style="font-size:13px;color:#c9c1b4;margin:-4px 0 12px">with '+m.people.join(", ")+'</div>':'')+
+    (m.note?'<p class="vnote">'+m.note+'</p>':'')+
+    '<button class="vdl">'+IC.dl+'<span>Download original</span><span class="sz">'+m.bytes+'</span></button>'+
+    '<div class="vgroup">'+(g?('Part of the album chapter “'+g.title+'” — the album itself belongs to the family; this page is just the one memory.'):'')+'</div>'+
+    '<div class="vkey">This link is the key —<br><b>share the album, not the link.</b></div>'+
+  '</div></div>';
+}
+
+/* ---------- render ---------- */
+function render(){
+  const scr={library:screenLibrary,groups:screenGroups,add:screenAdd,detail:screenDetail,
+    groupdetail:screenGroupDetail,record:screenRecord,form:screenForm,viewer:screenViewer}[S.screen]||screenLibrary;
+  document.getElementById("app").innerHTML=topbar()+scr()+((S.screen==="library"||S.screen==="groups")?tabs():"");
+}
+
+/* ---------- actions ---------- */
+function saveMemory(){
+  const a=S.add;
+  if(!a.title.trim()){toast("A title helps in 2046 — give it one");return;}
+  const g=group(a.group);
+  const dur=fmtRec(Math.max(S.recSec,3));
+  const m={
+    id:"n"+(Date.now()%100000),
+    slug:qrSampleSlug(),
+    kind:S.newMedia==="audio"?"audio":"video",
+    title:a.title.trim(),dur:dur,recLabel:"just now",dateCore:today,precision:a.precision,
+    place:a.place.trim(),people:a.people.slice(),group:a.group,
+    albumRef:a.album.trim()?{album:a.album.trim(),page:a.page.trim()||null}:null,
+    note:a.note.trim(),backup:"queued",printBatch:null,link:"active",
+    bytes:"7.7 GB"
+  };
+  memories.push(m);g.members++;
+  S.memId=m.id;S.screen="detail";S.stack=[];
+  render();toast("Queued · upload starts on unmetered Wi-Fi");
+}
+function qrSampleSlug(){
+  const A="23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+  let s="";for(let i=0;i<24;i++)s+=A[Math.floor(Math.random()*A.length)];
+  return s;
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click",function(e){
+  const nav=e.target.closest("[data-nav]");
+  if(nav){e.preventDefault();const nm=nav.getAttribute("data-nav");gonav(nm,nav);return beep();}
+  const fl=e.target.closest("[data-filter]");
+  if(fl){S.filter=fl.getAttribute("data-filter");render();return;}
+  const el=e.target.closest("[data-action]");
+  if(!el)return;
+  const act=el.getAttribute("data-action");
+
+  if(act==="pick"){S.add.kind=el.getAttribute("data-kind");push("record");}
+  else if(act==="rec"){
+    if(!S.recording){S.recording=true;S.recSec=0;
+      S.recTimer=setInterval(function(){if(S.recording){S.recSec++;var t=document.getElementById("recsecs");if(t)t.textContent=fmtRec(S.recSec);}},1000);
+      render();}
+    else{S.recording=false;S.recorded=true;S.newMedia=S.add.kind;clearInterval(S.recTimer);render()}
+  }
+  else if(act==="tonext"){push("form");}
+  else if(act==="gsel"){S.add.group=el.getAttribute("data-group");render();}
+  else if(act==="gselnew"){promptNewGroup();}
+  else if(act==="ppeel"){const n=el.getAttribute("data-n");S.add.people=S.add.people.filter(p=>p!==n);render();}
+  else if(act==="prec"){S.add.precision=el.getAttribute("data-prec");render();}
+  else if(act==="copy"){
+    const m=mem(S.memId);const url="HTTPS://"+DOMAIN.toUpperCase()+"/M/"+m.slug;
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(url).then(function(){toast("Link copied");},function(){toast("Copy blocked — the URL is printed on the label");});
+    }else toast("Copy blocked — the URL is printed on the label");
+  }
+  else if(act==="share"){toast("Opens the system share sheet · text only");}
+  else if(act==="print"){
+    const m=mem(S.memId);
+    openModal('<h3>Print a label?</h3><p>qmember renders one HTML label sheet: the QR (server-side, single encoder), the human-readable fallback code with checksum, and the bare domain. '+
+      '<br><br><b>Every print run records a print-batch ID</b> onto the printed links — the bulk-removal unit if a sheet ever goes missing.</p>'+
+      '<div class="btnrow"><button class="btn" data-action="modalback">Cancel</button>'+
+      '<button class="btn primary" data-action="printbatch">Record batch & print</button></div>');
+  }
+  else if(act==="printbatch"){
+    const m=mem(S.memId);
+    if(!m.printBatch)m.printBatch="Print batch "+new Date().getFullYear()+"-"+String(new Date().getMonth()+1).padStart(2,"0");
+    render();closeModal();toast("Batch recorded · scan the sheet before gluing");
+  }
+  else if(act==="modalback"){closeModal();}
+  else if(act==="preview"){push("viewer");}
+  else if(act==="removemem"){
+    const m=mem(S.memId);
+    openModal('<h3>Remove “'+m.title+'”?</h3><p>The printed code keeps resolving forever — to a dignified notice page instead of the memory, and the <b>media bytes stop being served too</b>. The link state is stored in the sidecar, so a restore or reindex can never silently resurrect it.</p>'+
+      '<div class="btnrow"><button class="btn" data-action="modalback">Keep active</button>'+
+      '<button class="btn primary" style="background:var(--red)" data-action="doremove">Mark removed</button></div>');
+  }
+  else if(act==="doremove"){mem(S.memId).link="removed";render();closeModal();toast("Removed · sidecar written first");}
+  else if(act==="restore"){mem(S.memId).link="active";render();toast("Back to active");}
+  else if(act==="savemem"){saveMemory();}
+  else if(act==="mkgroup"){
+    const t=document.getElementById("ng_title");const v=t?t.value.trim():"";
+    if(!v){toast("Name it, even “TBD”");return;}
+    const id="g"+(Object.keys(groups).length+1);
+    groups[id]={id:id,title:v,members:0,printed:0,pages:[]};
+    S.add.group=id;closeModal();toast("Chapter created");render();
+  }
+});
+document.addEventListener("input",function(e){
+  const id=e.target.id;
+  if(id==="fk_title")S.add.title=e.target.value;
+  else if(id==="fk_note")S.add.note=e.target.value;
+  else if(id==="fk_place")S.add.place=e.target.value;
+  else if(id==="fk_album")S.add.album=e.target.value;
+  else if(id==="fk_page")S.add.page=e.target.value;
+});
+document.addEventListener("keydown",function(e){
+  if(e.target.id!=="fk_person")return;
+  if(e.key==="Enter"){
+    e.preventDefault();
+    const v=e.target.value.trim();
+    if(v&&!S.add.people.includes(v)){S.add.people.push(v);e.target.value="";render();toast(v+" added");}
+  }
+});
+function promptNewGroup(){
+  openModal('<h3>New album chapter</h3><p>Chapters mirror the physical album. One QR per page; page numbers tie every memory back to its paper.</p>'+
+    '<input class="inp" id="ng_title" placeholder="e.g. “Winter 2027”">'+
+    '<div class="btnrow"><button class="btn" data-action="modalback">Cancel</button>'+
+    '<button class="btn primary" data-action="mkgroup">Create</button></div>');
+}
+document.getElementById("modal").addEventListener("click",function(e){
+  if(e.target.id==="modal")closeModal();
+});
+
+render();
+</script>
+</body>
+</html>

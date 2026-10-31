@@ -1,0 +1,173 @@
+{
+  "state_headline": "Qmember is a pre-decision architecture, not a project in progress: the document set is unusually strong, but no product code exists, all 19 ADRs are still proposed, and docs/FEEDBACK.json is an untouched empty scaffold — so there are zero owner decisions beyond the BRIEF's scope. The repo is gated on roughly six owner answers and five document defects, not on engineering risk.",
+  "decided": [
+    "Scope only (owner-authored BRIEF): a family archive for video and audio, QR codes per memory/group, Android-only capture, longevity first — this is the only ratified decision set in the repository.",
+    "Hard fact, not a decision: 19 of 19 ADRs are 'proposed', STATUS.md reports no product code, and docs/FEEDBACK.json contains {\"answers\":{},\"annotations\":[],\"general_notes\":\"\"} with FEEDBACK.md saying 'None yet'. No architectural choice has owner sign-off."
+  ],
+  "still_open": [
+    "OQ #1 — domain name, registrar, and multi-year term strategy (also constrains the hostname to <= 9 characters for a version-3 QR at EC-Q).",
+    "OQ #2 — CGNAT vs public IPv4: decides whether a VPS sits in the QR path for 20 years.",
+    "OQ #4 — repository visibility: decides CI and whether source can be the offsite copy.",
+    "OQ #7 — second disk in the box: cheapest before provisioning, expensive after data exists.",
+    "OQ #13 — Go on the server or Kotlin everywhere: the first commit's language decision.",
+    "OQ #3, #8 — public viewer / tailnet-only admin split and the removal/no-PIN/noindex policy.",
+    "OQ #5, #6 — offsite target, budget, plain-leg host, and encryption/rotation procedure.",
+    "OQ #9, #10, #11, #14, #15, #16 — storage sizing, browser-first vs app, minSdk, Google distribution, volume, drill cadence.",
+    "OQ #17 — a named second person/successor; without it the 20-year claim is explicitly called dishonest.",
+    "Label model — frozen manifests, label-as-object, print gate, and a LABEL-SPEC.md do not exist yet."
+  ],
+  "contradictions": [
+    "C1 (strongest): one systemd unit plus a fail-closed admin bind means a missing tailnet address exits the process and kills the public viewer plane, contradicting the 'Tailscale is fail-safe' claim.",
+    "C2: three different M1 start thresholds — README/ROADMAP say all 17 open questions, ROADMAP also says parallel after Go+visibility, STATUS names only three.",
+    "C3: a printed group/page code silently widens forever as memories are added, so the paper's meaning is not stable.",
+    "C4: prose says the filesystem design is 'decided' while ADR 0005 and all other ADRs remain 'proposed'.",
+    "C5: the QR version-3 / 29x29 claim assumes a 6-character host; the payload is 38 fixed characters plus host, so version 3 EC-Q only holds hosts up to 9 characters.",
+    "C6: the FEEDBACK workflow and site/server.py assume answers that do not exist; the review UI has nothing to review.",
+    "C7: README.md:158 links docs/review/durability-ops-review.md (singular, broken) while the file is docs/reviews/; STATUS claims the tidy-up is done and a .pyc file is tracked.",
+    "C8: MIGRATION.md and DRILL-LOG.md are referenced as M0 deliverables but do not exist.",
+    "C9: ARCHIVE-README.txt is the most important 2046 artifact and has no owner, template, or acceptance test.",
+    "C10: btrfs raid1 does not auto-mount degraded, so a single disk failure can take the viewer plane down until someone is physically present.",
+    "C11: the succession envelope covers data recovery, not service recovery, and does not say which one is intended.",
+    "C12: review headers are stale relative to the ADRs they discuss."
+  ],
+  "blockers": [
+    "Blocks the first commit: OQ #13 (Go vs Kotlin), OQ #4 (repo visibility), OQ #7 (second disk), OQ #2 (CGNAT/public IPv4), and the C1 viewer/admin lifecycle split.",
+    "Blocks the first printed label: OQ #1 (domain), a written label specification, the frozen-membership decision (C3), the print gate on verified offsite backup, and a tested device/certificate matrix.",
+    "Blocks calling the project done (the 20-year claim): a named successor (OQ #17), one real drill, a written ARCHIVE-README.txt, completed succession doctrine, a degraded-boot decision, and source + DNS zone inside the archive."
+  ],
+  "next_steps": [
+    "Answer OQ #13, #4, #7, and #2 in one sitting; these four stop the first commit.",
+    "Ratify, amend, or reject all 19 ADRs in one pass so 'proposed' stops being ambiguous.",
+    "Fix C1 in ADR 0009 and the unit layout: the viewer process must not share a lifecycle or bind failure with the admin plane.",
+    "Write MIGRATION.md and DRILL-LOG.md, then perform one real restore-and-scan drill.",
+    "Write the ARCHIVE-README.txt specification and make it an M0 acceptance item.",
+    "Adopt the label model: label as a first-class object, frozen manifest at print, print gate, errata strip, and slug-first typography.",
+    "Register the domain with the <= 9-character hostname rule; archive the DNS zone and registrar facts.",
+    "Name the second person, start the succession envelope, then start the M1 walking skeleton (upload -> store -> play -> share)."
+  ],
+  "portability_score": 7,
+  "portability_score_rationale": "Weighted 7.275/10: data 9/10 (four legs, one software-free and verified, plain files + sidecars + index, hash-checked restore; deductions for the ~90-day plain-leg RPO), service 7.5/10 (one static binary, vendored deps, measured migration; deductions for process-lifecycle coupling, certificate SPOF, no offline serve mode, source not archived), address 5/10 (best-in-class domain lifecycle but one unrecoverable dependency, an uneditable printed artifact, an unratified hostname-length constraint, and no human path if the domain dies), legibility 7.5/10 (plain files and an index, but ARCHIVE-README is unspecified and the human code is a fallback rather than the identity). The address tier is the only truly irreversible one and it is the weakest, which is why the score is not higher.",
+  "link_survival_mechanism": "The durable identity is the 27-character slug stored in the sidecar next to the bytes, not the domain. Links are /M/<slug> and /G/<slug> with the frozen manifest of a page; the domain is only a replaceable forwarding address. Survival therefore has three independent paths: (1) the domain and host keep working; (2) the domain survives and the host is rebuilt from the archived source tarball, sidecars, index, and restic archive; (3) the domain dies, in which case the printed slug is typed at any successor's /c route, or the archive is served locally with 'qmember serve --local'. A reserved errata strip on the label allows a human to write a new address over the dead domain, while the QR symbol itself is never the only copy of the identity.",
+  "portability_risks": [
+    {
+      "risk": "The domain is not renewed or the registrar disappears, and every printed QR stops resolving.",
+      "severity": "high",
+      "mitigation": "Print the slug as the hero, keep the domain small, reserve an errata strip, provide a /c typed-code route, archive the DNS zone and registrar facts, and use rolling multi-year renewal with RDAP alerts and a successor contact."
+    },
+    {
+      "risk": "A missing tailnet address or failed admin bind exits the single systemd unit and takes the public viewer down with it.",
+      "severity": "high",
+      "mitigation": "Split viewer and admin into separate units/processes with independent failure domains; the viewer must bind and serve even when Tailscale is absent."
+    },
+    {
+      "risk": "A single disk failure leaves btrfs raid1 unmounted because degraded mounts are not automatic, so the archive is offline until someone is present.",
+      "severity": "high",
+      "mitigation": "Decide and document degraded-boot behaviour explicitly, test it in the drill, and keep the offsite copy independently restorable."
+    },
+    {
+      "risk": "The certificate expires or its renewal depends on a machine or account that no longer exists.",
+      "severity": "medium",
+      "mitigation": "Treat the certificate as a monitored artifact with expiry alerts, a documented fallback (HTTP or a new certificate), and the renewal account in the succession envelope."
+    },
+    {
+      "risk": "No source code is in the archive, so rebuilding the service in 2040 depends on GitHub or a vendor still existing.",
+      "severity": "medium",
+      "mitigation": "Put a source tarball, vendored dependencies, bootstrap script, and build instructions inside the archive alongside the data."
+    },
+    {
+      "risk": "A printed group/page code silently expands to include memories added after printing, changing what the paper means and possibly exposing private material.",
+      "severity": "medium",
+      "mitigation": "Freeze the manifest at print time, evaluate link state live only within that manifest, and require a new label (new ID, new batch) to include later memories."
+    },
+    {
+      "risk": "The archive is readable but not legible: a successor finds files and a database but no explanation of what they are or how to serve them.",
+      "severity": "medium",
+      "mitigation": "Write and test ARCHIVE-README.txt, keep sidecars as plain text, include the index schema, the label specification, and a one-command local serve mode."
+    },
+    {
+      "risk": "The 20-year promise has no second person; the maintainer disappears and no one knows the envelope exists.",
+      "severity": "high",
+      "mitigation": "Name a successor now, store the envelope with a lawyer or second person, and rehearse a handover as part of the annual drill."
+    }
+  ],
+  "resurrection_steps": [
+    "Find ARCHIVE-README.txt first; it names the data root, the sidecar schema, the index, the restic repository, the source tarball, the DNS zone, and the successor contact.",
+    "Verify the four legs: online disk, second local disk, offsite restic repository, and the plain-file leg; confirm the plain leg is readable without Qmember or a database.",
+    "Restore the restic snapshot to a scratch disk and run the recorded hash verification; do not trust a backup that has not been read back.",
+    "Rebuild the service from the archived source tarball with vendored dependencies and bootstrap.sh, or run the prebuilt static binary from the archive.",
+    "Restore the SQLite index from the snapshot, or rebuild it by scanning sidecars; the sidecars remain the system of record.",
+    "Point DNS at the new host if the domain still exists; otherwise serve locally with 'qmember serve --local' and publish a new address in the errata strip or a family letter.",
+    "Issue or restore the certificate and confirm the public viewer plane starts independently of the admin/Tailscale plane.",
+    "Scan a real printed label with a phone, confirm the page manifest matches the paper, and confirm a removed memory is still omitted.",
+    "Write the drill result into DRILL-LOG.md with date, restore duration, failures, and the next action; then update the succession envelope."
+  ],
+  "entry_types": [
+    {
+      "type": "Video",
+      "description": "The primary case: a clip that cannot be glued into an album. Native <video> with range requests, poster frame, download original; no HLS or transcode required for M1."
+    },
+    {
+      "type": "Audio",
+      "description": "First-class and central to the project: interviews, voices, ambient recordings. Decorative waveform, native <audio>, optional transcript; the transcript doubles as a text hedge and an accessibility path."
+    },
+    {
+      "type": "Image",
+      "description": "A proposed cheap extension for scans and photos of things that are not already on the page: letters, recipe cards, documents, a second photo. Native <img>, no transcode, same sidecar; needs an image probe and a max-dimension rule."
+    }
+  ],
+  "entry_metadata": [
+    "title (owner, required) — the only handle a viewer and a successor have.",
+    "recorded_at plus UTC offset (owner, required) — chronology is the spine of a family archive.",
+    "kind (auto, required) — video/audio/image from the probe, never the filename.",
+    "people[] (owner, strongly encouraged) — the facet people search by and the context that decays fastest.",
+    "place (owner, optional) — the second question after 'who?'.",
+    "note (owner, optional) — one or two sentences that make a 2046 reader care.",
+    "transcript (owner/auto, optional) — plain text only; accessibility, search, and a codec hedge.",
+    "page_id (owner, optional) — physical placement; enables 'print this page'.",
+    "collections[] (owner, optional) — cross-album logical grouping.",
+    "sensitivity (owner, required, default normal) — normal/private/tailnet-only; tailnet-only can never be printed, private prints with a warning.",
+    "sha256 and size_bytes (auto, required) — integrity, dedupe, idempotency.",
+    "duration_seconds and probed_container (auto, required) — serving and the type gate.",
+    "uploaded_by, ingested_at, original_filename (auto, required) — provenance.",
+    "derivative (auto, optional) — playback hedge and failure visibility.",
+    "link_state (auto, required) — revocation, stored in the sidecar so it survives database loss.",
+    "labels[] (auto, optional) — which physical objects point here, with the exact payload.",
+    "backup {offsite_at, verified_at} (auto) — the print gate and the delete gate read the same fact.",
+    "schema (auto, required) — v1, additive-only."
+  ],
+  "qr_scope": "Both, with page-first priority: one code per physical page/spread is the primary printed unit and carries a frozen manifest of that page's memories; a per-memory code (/M/<slug>) is secondary for a single long clip or a loose item; an optional album-index code on the inside cover opens the whole album but is never the only code. All scopes share the same route family and mechanism; only the manifest differs.",
+  "org_model": "Album -> Page -> ordered memories is the physical hierarchy: an album is a book, a page is the unit that gets printed and glued, and a memory belongs to at most one page. Collection is a cross-album logical tag ('Stimmen', 'Gardasee'), not a print unit. Labels are first-class physical objects with their own ID, batch, status (printed/glued/damaged/void/removed), target, payload, and frozen member list. Page membership is captured into a new label at print time; later additions do not change an existing label, they require a new one.",
+  "key_screens": [
+    "Library — search, filter chips, backup/print state, list of memories.",
+    "Memory detail — player, title/date/people, placement, labels, link and QR.",
+    "Add — five-field capture with type, title, date, people, page, note; saves before backup.",
+    "Albums — album cards with page, memory, and label counts.",
+    "Album detail — page rows with label status and print state.",
+    "Page detail — the page's memories, existing label, added-after-print warning, print gate.",
+    "Print preview — label sheet, frozen manifest, warnings, print action.",
+    "Labels registry — every printed code as an object, filterable by status.",
+    "Label detail — QR, ID, payload, target, frozen manifest, history, glue/void/reprint.",
+    "Typed code (/c) — one input, one button, the fallback when the camera or domain fails.",
+    "Viewer: page — what a page QR opens; title, frozen count, chosen date, rows.",
+    "Viewer: memory — player, metadata, people, note, transcript, download original.",
+    "Viewer: removed — a title-less, contact-less notice that the memory was removed.",
+    "Bottom sheet: page picker — move a memory onto a page without leaving the detail screen."
+  ],
+  "divergences_from_docs": [
+    "D1: label as a first-class object with lifecycle, ID, payload, and PDF reference, instead of print batches recorded on the link.",
+    "D2: freeze page/group membership at print time and evaluate link state live within that manifest, instead of live membership that widens forever.",
+    "D3: make the slug the typographic hero with a small domain line, a reserved errata strip, and a /c typed-code route, instead of the human fallback being a secondary line.",
+    "D4: split 'group' into Page (physical print unit) and Collection (logical set), instead of one overloaded concept.",
+    "D5: add an Album -> Page hierarchy, which the sidecar schema does not model.",
+    "D6: gate printing on a verified offsite backup, not only deletion.",
+    "D7: add people, place, transcript, and sensitivity fields to the sidecar.",
+    "D8: add an optional image entry type for letters, recipes, and documents.",
+    "D9: show the list of memory titles at the print step, not just a count.",
+    "D10: never autoplay with sound; use a large play control on a poster.",
+    "D11: show 'chosen on <date>' and the frozen count on the viewer page.",
+    "D12: make the Library the home screen, with health as a secondary card.",
+    "D13: ship a client-side filter over title/people/place/year from day one instead of deferring search.",
+    "D14: keep the removed page title-less and contact-less, pending the owner's copy decision."
+  ],
+  "most_important_insight": "The project protects the bytes far better than it protects the address. The system of record (plain files + sidecars + index) is genuinely durable, but the label currently treats the domain as a co-equal part of the artifact, so one unrecoverable dependency — the domain — can turn every printed code into a dead end even though the archive is intact. The fix is conceptual, not architectural: make the 27-character slug the printed identity, demote the domain to a replaceable address, reserve an errata strip for a future address, add a /c typed-code route and an offline serve mode, and decouple the viewer process from the admin/Tailscale lifecycle. That converts domain loss from 'every memory becomes unreachable' into 'every memory needs a human to type 27 characters' — the difference between a 7/10 and a 9/10 longevity story, at the cost of a label redesign and a few hundred lines of code."
+}
