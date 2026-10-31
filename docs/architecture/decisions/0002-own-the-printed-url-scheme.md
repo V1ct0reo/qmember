@@ -2,7 +2,9 @@
 
 **Status:** proposed (domain purchase itself is an owner decision — see OPEN-QUESTIONS #1;
 revised 2026-08-18: domain lifecycle upgraded from one-time registration to a monitored,
-succession-covered process)
+succession-covered process; revised 2026-10-31: the slug, not the domain, is the identity
+of a printed code — the domain is its best-known address, every printed host is a permanent
+commitment, and the label fallback is a typeable URL plus `/c` — ADR 0020)
 
 ## Context
 
@@ -46,15 +48,27 @@ restore the archive and still lose everything the paper can reach.
   (it should not), permanent redirects are added **then** — the previously reserved
   `redirects.json` file and pre-built redirect machinery are dropped as speculative
   (revision pass; same for `migrate-layout`, ADR 0012).
-- Every printed label also carries a **human-readable fallback**: hyphen-grouped code with
-  checksum character plus a provenance line (bare domain only) — if the domain ever dies, a
-  person holding the album and a backup drive can still locate the file via the sidecars and
-  `INDEX.csv`.
+- Every printed label also carries a **human-readable fallback**: the hyphen-grouped slug
+  with its checksum character, and the typeable address `<domain>/c` (revised 2026-10-31: the
+  earlier "bare domain" provenance line led to an undefined `/` page). `/` and `/c` now
+  exist: a typed-code form that resolves to the memory (ADR 0020 §4). If the domain ever
+  dies, the family types the same code at the new address, the owner's app resolves the
+  scanned slug against its configured server, and a person holding the album and a backup
+  drive can still locate the file via the sidecars and `INDEX.csv`.
+- **The domain is the address, the slug is the identity** (ADR 0020): any Qmember server
+  holding the data resolves any printed slug, whatever host the QR code names. The server
+  answers on every host ever printed (`printed_hosts`), and the print ledger records which
+  host each label carries. Consequently **any host that is ever printed is owned forever**
+  under this lifecycle; temporary hosts are for share links only (ADR 0020 §2,
+  OPEN-QUESTIONS #20).
+- Domain length is a label-size choice, not a constraint: ≤ 9 characters fits QR version 3,
+  ≤ 29 fits version 4, about 2 mm wider (measured table in ADR 0003).
 
 ## Consequences
 
 - Storage, database, player, host, and hardware behind the URL stay freely replaceable.
-- Domain loss remains the single failure no backup can fix — but it now requires the
+- Domain loss remains the single failure no backup can make *browser-transparent* again
+  (owner-app and typed-code resolution still work — ADR 0020) — but it now requires the
   simultaneous failure of: rolling top-up, prepaid balance + auto-renew, RDAP alerts at four
   thresholds, two off-domain mailboxes, and a successor with account access. That is the
   strictest handling in the project, as it should be.

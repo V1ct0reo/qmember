@@ -102,9 +102,11 @@ allowed to change if a defect is found; post-1.0, it is not — a breaking slug/
 after `v1.0.0` would be a bug, never a planned migration.
 
 **Release artifacts** (per `02-containers.md` §2.10, `03-key-flows.md` §(f)): raw
-linux/amd64+arm64 binaries + `SHA256SUMS` + APK + `mapping.txt`. No container images (ADR
-0010). The release ritual on the server copies these into `var/releases/` so a restore never
-needs internet access; keep the last two releases there.
+linux/amd64+arm64 binaries + `SHA256SUMS` + APK + `mapping.txt` + **`qmember-src.tar.gz`**
+(`git archive` of the tag with `vendor/`, plus `BUILD.txt`; CI builds it offline before
+publishing — ADR 0011, added 2026-10-31). No container images (ADR 0010). The release ritual
+on the server copies these into `var/releases/` so a restore — or a rebuild in 2040 — never
+needs internet access or GitHub; keep the last two releases there.
 
 **Every release that bumps `PRAGMA user_version` must state the exact rollback command (old
 binary + `pre-<ver>.db`) in its release notes.** This is an ADR 0012 requirement, not a

@@ -92,30 +92,38 @@ Owner (laptop, tailnet)              qmember admin plane
   |                                     |    irreversible once on paper)
   |                                     |   record PRINT BATCH id on every link
   |                                     |   (the bulk-revocation unit, ADR 0007)
-  |                                     |   archive the label-sheet PDF into the
-  |                                     |   data root (identical reprints, 2040s)
+  |                                     |   on "printed" confirmation: write the
+  |                                     |   PRINT LEDGER labels/<id>/label.json +
+  |                                     |   batches/<b>/sheet.html + SVGs (exact
+  |                                     |   encoded URL, host, manifest; identical
+  |                                     |   reprints in the 2040s — ADR 0014 rev.)
   |                                     |   per label:
   |                                     |   - QR SVG from the ONE vendored encoder:
   |                                     |     HTTPS://<DOMAIN>/M/<SLUG> fully
   |                                     |     UPPERCASED -> alphanumeric mode,
-  |                                     |     version 3 @ EC-Q, 29x29 + 4-module
+  |                                     |     version 3 @ EC-Q for hosts <=9 chars,
+  |                                     |     v4 for <=29 (ADR 0003 table) + 4-module
   |                                     |     quiet zone [test: decode SVG, assert
   |                                     |     decoded URL ROUTES via the real mux;
   |                                     |     CI fixtures use example.invalid]
   |                                     |   - human-readable fallback: hyphen-grouped
-  |                                     |     code + checksum + provenance line
-  |                                     |     (bare domain only)
-  | print at 100% scale, >=20mm incl. quiet zone; PIGMENT/LASER, never dye inkjet
+  |                                     |     code + checksum + "<domain>/c" typed-
+  |                                     |     code address + caption (title/date)
+  |                                     |   print gate: originals offsite-backed-up
+  | print at 100% scale, size per ADR 0003 table; PIGMENT/LASER, never dye inkjet
   | FIRST PRODUCTION RUN ONLY: execute docs/ops/PRINT-CHECKLIST.md device matrix
   |   (iOS Camera, 2 Android OEM cameras, 1 third-party scanner, 1 old/cheap phone,
   |    real domain, final size; fallback if linkification fails anywhere:
-  |    lowercase URL @ QR version 4) BEFORE gluing anything
+  |    lowercase URL, one QR version larger) BEFORE gluing anything
   | EVERY RUN: scan the printed page with a second phone before gluing
 ```
 
 The Android app fetches `GET /api/v1/links/{slug}/qr.png` (same encoder server-side) and
 caches it; it never generates QR codes on-device — a second generator could silently diverge
-on case or EC level, outside the golden test's protection.
+on case or EC level, outside the golden test's protection. (Since 2026-10-31 the app does
+*decode* QR codes — "Scan a printed code" resolves any printed slug against its configured
+server regardless of the printed host; ADR 0020 §6.) After gluing, the owner marks each label
+glued with album + page (`label.json` placement, ADR 0014).
 
 ## (c) Viewer scans QR → playback / download
 
@@ -129,8 +137,8 @@ Viewer phone                Caddy                    qmember public listener
   |                          |                        | BEFORE mux [test: /M/UPPER routes]
   |                          |                        | validate checksum char
   |                          |                        | LINK-STATE MIDDLEWARE — one
-  |                          |                        | resolver in front of EVERY /m/
-  |                          |                        | and /g/ route, page AND bytes:
+  |                          |                        | resolver in front of EVERY /m/,
+  |                          |                        | /g/, /s/ route, page AND bytes:
   |                          |                        |   active  -> serve
   |                          |                        |   removed -> "this memory was
   |                          |                        |     removed" page; /media,
@@ -156,7 +164,15 @@ Viewer phone                Caddy                    qmember public listener
   |                                                    |  attachment (archival master)
   | group QR: GET /G/{slug} -> group page re-evaluates EACH member's state,
   |   omits removed members (never lists them as "removed")
+  | (2026-10-31) share link: GET /S/{token} -> same middleware: token valid +
+  |   not expired/revoked AND target link_state active, evaluated per request
+  | (2026-10-31) typed code: GET /c?code=7K3Q-... -> normalise, checksum ->
+  |   303 /M/{slug} (or "looks mistyped" page) — same miss rate limit
 ```
+
+The public listener is the **viewer unit** (ADR 0009 process split); it reads `link_state`
+from the sidecar on every request, so a removal made on the admin plane stops bytes
+immediately even though the two run as separate processes.
 
 Ops keeps this true: hosted monitor fetches the (synthetic) canary page + media and watches
 TLS expiry; a **coarse total-egress / requests-per-hour alarm** on the public listener is the

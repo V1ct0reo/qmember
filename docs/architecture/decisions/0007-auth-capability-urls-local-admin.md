@@ -3,7 +3,9 @@
 **Status:** proposed (revised 2026-08-18: PIN-gated state cut from v1; link-state
 enforcement moved to middleware over ALL routes; capability-scope containment rule added;
 leak-response ladder written; per-link byte metering rejected in favour of a coarse alarm;
-threat-vector list corrected)
+threat-vector list corrected; revised 2026-10-31: separate, revocable, optionally expiring
+share links `/S/<token>` added under the same middleware — ADR 0020; `/c` typed-code route
+added to the scoped never-404 set)
 
 ## Context
 
@@ -40,12 +42,13 @@ only useful response") when gate/remove already existed.
   reused. **Link state is stored in the sidecar (system of record) with the DB as cache**
   (ADR 0005) — revocation survives reindex and every restore path.
 - **Enforcement is a single middleware, not per-handler diligence:** one resolver in front of
-  **every** `/m/` and `/g/` route (`page`, `/media`, `/original`, `/poster.jpg`, group pages)
+  **every** `/m/`, `/g/` and `/s/` route (`page`, `/media`, `/original`, `/poster.jpg`, group
+  pages, share pages)
   returns a typed allow/deny decision handlers cannot bypass. Removed means the *bytes* stop,
   not just the HTML. CI carries the full matrix — each state × each sub-route × group page
   and member listing — in the non-negotiable test list (03 flow (f)).
-- **Never-404 is scoped:** the friendly unknown-slug page exists **only under `/m/` and
-  `/g/`**. Unknown top-level paths return a genuine 404 — a catch-all 200 would blind the
+- **Never-404 is scoped:** the friendly unknown-slug page exists **only under `/m/`, `/g/`,
+  `/s/` and `/c`**. Unknown top-level paths return a genuine 404 — a catch-all 200 would blind the
   negative exposure monitor (ADR 0017).
 - **Capability scope never expands upward:** a memory page shows its group's title as plain
   text, never a link to `/g/…` (one leaked memory link must not escalate to the whole group).
@@ -60,6 +63,15 @@ only useful response") when gate/remove already existed.
   group and by print batch** — a stolen QR sheet or lost album is one action, not N edits.
   "Decide sensitivity before you print" and "never print this one; keep it tailnet-only" are
   admin-UI affordances, recorded in the print checklist (ADR 0014).
+- **Share links are separate capabilities** (added 2026-10-31, ADR 0020 §5): a share is its
+  own 128-bit token (`/S/<token>`), never the printed slug, so sharing digitally never
+  forces an unreprintable label into a revocation decision. Shares may expire and may be
+  revoked individually. A share resolves to its target **through the same middleware**: the
+  target's `link_state` is evaluated on every request, so removing a memory stops its bytes
+  on every share link too, and expired/revoked shares serve no bytes. Shares get the same
+  leak hygiene (no-referrer, noindex, no OpenGraph). Shares live in SQLite only and are
+  explicitly not durable; the print flow refuses `/S/` URLs. The share's scope never expands
+  upward (a memory share shows its group as text only), exactly like a printed memory code.
 - **Noticing:** one coarse alarm — total public-listener egress and requests/hour against a
   generous baseline — plus the Caddy access log for forensics. **Rejected: the per-link daily
   byte-budget subsystem** from the earlier draft (per-slug metering, thresholds, persistence)
@@ -76,8 +88,11 @@ only useful response") when gate/remove already existed.
 - **Android devices:** opaque bearer tokens from the pairing flow (ADR 0015), hashed
   server-side, Android Keystore client-side, revocable per device. The app can edit
   metadata/groups but cannot delete memories or change link state — a lost phone cannot
-  damage the archive. On `401` the app prompts re-pairing instead of looking broken.
-- **Logging rule, stated once, covering every sink:** no full slug in the Caddy access log
+  damage the archive. *(2026-10-31: paired devices can create share links, ADR 0020 §5 —
+  a stolen phone could create public links until revoked; shares record their creating
+  device and die with it.)* On `401` the app prompts re-pairing instead of looking broken.
+- **Logging rule, stated once, covering every sink:** no full slug **and no share token**
+  (path or query string — `/c?code=…` and `/s/<token>` included, revised 2026-10-31) in the Caddy access log
   (URI field hashed/elided — verify exact filter syntax against current Caddy docs when the
   Caddyfile is written), qmember's own logs, journald, tus metadata, or error pages. Retention
   on any per-link counters is bounded. Admin-supplied titles/notes are plain text — HTML is
@@ -100,5 +115,6 @@ only useful response") when gate/remove already existed.
 - Second-uploader support would require an uploader-identity model that the sidecar schema
   now reserves a field for (`uploaded_by` — OPEN-QUESTIONS #12).
 - Rejections recorded: PIN gate (above); per-link byte metering (above); link expiry as a
-  default (unchanged from the original: expiry on an unreprintable artifact is self-inflicted
-  damage).
+  default **for printed codes** (unchanged from the original: expiry on an unreprintable
+  artifact is self-inflicted damage). Expiry is allowed only on share links, which are never
+  printed (ADR 0020).

@@ -2,7 +2,10 @@
 
 **Status:** proposed (revised 2026-08-18: immutability claim corrected to what Hetzner
 actually sells; plain leg fully specified and verified; explicit include/exclude lists;
-prune demoted; VPS metadata leg removed with the VPS — ADR 0017)
+prune demoted; VPS metadata leg removed with the VPS — ADR 0017; revised 2026-10-31: plain-leg
+rsync now actually excludes `db/` (the "no DB on this leg" claim was false as written);
+source archive added to every release in `var/releases/`; the print ledger `labels/` joins
+the scope; plain-leg readability without Linux raised as OPEN-QUESTIONS #6(d))
 
 ## Context
 
@@ -78,9 +81,14 @@ Quarterly, from the read-only snapshot, **without `--delete`** (media is write-o
 destruction of the last-resort copy):
 
 ```
-rsync -aHAX --exclude var/incoming/ --exclude var/snapshots/ --exclude var/caddy/ \
-      --exclude var/log/ /srv/.snap/current/ /mnt/plain/qmember/
+rsync -aHAX --exclude db/ --exclude var/incoming/ --exclude var/snapshots/ \
+      --exclude var/caddy/ --exclude var/log/ /srv/.snap/current/ /mnt/plain/qmember/
 ```
+
+(Fixed 2026-10-31: the earlier command omitted `--exclude db/` and so copied the admin and
+device-token hashes onto the relative's disk, contradicting the bullet below. A CI test runs
+the committed rsync filter against a fixture tree and asserts no `db/` and no `var/caddy/`
+path survives.)
 
 - **`var/caddy/` is excluded as a decision**: the domain's live TLS private key does not
   belong on a disk in someone else's house. Recorded here and in OPEN-QUESTIONS #6.
@@ -90,7 +98,8 @@ rsync -aHAX --exclude var/incoming/ --exclude var/snapshots/ --exclude var/caddy
   at the data root (written on every ingest and nightly), so the 2046 lookup is Ctrl-F, not
   hand-grepping sidecars.
 - The copy **includes by construction**: `ARCHIVE-README.txt`, `INDEX.csv`, all media +
-  sidecars, `derived/`, `var/releases/` (the qmember binary). Physically with the disk:
+  sidecars, `groups/`, the print ledger `labels/` (ADR 0014 — which URLs exist on paper),
+  `derived/`, `var/releases/` (the qmember binary **and its source**, below). Physically with the disk:
   a static restic binary (amd64+arm64), the restic repo format version, and a one-page
   printed README.
 - **Integrity:** the disk is btrfs single-device `-m dup` (ADR 0018); each rotation runs a
@@ -98,6 +107,21 @@ rsync -aHAX --exclude var/incoming/ --exclude var/snapshots/ --exclude var/caddy
   logged in `DRILL-LOG.md` and time-stamped as `plain_leg_verified_age_days`. One full
   non-incremental rewrite per year; replace the disk hardware every ~5 years.
 - Encryption choice for this leg: OPEN-QUESTIONS #6 / ADR 0019.
+- **Readability caveat (2026-10-31):** btrfs (and LUKS) are not readable on a stock Windows or
+  macOS machine, so "readable with no software" holds only for someone with a Linux live
+  USB. The alternative is exFAT + `SHA256SUMS` (+ optional `par2` recovery data): readable
+  everywhere, no self-healing, integrity via `sha256sum -c` at rotation. Which property wins
+  for *this* leg is the owner's call, OPEN-QUESTIONS #6(d); the procedure supports both.
+
+### Source travels with the data (added 2026-10-31)
+
+Every release writes `var/releases/<version>/qmember-src.tar.gz` next to the binaries:
+`git archive` of the tagged commit **with `vendor/`** included, plus `BUILD.txt` (Go version,
+`go build -mod=vendor -trimpath ./cmd/qmember`, expected `SHA256SUMS`). CI proves the tarball
+builds **offline** (no module proxy, no network) on every release. Consequence: a 2040
+rebuild needs a Go toolchain and the backup disk — not GitHub, not the original
+maintainer's accounts, not repo visibility (OPEN-QUESTIONS #4 stops being load-bearing for
+resurrection).
 
 ### Retention & prune
 

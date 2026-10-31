@@ -1,6 +1,7 @@
 # ADR 0015: Device pairing uses an 8-character typed code, not a QR scan (conflict resolution)
 
-**Status:** proposed
+**Status:** proposed (amended 2026-10-31: the app now carries a decode-only QR scanner for
+"Scan a printed code" — ADR 0020 §6; pairing itself stays a typed code)
 
 ## Context
 
@@ -24,6 +25,11 @@ so "on the tailnet" alone does not reach the pairing endpoint.
 
 ## Consequences
 
-- The APK stays free of any barcode dependency (generation and scanning).
+- ~~The APK stays free of any barcode dependency (generation and scanning).~~ Superseded
+  2026-10-31 for scanning only: ADR 0020 adds a decode-only scanner (ZXing core, pure Java,
+  no ML Kit / Play Services) because resolving printed codes by slug when the printed host is
+  gone is worth a permanent dependency in a way that once-per-phone pairing was not.
+  Generation stays server-only (ADR 0014). Pairing remains typed — the reasons above
+  (short-lived, single-use, rate-limited) are unchanged.
 - Pairing codes are short-lived and single-use; they never appear in commits, issues, or test
   fixtures (enforced by the secret-scanning CI check, 02 §2.10).

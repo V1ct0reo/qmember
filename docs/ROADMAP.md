@@ -1,6 +1,8 @@
 # Qmember — Roadmap
 
-**Status:** proposed, 2026-08-18. This is the path from "architecture drafted" to "a QR code
+**Status:** proposed, 2026-08-18; revised 2026-10-31 after the review round (ADR 0020 —
+slug as identity, `/c`, share links; viewer/admin process split; print ledger; source in
+every release; `RESURRECTION.md`). This is the path from "architecture drafted" to "a QR code
 is glued into a real photo album, backed by a system that will still serve it in 2046." Phases
 are ordered by dependency, not by calendar month — a solo maintainer should read each phase's
 acceptance criteria as a literal go/no-go gate before starting the next.
@@ -19,7 +21,7 @@ a line of production code is written. This phase has no code deliverable; it exi
 several of the architecture's own ADRs are marked "proposed (owner sign-off requested)" and
 the durability claims are conditional on answers that only the owner can give.
 
-**Why first:** three of the seventeen questions are explicitly the *first thing* done to
+**Why first:** three of the twenty-two questions are explicitly the *first thing* done to
 anything —
 
 - OQ #13 (Go vs. Kotlin-everywhere on the server) — "blocks all server code; this is the first
@@ -32,17 +34,24 @@ Getting these wrong after code exists means reworking ADRs 0004, 0009, 0010, and
 discipline in `02-containers.md` §2.10 — cheap now, expensive later.
 
 **Acceptance criteria:**
-- [ ] All 17 questions in `docs/OPEN-QUESTIONS.md` have a recorded owner decision (even if the
+- [ ] All 22 questions in `docs/OPEN-QUESTIONS.md` have a recorded owner decision (even if the
       decision is "accept the recommendation as-is" — write it down anyway, the ADRs reference
       question numbers, not answers).
 - [ ] Every ADR whose status line says "proposed (owner sign-off requested…)" is updated to
       "accepted" or superseded by a revised ADR, per the answer given.
-- [ ] GitHub repository created (OQ #4), with the visibility and license decided.
+- [ ] GitHub repository created (OQ #4), with the visibility and license (OQ #18) decided.
+- [ ] Sidecar schema v1 frozen as revised 2026-10-31 (`sidecar-schema.md`, incl.
+      `qmember/label/v1`) and slug format confirmed opaque (OQ #19) — the freeze must precede
+      the first ingest code.
+- [x] Document fixes from the review round applied (2026-10-31, branch
+      `plan/review-round-1`; see `STATUS.md`).
 - [ ] Domain registered or a firm target date set (OQ #1) — this alone gates M1's "share link"
       slice from being tested against anything but `example.invalid`.
 - [ ] `docs/ops/MIGRATION.md` written (content is already fully specified in
       `03-key-flows.md` §(e) — this is a transcription task) and `docs/ops/DRILL-LOG.md`
       created as an empty log with column/section headers, ready for the first drill entry.
+- [x] `docs/ops/RESURRECTION.md` written (2026-10-31) — its §2 becomes the procedure section
+      of `ARCHIVE-README.txt`.
 
 **Not blocked on M0:** slug format, QR encoding, and CI test fixtures are all domain-independent
 by design (OQ #1: "Development does not block… CI uses `example.invalid`"). M1 engineering work
@@ -60,12 +69,15 @@ subdomain is all that's available yet.
 
 **Scope** (see `03-key-flows.md` §(a), (c) for the full sequence):
 - `qmember` binary: public listener (GET-only) + admin listener (Tailscale-bound), socket-separated
-  per ADR 0009.
+  **and process-separated** per ADR 0009 — two systemd units (`--plane=viewer`,
+  `--plane=admin`) from day one, plus `serve --viewer-only` (no DB/secrets/Tailscale).
 - tus-based upload finalise: SHA-256 verify, ffprobe type-whitelist gate, fsync-ordered
   write → rename → sidecar (ADR 0005/0006/0008).
-- Slug minting (128-bit, uppercase base32 + checksum, ADR 0003) and the link-state middleware
-  in front of `/m/<slug>` (page + media + original routes), states `active`/`removed`
-  (ADR 0007).
+- Slug minting (128-bit, uppercase base32 + Luhn-mod-32 check char with the ADR 0003 test
+  vectors) and the link-state middleware in front of `/m/<slug>` (page + media + original
+  routes), states `active`/`removed` (ADR 0007), link state read from the sidecar per request.
+- `/` and the typed-code route `/c` (ADR 0020 §4); the server answers on every host in
+  `printed_hosts`.
 - Server-rendered player page: native `<video>`/`<audio>`, range-request serving via
   `http.ServeContent`, external stylesheet, security headers + CSP (ADR 0006, Caddy config in
   `02-containers.md` §2.3).
@@ -92,6 +104,14 @@ prove the data root is backupable; the scheduled/verified pipeline is M4).
       a second device (any browser, any network) opens the resulting `/m/<slug>` URL and plays
       it back with working seek (range requests).
 - [ ] `/admin` and `/healthz` verified unreachable from outside the tailnet.
+- [ ] **Cold-start test:** a data root containing only sidecars + media (no DB, no config
+      beyond data path and listen address) served by `serve --viewer-only` resolves a slug with
+      the right bytes and the right link state (ADR 0009).
+- [ ] **Split-plane test:** with the admin unit stopped or its bind failing, the viewer unit
+      keeps serving; a removal made via the admin plane stops viewer bytes on the next request.
+- [ ] Checksum test vectors (ADR 0003) and `/c` normalisation tests green.
+- [ ] Release job writes `qmember-src.tar.gz` (with `vendor/`) next to the binaries and builds
+      it offline (ADR 0011).
 
 ---
 
@@ -115,7 +135,12 @@ block on the domain being registered; the first physical print does).
   §2.10.
 - Admin print UI: label-sheet rendering (`/admin/print`, `@page` CSS), group-scope warning
   ("printing this code shares all N memories"), print-batch recording (the bulk-revocation
-  unit, ADR 0007), archived label-sheet PDF in the data root.
+  unit, ADR 0007), **print ledger** (`labels/*/label.json` + `sheet.html` and SVGs per batch,
+  ADR 0014) and `qmember check-printed`.
+- Print gate on verified offsite backup; sealed printed groups (OQ #21); label layout with
+  caption, hyphen-grouped slug and `<domain>/c` (ADR 0014).
+- Share links: `/s/<token>`, expiry/revoke, configurable share host(s), in the link-state
+  matrix (ADR 0020 §5).
 
 **M2b — first real print (gated on OQ #1: domain registered, Caddy + lego DNS-01 live):**
 - [ ] `docs/ops/PRINT-CHECKLIST.md` device matrix executed in full — iOS Camera, 2 Android OEM
@@ -127,7 +152,9 @@ block on the domain being registered; the first physical print does).
       successfully.
 
 **M2 acceptance criteria (a + b combined):**
-- [ ] Golden QR + link-state matrix tests green in CI.
+- [ ] Golden QR + link-state matrix tests green in CI — matrix includes `/s/` share links,
+      expired and revoked shares.
+- [ ] `qmember check-printed` reports 0 failures against the live domain.
 - [ ] Print checklist passed once (first production run) and the procedure for every run after
       is documented and followed.
 - [ ] At least one real memory, in a real group, has a printed and glued QR code.
@@ -153,6 +180,11 @@ against a moving target instead of a working system.
 - Room upload queue + WorkManager + pinned `tus-java-client`; resumable uploads matching the
   server's tus contract from M1.
 - Device pairing via typed code (ADR 0015), opaque device token in Android Keystore.
+- **"Scan a printed code"** (ADR 0020 §6): decode-only scanner (ZXing core + CameraX, no Play
+  Services); recognises any `…/M|G/<27-char slug>` with a valid check character regardless
+  of host and opens it from the configured server; same screen accepts typed codes.
+- Create, list and revoke share links (ADR 0020 §5); client-side filter over title, people,
+  place and year on the synced list.
 - Library mirror: full-list-replace sync (no tombstones, no `?since=` protocol — ADR 0013).
 - "Safe to delete" affordance gated on `backed_up_at` from the server, never on mere ingest.
 - No-telemetry invariant, enforced by a CI dependency-allowlist check.
@@ -168,6 +200,8 @@ against a moving target instead of a working system.
 - [ ] APK dependency-allowlist CI check passes (no analytics/crash-reporting/telemetry SDK).
 - [ ] Signing key confirmed absent from CI (grep or secret-scan check, not a memory of having
       removed it).
+- [ ] A printed code whose host is unknown to DNS (test fixture) is scanned by the app and
+      resolves via its slug.
 
 ---
 
@@ -215,6 +249,11 @@ end, on a scratch box — not when the scripts exist.
 7. A single memory is panic-restored from the offsite repo alone; wall-clock time recorded.
 8. Verdict and findings appended to `docs/ops/DRILL-LOG.md`; `qmember ritual done drill` run so
    `/healthz` reflects it.
+9. *(added 2026-10-31)* The **successor** logs into the registrar and changes a TXT record;
+   the healthcheck verifies it (`successor_dns_verified_age_days`). Proves the envelope works
+   for the person it is for, not only for the maintainer.
+10. *(added 2026-10-31)* The `docs/ops/RESURRECTION.md` path is walked once from the plain-file
+    disk alone: `serve --viewer-only` + `check-printed` → 0 failures.
 
 **Additional M4 acceptance criteria:**
 - [ ] `last_verified_restore_age_days` on `/healthz`, alerting at >400 days.

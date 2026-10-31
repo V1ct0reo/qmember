@@ -3,7 +3,10 @@
 **Status:** proposed (revised 2026-08-18: admin plane gets TLS via `tailscale cert`;
 binding is fail-closed and continuously verified; Tailscale neglect modes addressed;
 public-cert renewal decoupled from the home network's inbound path; CGNAT branch made a
-first-class durability case)
+first-class durability case; revised 2026-10-31: viewer and admin planes run as **two
+processes / two systemd units** of the same binary, so an admin bind failure can never take the
+public viewer down — the viewer unit doubles as the `--viewer-only` resurrection mode,
+ADR 0020)
 
 ## Context
 
@@ -74,6 +77,41 @@ that a relative cannot distinguish from malware.
   (server key + owner laptop) stored in `/srv/qmember/config/host/` and the password manager;
   installing it is `wg-quick up` — "Tailscale is replaceable" is thereby a runbook, not an
   assertion.
+
+### Process split — the viewer never shares a fate with the admin plane (added 2026-10-31)
+
+The review round found that the fail-closed bind above, in one process that also served the
+public listener, meant a missing tailnet address *exited the whole process* and took every
+printed QR down with it — contradicting 01-context's "Tailscale fail-safe, playback
+unaffected". Fixed by construction:
+
+- **`qmember-viewer.service`** runs `qmember serve --plane=viewer`: binds `127.0.0.1:8080`
+  only, has **no** `After=tailscaled.service`, holds no secrets, does not run ingest or
+  ffmpeg, and opens SQLite **read-only**. It serves `/m/`, `/g/`, `/s/`, `/c` and `/`.
+- **`qmember-admin.service`** runs `qmember serve --plane=admin`: the fail-closed tailnet bind,
+  ingest, transcode, QR rendering, admin UI, API, `/healthz`. A bind failure exits *this*
+  unit non-zero; systemd restarts it with backoff and the on-box healthcheck alarms
+  (`admin_plane_up`) — the viewer keeps serving throughout.
+- **Revocation stays correct across the split:** the viewer resolves slug → directory through
+  the read-only index, but reads the **`link_state` decision from the sidecar on every
+  request** (a tiny, page-cache-hot file; the sidecar is the system of record, ADR 0005).
+  No link state is cached in the viewer process, so "removed in the admin UI, still served
+  by the viewer" cannot happen. Shares (`/S/`) are read from SQLite read-only per request.
+  CI runs the ADR 0007 link-state matrix against the split deployment.
+- **Read-only SQLite needs care:** a WAL-mode database can be opened read-only only if its
+  `-wal`/`-shm` files exist or can be created (SQLite's documented read-only WAL rule), and
+  a cleanly stopped admin unit deletes them — exactly the situation the split is for. So the
+  viewer opens `file:…?mode=ro` with `ReadWritePaths=/srv/qmember/db` (only so SQLite can
+  create the shared-memory files; the database itself is never written by the viewer), the
+  admin unit sets persistent WAL, and **if the index cannot be opened for any reason the
+  viewer falls back to the sidecar-built slug map** described next (shares are then
+  unavailable, printed codes are not). Verify the exact behaviour against the SQLite version
+  vendored at implementation time; the fallback makes it non-critical either way.
+- **`qmember serve --viewer-only --data <dir>`** is the same viewer plane with no DB present:
+  it builds the slug map from sidecars at startup and needs no secrets, no Tailscale, no
+  ffmpeg and no config beyond the data path and a listen address. It is the resurrection
+  path in `docs/ops/RESURRECTION.md` and is exercised by a CI cold-start test (sidecars only,
+  fresh everything else → a printed slug serves with the right bytes and link state).
 
 ### CGNAT contingency — first-class, not a parenthesis
 

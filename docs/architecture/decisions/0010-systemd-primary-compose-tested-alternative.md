@@ -22,7 +22,9 @@ recorded in each sidecar, and the fact that derived output drift is never data l
 
 ## Decision
 
-- **One wrapper: systemd unit + static Go binary** (`ProtectSystem=strict`, one
+- **One wrapper: systemd + static Go binary** — two units of the same binary since
+  2026-10-31 (`qmember-viewer` and `qmember-admin`, ADR 0009 "Process split"); the viewer unit
+  gets `ReadOnlyPaths=/srv/qmember` (+ `db/` writable only for SQLite's shared-memory files), the admin unit `ProtectSystem=strict` with one
   `ReadWritePaths=/srv/qmember`; the transcode child is further confined per ADR 0006 §9),
   distro ffmpeg, stock Caddy. All host-side unit/timer files live in
   `/srv/qmember/config/host/` and are installed by `bootstrap.sh` (02 §2.2) — the wrapper is

@@ -1,5 +1,44 @@
 # Qmember — Status
 
+## 2026-10-31 — Review round folded into the plan
+
+Three independent explorations of the same brief (Opus 5.5, DeepSeek V4.1 Flash, GLM-5.3
+Flash) assessed the project state, portability/link longevity and a mobile UX, each with a
+clickable prototype. Outputs and an interactive comparison live in `explorations/`
+(`explorations/compare/index.html`). The strongest findings, plus the owner's direction on
+printed codes and sharing (recorded in `docs/FEEDBACK.md`), are now in the plan on branch
+`plan/review-round-1`. **Still no product code; all ADRs remain `proposed`.**
+
+### What changed in the plan
+
+| Change | Where |
+|---|---|
+| **The slug is the identity of a printed code; the domain is its best-known address.** QR codes keep a real browser link; any Qmember server resolves any printed slug; the owner's app resolves scanned codes by slug even if the domain is gone; `/c` typed-code route and a defined `/` page; every printed host is a permanent commitment | **New ADR 0020**; amendments to ADRs 0002, 0003 |
+| **Share links** separate from printed codes: own token `/s/<token>`, revocable, optional expiry, any configured share host, same link-state middleware, not durable | ADR 0020 §5, ADR 0007 |
+| Viewer and admin run as **two systemd units**, so an admin/Tailscale failure can't take printed codes down (it could before); the viewer unit doubles as `serve --viewer-only` for resurrection; link state read from the sidecar per request | ADR 0009, 0010, 02-containers, 01-context |
+| **Source travels with the data**: vendored source tarball in every release, built offline in CI | ADR 0011 |
+| **Print ledger** (`labels/*/label.json`: exact encoded URL, host, manifest, placement) + `check-printed` replaces the label-sheet PDF that had no mechanism; print gated on verified offsite backup; printed groups sealed | ADR 0014, sidecar-schema §3, PRINT-CHECKLIST |
+| Slug checksum specified (Luhn mod 32, test vectors); valid example slug; **QR density re-measured**: domain length is a label-size cost (≤ 9 chars → v3, ≤ 29 → v4, ≈2 mm more), not a limit; slugs explicitly opaque | ADR 0003 |
+| Sidecar schema v1 (before freeze): approximate dates + `date_label`, `people`, `place`, owner-only `source`/`owner_note`, a visibility rule, group `description`/`order`/`sealed_at`, `qmember/label/v1` | sidecar-schema.md |
+| App gains a decode-only "Scan a printed code" (ZXing core, no Play Services); pairing stays typed | ADR 0015, 0014, ROADMAP M3 |
+| Plain-leg rsync now really excludes `db/` (the "no DB on this leg" promise was false as written); readability without Linux raised | ADR 0011, OQ #6(d) |
+| New runbook for "found the source/disk after a long outage" | `docs/ops/RESURRECTION.md` |
+| Drill gains: successor proves registrar access (TXT record); resurrection path walked from the plain disk | ROADMAP M4 |
+| New open questions **#18 license, #19 slug semantics, #20 printing before the permanent domain, #21 default print unit + sealed vs frozen, #22 entry types beyond AV**; #1, #6, #8 updated | OPEN-QUESTIONS.md |
+| Tidy-ups: README review link fixed; ADR 0018 title no longer reads as owner-decided; README/ROADMAP M1 gate harmonised; `.pyc` untracked + `.gitignore` | various |
+
+### Next actions (supersede items 1 and 6 below where they overlap)
+
+1. **Owner decisions, smallest set that unblocks code:** OQ #13 (Go), #4 (visibility) +
+   #18 (license), #19 (slug opaque). Then #1 (domain) before any real print; #20/#21 before
+   the first print run; #7/#2 before provisioning; #17 before real memories.
+2. Review this branch's diff; merge when content is accepted (no commit has been made yet).
+3. Write `docs/ops/MIGRATION.md` and `docs/ops/DRILL-LOG.md` (unchanged M0 items).
+4. Begin M1 with the process split, `/c`, checksum vectors and the cold-start test included
+   from the first commit.
+
+---
+
 ## 2026-08-18 — Kickoff
 
 The kickoff phase is complete: the project has a brief, a researched architecture at three

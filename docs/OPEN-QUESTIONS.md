@@ -3,6 +3,10 @@
 **Status:** awaiting owner decisions, 2026-08-18 (revised the same date after the
 durability/security/simplicity review pass — several questions narrowed or answered by ADRs
 0018/0019 and the revised ADRs; numbering kept stable because ADRs reference it).
+**Revised 2026-10-31** after the three-way review round (`explorations/`) and the owner's
+direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added**. Numbers
+#1–#17 are unchanged.
+
 Each entry: the question, the options, the architect's recommendation, and what is blocked
 until it is answered. Everything not listed here is settled (as *proposed*) in
 `docs/architecture/decisions/`.
@@ -22,13 +26,17 @@ who knows the domain matters?
   in `/etc/qmember/secrets.env`).
 - **Non-identifying name**: CT logs publish the domain permanently and searchably at first
   TLS issuance, so the name itself is a privacy decision — no surname, no "memories-of-…".
-  QR density still favours short.
+  QR density favours short, but **as a label-size cost, not a limit** (revised 2026-10-31,
+  measured table in ADR 0003): a host of ≤ 9 characters fits QR version 3 (≈ 18.5 mm label
+  at 0.5 mm modules); 10–29 characters fit version 4 (≈ 20.5 mm). E.g. `qmb.de` → v3,
+  `qmember.de` → v4. Choose the name you will keep for 20 years; length only buys sticker size.
 - Registrar must support: registrar lock, prepaid account balance, multiple account
   contacts (the successor becomes one — ADR 0002).
 
 **Options.** (a) A short dedicated 2nd-level `.com`/`.net`/`.org` bought for this purpose;
-(b) a subdomain of a domain you already own (e.g. `m.vision4quality.de`); (c) a novelty/ccTLD
-short domain.
+(b) a subdomain of a domain you already own (e.g. `m.<your-company>.de` — note this example
+shape is identifying and is a ccTLD, so it fails two of the criteria above); (c) a
+novelty/ccTLD short domain.
 
 **Recommendation.** **(a).** Independence from anything else you run is worth real money.
 Avoid ccTLDs (geopolitical risk) and small-registry gTLDs. Then run the ADR 0002 lifecycle:
@@ -39,6 +47,9 @@ fate. Never (c).
 
 **Blocks.** Printing the first real QR label; Caddy/DNS/lego setup; the canary monitor.
 Development does not block (slug format is domain-independent; CI uses `example.invalid`).
+Since ADR 0020 the slug, not the domain, is the identity of a printed code — but the domain
+is still what makes a printed code open in *anyone's* browser, so it still gates printing.
+Printing before the domain exists is #20.
 
 ## 2. Is the connection behind CGNAT — and can a public/static IPv4 be bought?
 
@@ -140,6 +151,16 @@ spare" are all defeated. (a) remains defensible if you trust the household and w
 absolutely zero ceremony for the 2046 reader; (b) is the worst of both (couples this leg's
 survival to the envelope's).
 
+**(d) Added 2026-10-31 — which filesystem for this disk?** ADR 0011 specifies btrfs
+`-m dup` (self-healing metadata, scrub at rotation). But btrfs and LUKS are unreadable on a
+stock Windows/macOS machine, so "readable with no software" really means "with a Linux live
+USB". Options: (d1) btrfs, and the printed README explains booting a live USB; (d2) **exFAT +
+`SHA256SUMS`** (+ optional `par2`): readable on any computer, integrity checked by
+`sha256sum -c` at rotation, no self-healing. Encryption interacts: (c) above needs LUKS
+(Linux) or VeraCrypt (cross-platform) on top of either.
+**Recommendation (d2) with (a) or VeraCrypt:** this leg exists for the person *without*
+Qmember skills; other legs already provide self-healing.
+
 **Blocks.** The quarterly rotation procedure and `ARCHIVE-README.txt` content.
 
 ## 7. Two disks in the box — confirm (filesystem itself is decided)
@@ -165,7 +186,10 @@ memory" a real requirement, and what does the person holding the paper see after
 
 **Options / Recommendation.**
 - (i) **Never expire printed links.** Expiry on an unreprintable artifact is self-inflicted
-  damage; opt-in expiry can exist for unprintable ad-hoc shares only.
+  damage; opt-in expiry can exist for unprintable ad-hoc shares only. *(Revised 2026-10-31:
+  those shares now exist as a designed feature — separate `/S/<token>` links, revocable,
+  optional expiry, on any configured share host, not durable — following the owner's
+  direction. ADR 0020 §5.)*
 - (ii) Support **soft removal only**: the slug forever resolves to a dignified "this memory
   was removed" page (ADR 0007) — enforced on the **byte routes too**, and preserved across
   reindex/restore because link state lives in the sidecar (ADR 0005). True erasure, if ever
@@ -293,3 +317,96 @@ would find. Verify annually (`envelope_verified_age_days` alarms at >400).
 
 **Blocks.** Nothing technical — but the architecture's 20-year claim is dishonest until this
 has an answer, so it blocks calling the project "done".
+
+---
+
+## 18. License (added 2026-10-31)
+
+**Question.** Under which license is the source published? `ROADMAP.md` M0 requires
+"visibility and license decided" and the README said the license was tracked under #4, but
+#4 only asked about visibility.
+
+**Options.** (a) MIT or Apache-2.0 (permissive; Apache adds a patent grant); (b) AGPL-3.0
+(anyone running a modified public instance must publish changes); (c) no license (all rights
+reserved, which in practice makes a public repo legally unusable for a future rebuilder).
+
+**Recommendation.** **(a) Apache-2.0** if the repo is public — the 20-year rebuild story
+(#4, ADR 0011 "Source travels with the data") wants a successor or a hired developer to be
+free to use the code without asking anyone. Licensing the *code* says nothing about the
+*memories*, which are never in the repo.
+
+**Blocks.** The first push of a public repository (with #4).
+
+## 19. What is a slug — opaque or meaningful? (added 2026-10-31)
+
+**Question.** Should the identifier inside a printed code be random characters nobody can
+interpret, or should it carry meaning (a date, an album number, a name)?
+
+**Options.** (a) **Opaque** — 128 random bits + check character, as ADR 0003 specifies;
+meaning is printed as text next to the code and stored in the sidecar. (b) Semantic prefix +
+random suffix, e.g. `1987-ALB3-<random>`. (c) Fully semantic / sequential, e.g. `ALBUM3-P14`.
+
+**Recommendation.** **(a).** The slug is the capability: any meaningful part lowers entropy,
+makes codes guessable (a year prefix narrows the space for anyone who knows roughly when
+something happened), leaks information wherever a URL travels, and freezes mistakes onto
+paper that can never be corrected. (b) also costs QR modules. (c) is unacceptable: anyone
+could enumerate the archive. Meaning belongs on the label caption (free) and in the sidecar
+(editable). The internal ULID directory name is already time-sortable for the owner's tools.
+
+**Blocks.** Slug minting code (M1). The format is fixed once the first label is printed.
+
+## 20. Printing before the permanent domain exists (added 2026-10-31)
+
+**Question.** May real album labels be printed on an interim host (a home-server DDNS name,
+a free subdomain, a temporary cloud host) before the long-term domain (#1) exists, relying on
+the slug being the identity (ADR 0020)?
+
+**What changes if you do.** The owner's app would still resolve those codes via the slug, and
+anyone could type the code at the current address. But the **browser path** — the "send it to
+anyone, they just open it" property — dies with the interim host. And an interim hostname
+that lapses gets **re-registered by someone else**: every label then sends relatives to a
+stranger's server, which also logs valid slugs.
+
+**Options.** (a) **No — album labels only on the permanent domain**; interim hosts for share
+links and test prints; (b) yes, but each interim host is added to `printed_hosts` and must
+then be kept registered forever (it becomes a second permanent domain); (c) yes, and accept
+that those labels are app/typed-code-only once the interim host goes.
+
+**Recommendation.** **(a).** Buying the permanent domain costs ~€15 and an afternoon; every
+interim-host label is a permanent liability. If printing cannot wait, (b) with a host you
+genuinely control (your own domain's subdomain), never (c) on a free DDNS name.
+
+**Blocks.** The first real print run (M2).
+
+## 21. Default printed unit, and what happens when a printed page changes (added 2026-10-31)
+
+**Question.** (i) Is the default printed code **one per album page** (a group code playing
+all of that page's memories) or **one per memory**? (ii) After a group code is printed, may
+its membership still change?
+
+**Options.** (i-a) page code by default, per-memory codes for single long clips; (i-b)
+per-memory by default, group codes only deliberately. (ii-a) **sealed** — changes allowed
+with a confirmation naming where the code is glued (ADR 0014 default); (ii-b) **frozen** —
+the printed page shows exactly what was printed, later additions need a new label.
+
+**Recommendation.** **(i-a)** — fewer stickers, and a page tells one story (two of three
+review explorations converged on this; the brief allows both). **(ii-a) sealed** — lets you
+add the clip you forgot without reprinting, while the label manifest still records what was
+on paper. Choose (ii-b) if you prefer "paper never changes meaning" over convenience.
+
+**Blocks.** Print-flow UX in M2; nothing in M1.
+
+## 22. Entry types beyond video and audio (added 2026-10-31)
+
+**Question.** Schema v1 allows `kind` = `video` | `audio`. Should v1 also accept still
+images (scanned letters, recipe cards, a narrated photo's picture)?
+
+**Options.** (a) **v1 stays video + audio**; images are an additive v1.x field later (e.g. a
+cover image on an audio memory) or a new `kind`; (b) add `image` now (needs an image probe,
+EXIF stripping, a size rule); (c) never.
+
+**Recommendation.** **(a).** Photos belong on the album page itself — that is the premise of
+the project. The schema's additive rule keeps the door open cheaply: an optional cover image
+for audio ("narrated photo") is the most likely first extension.
+
+**Blocks.** Nothing in M1–M2; the ffprobe whitelist stays as is.

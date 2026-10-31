@@ -1,6 +1,8 @@
-# ADR 0018: Filesystem is btrfs raid1 — decided now, not "ZFS or btrfs"
+# ADR 0018: Filesystem is btrfs raid1 — chosen now, not "ZFS or btrfs"
 
-**Status:** proposed (revision pass 2026-08-18; resolves the deferral in OPEN-QUESTIONS #7)
+**Status:** proposed (revision pass 2026-08-18; resolves the deferral in OPEN-QUESTIONS #7.
+Note 2026-10-31: the filename's "decided" means *the architect stopped deferring the
+choice*; like every ADR it awaits owner sign-off. File name kept so existing links work.)
 
 ## Context
 
