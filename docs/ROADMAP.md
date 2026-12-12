@@ -2,128 +2,143 @@
 
 **Status:** proposed, 2026-08-18; revised 2026-10-31 after the review round (ADR 0020 —
 slug as identity, `/c`, share links; viewer/admin process split; print ledger; source in
-every release; `RESURRECTION.md`). This is the path from "architecture drafted" to "a QR code
-is glued into a real photo album, backed by a system that will still serve it in 2046." Phases
-are ordered by dependency, not by calendar month — a solo maintainer should read each phase's
-acceptance criteria as a literal go/no-go gate before starting the next.
+every release; `RESURRECTION.md`); **re-sequenced 2026-12-12** after the owner's first
+decisions: a development state comes first (server from source on the existing Ubuntu box,
+an Android app connecting to it), and everything production-shaped moves to the milestone
+where the archive gets its permanent home (ADR 0022). Phases are ordered by dependency, not
+by calendar month. A solo maintainer should read each phase's acceptance criteria as a
+literal go/no-go gate before starting the next.
 
 This roadmap does not restate the architecture. Every acceptance criterion below points at the
 document that actually specifies it (`docs/architecture/03-key-flows.md`, ADRs, or
 `docs/OPEN-QUESTIONS.md`) — treat this file as the sequencing layer on top of settled decisions,
 not a second copy of them.
 
+| Phase | Where it runs | What it proves |
+|---|---|---|
+| M0 Decide | — | The decisions code depends on are written down |
+| **M1 Dev skeleton** | Ubuntu dev box, from source | Upload from the app → stored → plays in any browser on the LAN/overlay |
+| M2 Features in dev | Ubuntu dev box, from source | Groups, QR codes, print sheets, share links, scanner, signed OTA updates |
+| M3 Permanent home | NAS (OQ #23) | Production wrapper, domain + public viewer, releases, backups, **first real print** |
+| M4 Drills | NAS + scratch box | Every durability claim measured once |
+
 ---
 
 ## M0 — Settle the open questions
 
-**Goal:** every decision `docs/OPEN-QUESTIONS.md` says blocks something gets an answer, before
-a line of production code is written. This phase has no code deliverable; it exists because
-several of the architecture's own ADRs are marked "proposed (owner sign-off requested)" and
-the durability claims are conditional on answers that only the owner can give.
+**Goal:** every decision `docs/OPEN-QUESTIONS.md` says blocks *the next milestone* has an
+answer. Since 2026-12-12 the questions are gated per milestone instead of all up front: the
+owner wants a running dev state first, and most questions (domain, NAS, backups, successor)
+only gate the production milestone.
 
-**Why first:** three of the twenty-two questions are explicitly the *first thing* done to
-anything —
+**Done 2026-12-12:** #4 public repo, #13 Go server with an independent app stack, #18
+Apache-2.0, #19 date + random slug (ADR 0003 accepted, ADR 0004 accepted). #10 superseded.
+Repo safety measures in place (ENGINEERING.md §4). Branches cleaned up; `master` → `main`.
 
-- OQ #13 (Go vs. Kotlin-everywhere on the server) — "blocks all server code; this is the first
-  commit's decision."
-- OQ #4 (repo visibility) — "decide before the first push."
-- OQ #7 (second disk in the box) — "blocks server provisioning — this is the first thing done
-  to the box."
+**Acceptance criteria (gate for M1):**
+- [x] OQ #13 and #19 answered: the first server commit's language and the slug format.
+- [x] OQ #4 and #18 answered; LICENSE, secret scanning, pre-commit hook in place.
+- [x] Document fixes from the review round applied (2026-10-31).
+- [x] `docs/ops/RESURRECTION.md` written (2026-10-31).
+- [ ] **OQ #25 answered**: the app stack (ADR 0021). Gates the first app commit.
+- [ ] ADR 0021 (app) and ADR 0022 (portability) reviewed and accepted, or revised.
+- [ ] Sidecar schema v1 frozen as revised (slug format from ADR 0003). The freeze must
+      precede the first ingest code.
+- [ ] `docs/architecture/api.md` drafted: the M1 endpoints (pairing, tus upload, finalise,
+      memory list, media) as the one contract between server and app (ADR 0004).
+- [ ] The planning branch is merged into `main` as one PR. Implementation branches start
+      from there.
 
-Getting these wrong after code exists means reworking ADRs 0004, 0009, 0010, and the CI
-discipline in `02-containers.md` §2.10 — cheap now, expensive later.
-
-**Acceptance criteria:**
-- [ ] All 22 questions in `docs/OPEN-QUESTIONS.md` have a recorded owner decision (even if the
-      decision is "accept the recommendation as-is" — write it down anyway, the ADRs reference
-      question numbers, not answers).
-- [ ] Every ADR whose status line says "proposed (owner sign-off requested…)" is updated to
-      "accepted" or superseded by a revised ADR, per the answer given.
-- [ ] GitHub repository created (OQ #4), with the visibility and license (OQ #18) decided.
-- [ ] Sidecar schema v1 frozen as revised 2026-10-31 (`sidecar-schema.md`, incl.
-      `qmember/label/v1`) and slug format confirmed opaque (OQ #19) — the freeze must precede
-      the first ingest code.
-- [x] Document fixes from the review round applied (2026-10-31, branch
-      `plan/review-round-1`; see `STATUS.md`).
-- [ ] Domain registered or a firm target date set (OQ #1) — this alone gates M1's "share link"
-      slice from being tested against anything but `example.invalid`.
-- [ ] `docs/ops/MIGRATION.md` written (content is already fully specified in
-      `03-key-flows.md` §(e) — this is a transcription task) and `docs/ops/DRILL-LOG.md`
-      created as an empty log with column/section headers, ready for the first drill entry.
-- [x] `docs/ops/RESURRECTION.md` written (2026-10-31) — its §2 becomes the procedure section
-      of `ARCHIVE-README.txt`.
-
-**Not blocked on M0:** slug format, QR encoding, and CI test fixtures are all domain-independent
-by design (OQ #1: "Development does not block… CI uses `example.invalid`"). M1 engineering work
-can start in parallel with M0's slower items (domain registration, second-disk purchase)
-as long as the *first commit's* decision (Go) and repo visibility are settled first.
+**Gates for later milestones** (answer before that milestone starts, not now):
+- Before **M2**: #21 (printed unit, sealed vs frozen), #22 (entry types), #11 (minSdk; default 29).
+- Before **M3**: #1 domain, #2 CGNAT, #5 offsite target, #6 plain-file leg, #7/#9 NAS
+  hardware, #20 printing before the domain, #23 NAS, #24 overlay, the publishing checklist's
+  history rewrite (before the first push, whenever that is), `docs/ops/MIGRATION.md` and
+  `docs/ops/DRILL-LOG.md` written.
+- Before **real memories are trusted to it**: #17 (the second person), #16 (drill cadence).
+- Anytime: #3, #8, #12, #14 (time-sensitive: Google's Limited Distribution Account), #15.
 
 ---
 
-## M1 — Walking skeleton: upload → store → share link → playback
+## M1 — Dev skeleton: server from source, an app that connects to it
 
-**Goal:** the smallest possible end-to-end slice that proves the architecture, not the feature
-set. One memory, uploaded once, playable from a stable URL. This is the phase that turns every
-ADR from prose into running code, on a throwaway domain if `example.invalid`/a temporary
-subdomain is all that's available yet.
+**Goal:** the owner's stated starting point. A server runs from the source tree on the
+existing Ubuntu box, an Android app pairs with it over the LAN or NetBird, uploads a recorded
+or picked clip, and the clip plays back from a `/m/<slug>` URL in any browser on the same
+network. No domain, no TLS, no Caddy, no systemd, no public exposure (ADR 0022 §3, §5).
+Correctness properties that are cheap now and expensive later are in from the first commit.
 
-**Scope** (see `03-key-flows.md` §(a), (c) for the full sequence):
-- `qmember` binary: public listener (GET-only) + admin listener (Tailscale-bound), socket-separated
-  **and process-separated** per ADR 0009 — two systemd units (`--plane=viewer`,
-  `--plane=admin`) from day one, plus `serve --viewer-only` (no DB/secrets/Tailscale).
-- tus-based upload finalise: SHA-256 verify, ffprobe type-whitelist gate, fsync-ordered
-  write → rename → sidecar (ADR 0005/0006/0008).
-- Slug minting (128-bit, uppercase base32 + Luhn-mod-32 check char with the ADR 0003 test
-  vectors) and the link-state middleware in front of `/m/<slug>` (page + media + original
-  routes), states `active`/`removed` (ADR 0007), link state read from the sidecar per request.
-- `/` and the typed-code route `/c` (ADR 0020 §4); the server answers on every host in
-  `printed_hosts`.
-- Server-rendered player page: native `<video>`/`<audio>`, range-request serving via
-  `http.ServeContent`, external stylesheet, security headers + CSP (ADR 0006, Caddy config in
-  `02-containers.md` §2.3).
-- SQLite index + `INDEX.csv`/`INDEX.html` writer; `qmember reindex` and `qmember verify` CLI
-  subcommands.
-- Browser upload page (`/admin/upload`) — **ships before the Android app**, per ADR 0008/0013
-  and OQ #10; this is the ingest path M1 is tested against.
-- Minimal admin auth (local session, Argon2id) — enough to reach `/admin/upload`, nothing more.
+**Server scope** (`03-key-flows.md` §(a), (c); ADR 0022):
+- `go run ./cmd/qmember serve --plane=all --data ./dev-data` with a minimal
+  `config/config.toml`: viewer on :8780, admin on :8781, bound to the configured LAN/NetBird
+  addresses (fail-closed for admin, ADR 0009). `--plane=viewer|admin` exist from day one;
+  `--plane=all` is the dev convenience.
+- tus-based upload with finalise: SHA-256 verify, ffprobe type-whitelist gate, fsync-ordered
+  write → rename → sidecar (ADR 0005/0006/0008). Free-space guard (`min_free_gb`, ADR 0022 §5).
+- Slug minting (`YYYYMMDD-` + 60 random bits Crockford base32 + Luhn-mod-32 check char, with
+  the ADR 0003 test vectors); date derived from `recorded_at` at its precision; re-mint on date
+  correction until first print.
+- Link-state middleware in front of `/m/<slug>` (page + media + original routes), states
+  `active`/`removed` (ADR 0007), link state read from the sidecar per request.
+- Server-rendered player page: native `<video>`/`<audio>`, range requests via
+  `http.ServeContent`, security headers + CSP (ADR 0006). Original-only playback
+  (`transcode = "off"`).
+- `/` and `/c` (ADR 0020 §4).
+- SQLite index + `INDEX.csv`; `qmember reindex`, `qmember verify`.
+- Device pairing via typed code (ADR 0015) and the minimal `/api/v1`: memory list (full-list
+  sync, ADR 0013/0021), finalise contract, health/version.
+- A minimal admin page behind a local session (Argon2id) to show the pairing code and the
+  memory list.
 
-**Explicitly out of scope for M1:** grouping, QR generation/printing, the Android app,
-transcoding derivatives (an original-only playback path is acceptable here — ADR 0006's
-transcode pipeline lands in M2), backup automation (a manual `restic backup` run is enough to
-prove the data root is backupable; the scheduled/verified pipeline is M4).
+**App scope** (ADR 0021):
+- Expo / React Native (TypeScript) project in `app/`, built locally (`expo prebuild` +
+  Gradle) as a **debug build** installed over USB or as an APK. A Metro dev server gives live
+  reload during development, so OTA isn't needed yet.
+- Settings: server address (LAN or NetBird IP), pairing with the typed code; device token in
+  the Android Keystore (`expo-secure-store`).
+- Record a video or audio clip, or pick an existing file. The picker is opened by the native
+  module and keeps a persistable URI permission; no storage permission, no copy into the cache.
+- Upload through the native upload module (Kotlin, `tus-java-client`; user-initiated data
+  transfer job on Android 14+, WorkManager + `dataSync` service below) with progress and resume
+  after a dropped connection or an app kill.
+- Library list (full-list sync) and playback of a memory from the server.
+- Debug builds may use cleartext HTTP to the one configured dev host; release builds can't.
 
-**Acceptance criteria** (pulled directly from the CI non-negotiables in `02-containers.md`
-§2.10 and `03-key-flows.md` §(f) — these become the first CI jobs, not just manual checks):
+**Explicitly out of scope for M1:** groups, QR codes, printing, share links, the browser upload
+page, transcoding, OTA update publishing, backups, Caddy/domain/TLS, systemd/container
+wrappers.
+
+**Acceptance criteria** (the first CI jobs, not just manual checks):
 - [ ] Ingest crash-ordering test: a crash between rename and sidecar-write never yields a
       sidecar without durable media.
-- [ ] `qmember reindex` rebuilds the SQLite index from sidecars alone, on every commit.
-- [ ] Uppercase-path routing test: `GET /M/<UPPERCASE-SLUG>` resolves identically to lowercase.
+- [ ] `qmember reindex` rebuilds the SQLite index from sidecars alone.
+- [ ] Uppercase-path routing test: `GET /M/<UPPERCASE-SLUG>` resolves identically to
+      lowercase, with and without the hyphen.
+- [ ] Slug: ADR 0003 checksum vectors green; date derivation per precision; `/c`
+      normalisation (Crockford look-alikes) green.
 - [ ] ffprobe type-whitelist rejection test (an unidentifiable upload is rejected, not silently
       accepted).
-- [ ] A real phone, over Tailscale, records or uploads a clip via the browser upload page, and
-      a second device (any browser, any network) opens the resulting `/m/<slug>` URL and plays
-      it back with working seek (range requests).
-- [ ] `/admin` and `/healthz` verified unreachable from outside the tailnet.
-- [ ] **Cold-start test:** a data root containing only sidecars + media (no DB, no config
-      beyond data path and listen address) served by `serve --viewer-only` resolves a slug with
-      the right bytes and the right link state (ADR 0009).
-- [ ] **Split-plane test:** with the admin unit stopped or its bind failing, the viewer unit
-      keeps serving; a removal made via the admin plane stops viewer bytes on the next request.
-- [ ] Checksum test vectors (ADR 0003) and `/c` normalisation tests green.
-- [ ] Release job writes `qmember-src.tar.gz` (with `vendor/`) next to the binaries and builds
-      it offline (ADR 0011).
+- [ ] **Cold-start test:** a data root containing only sidecars + media, copied to a different
+      path, served by `serve --viewer-only` resolves a slug with the right bytes and link state
+      (ADR 0009, ADR 0022 §1).
+- [ ] **No absolute paths** anywhere in a generated data root (ADR 0022 §1).
+- [ ] **Split-plane test:** with `--plane=viewer` and `--plane=admin` as separate processes, a
+      stopped admin keeps the viewer serving; a removal via admin stops viewer bytes on the next
+      request.
+- [ ] Admin listener refuses to start without an explicit bind address (fail-closed).
+- [ ] **The real thing:** the owner's phone, on NetBird or the LAN, records a clip in the app,
+      it uploads (surviving one forced Wi-Fi drop mid-upload), and a second device opens the
+      resulting `/m/<slug>` URL in a browser and plays it with working seek.
 
 ---
 
-## M2 — QR codes, grouping, and print production
+## M2 — Features on the dev box: groups, QR codes, print sheets, share links, OTA
 
-**Goal:** the artifact the whole project exists to produce: a QR code that decodes to a URL
-that plays a memory, printable at album scale. Split deliberately into a domain-independent
-slice and a real-print slice, because they have different gates (OQ #1: QR/slug work does not
-block on the domain being registered; the first physical print does).
+**Goal:** everything the archive needs to produce printed codes, built and tested against the
+dev server. Fixtures use `example.invalid`; real labels are printed only in M3.
 
-**M2a — encoder and grouping (no real domain required):**
-- Groups: `POST /api/v1/groups`, `group.json` sidecars, own 128-bit slug, `/g/<slug>` route
+**Server:**
+- Groups: `POST /api/v1/groups`, `group.json` sidecars, own dated slug, `/g/<slug>` route
   that re-evaluates each member's link state independently (never lists removed members) —
   `03-key-flows.md` §(b), (c).
 - QR generation: the one vendored encoder (ADR 0014), server-side only — the Android app never
@@ -141,8 +156,80 @@ block on the domain being registered; the first physical print does).
   caption, hyphen-grouped slug and `<domain>/c` (ADR 0014).
 - Share links: `/s/<token>`, expiry/revoke, configurable share host(s), in the link-state
   matrix (ADR 0020 §5).
+- Browser upload page (`/admin/upload`): the permanent app-free ingest path (ADR 0008; OQ #10
+  superseded only in order, not in substance).
+- Transcode pipeline (ADR 0006) in `"qsv"` or `"software"` mode, exercised on the dev box's
+  Quick Sync where the codec allows it.
 
-**M2b — first real print (gated on OQ #1: domain registered, Caddy + lego DNS-01 live):**
+**App** (ADR 0021; carries over ADR 0013's still-valid product decisions):
+- **"Scan a printed code"** (ADR 0020 §6): decode-only scanner, recognises any
+  `…/M|G/<dated slug>` (ADR 0003 recognition pattern) with a valid check character regardless
+  of host and opens it from the configured server; the same screen accepts typed codes.
+- Groups: create, order, add memories; view a group's QR code (server-rendered, ADR 0014).
+- Create, list and revoke share links (ADR 0020 §5); client-side filter over title, people,
+  place and year.
+- Editing title, date (with precision), people, place before printing; a date correction
+  re-mints the slug until the first print (ADR 0003).
+- "Safe to delete" affordance gated on `backed_up_at` (stays hidden until M3 backups exist).
+- **Signed OTA updates** from the Qmember server (ADR 0021): a static endpoint on the admin
+  plane serving manifests **signed offline** (the key never touches the server), fingerprint
+  runtime versions, launch-crash rollback; plus the in-app APK updater for native-layer changes.
+- Package registered under Google's limited distribution account before the 2027 rollout
+  (OQ #14).
+- No-telemetry invariant, enforced by a CI dependency-allowlist check.
+
+**Acceptance criteria:**
+- [ ] Golden QR test and link-state × route matrix green in CI. The matrix includes `/g/`
+      group pages, `/s/` share links, expired and revoked shares.
+- [ ] A label sheet prints on paper (test print, `example.invalid` or the dev host) and three
+      phones scan it to the dev server.
+- [ ] Mid-upload disconnect resumes at the server-reported offset with a matching final hash.
+- [ ] A backlog of existing clips (the "40-clip import" case) uploads without hitting
+      Android's foreground-service time cap.
+- [ ] An OTA update published to the dev server is applied by the app on next launch. A bundle
+      signed with the wrong key is **refused**, and a deliberately crashing update rolls back
+      to the previous one (ADR 0021 tests).
+- [ ] APK dependency-allowlist CI check passes (no analytics/crash-reporting/telemetry SDK).
+- [ ] A printed code whose host is unknown to DNS (test fixture) is scanned by the app and
+      resolves via its slug.
+
+---
+
+## M3 — The permanent home: NAS, domain, releases, backups, first real print
+
+**Goal:** move from "runs on my laptop from source" to a system a printed album can depend on.
+Gated on the M3 questions in M0 (domain, NAS, overlay, backups, printing before the domain).
+
+**Hosting and portability** (ADR 0022):
+- NAS provisioned (OQ #23) with redundant storage (OQ #7) and Quick Sync (OQ #9); storage
+  adapter for `/healthz`.
+- Production wrapper: container image (NAS) or systemd units (plain Linux host), two planes
+  split, same config file and data root as in development.
+- `qmember export` / `qmember import`: the dev box's kept memories move to the NAS; the
+  migration is verified with `qmember verify` and, once labels exist, `check-printed`.
+- `docs/ops/MIGRATION.md` written and walked once (the dev box → NAS move is the first real
+  migration).
+
+**Exposure** (ADR 0009, 0022 §4):
+- Domain registered (OQ #1); Caddy on the public plane; `lego` DNS-01 for the public
+  certificate and the admin hostname's certificate; DDNS or static IPv4 (OQ #2).
+- Admin plane on the chosen overlay (OQ #24) with neglect-proofing applied.
+- Hosted monitor's negative check: `/admin` and `/healthz` return 404 from the internet.
+
+**Releases and updates** (ENGINEERING.md §4, ADR 0011, ADR 0021):
+- CI: build, test, `govulncheck`, secret scan as required checks; release job writes binaries,
+  `SHA256SUMS`, `qmember-src.tar.gz` (with `vendor/`, built offline), the container image if
+  used, the APK, and the signed OTA bundle (signed outside CI or with a key CI can't read,
+  ADR 0021).
+- A documented install path and update ritual for the server (ADR 0012), and for the app
+  (OTA for JS, in-app updater or Obtainium for APKs).
+
+**Backups** (moved forward from M4 because printing is gated on them, ADR 0014):
+- Automated nightly backup: `VACUUM INTO` snapshot → host snapshot if available → restic to
+  the offsite target (OQ #5) → `forget` (no prune) → `backed_up_at` stamps → dead-man ping.
+- On-box healthcheck timer evaluating `/healthz` and pinging the dead-man service (ADR 0017).
+
+**First real print** (needs the domain live and a verified offsite backup):
 - [ ] `docs/ops/PRINT-CHECKLIST.md` device matrix executed in full — iOS Camera, 2 Android OEM
       cameras, 1 third-party scanner app, 1 old/cheap phone, real domain, final print size —
       **before gluing anything**, per `03-key-flows.md` §(b).
@@ -151,57 +238,14 @@ block on the domain being registered; the first physical print does).
 - [ ] One physically printed QR code, glued into a real album page, scanned and played back
       successfully.
 
-**M2 acceptance criteria (a + b combined):**
-- [ ] Golden QR + link-state matrix tests green in CI — matrix includes `/s/` share links,
-      expired and revoked shares.
-- [ ] `qmember check-printed` reports 0 failures against the live domain.
-- [ ] Print checklist passed once (first production run) and the procedure for every run after
-      is documented and followed.
-- [ ] At least one real memory, in a real group, has a printed and glued QR code.
-
----
-
-## M3 — Android capture and library
-
-**Goal:** the ergonomic upgrade over the browser upload page — record in-app, browse the
-library and QR codes offline, without ever becoming a dependency the archive relies on (per
-ADR 0013, "it holds no unique state — total app loss loses nothing").
-
-**Why after M1/M2, not before:** ADR 0008 and OQ #10 fix this build order explicitly — "the
-archive starts filling this month" via the browser page, and the app follows "as an ergonomic
-upgrade," not a prerequisite. Building the app first would mean testing the ingest pipeline
-against a moving target instead of a working system.
-
-**Scope** (`02-containers.md` §2.4, ADR 0013):
-- Kotlin + Compose scaffold, single module, minSdk 29 (confirm against OQ #11 — "day one of
-  app work, not before" — before writing the manifest), targetSdk 36, compileSdk 37.
-- CameraX video capture, MediaRecorder audio capture (microphone foreground service), Photo
-  Picker for existing files.
-- Room upload queue + WorkManager + pinned `tus-java-client`; resumable uploads matching the
-  server's tus contract from M1.
-- Device pairing via typed code (ADR 0015), opaque device token in Android Keystore.
-- **"Scan a printed code"** (ADR 0020 §6): decode-only scanner (ZXing core + CameraX, no Play
-  Services); recognises any `…/M|G/<27-char slug>` with a valid check character regardless
-  of host and opens it from the configured server; same screen accepts typed codes.
-- Create, list and revoke share links (ADR 0020 §5); client-side filter over title, people,
-  place and year on the synced list.
-- Library mirror: full-list-replace sync (no tombstones, no `?since=` protocol — ADR 0013).
-- "Safe to delete" affordance gated on `backed_up_at` from the server, never on mere ingest.
-- No-telemetry invariant, enforced by a CI dependency-allowlist check.
-- Distribution: GitHub Releases + Obtainium.
-
 **Acceptance criteria:**
-- [ ] Mid-PATCH disconnect resumes at the server-reported offset with a matching final hash
-      (the required test from ADR 0008, exercised via MockWebServer).
-- [ ] A backlog of existing clips (the "40-clip import" case ADR 0013 is sized against) uploads
-      via the app without hitting the 6 h/24 h foreground-service cap.
-- [ ] Local-copy delete option only appears once the server reports `backed_up_at`, verified by
-      test, not just by inspection.
-- [ ] APK dependency-allowlist CI check passes (no analytics/crash-reporting/telemetry SDK).
-- [ ] Signing key confirmed absent from CI (grep or secret-scan check, not a memory of having
-      removed it).
-- [ ] A printed code whose host is unknown to DNS (test fixture) is scanned by the app and
-      resolves via its slug.
+- [ ] The NAS serves every memory moved from the dev box; `qmember verify` reports 0
+      mismatches after the move.
+- [ ] The public viewer answers on the domain over HTTPS; the negative check passes.
+- [ ] One full release cut by CI and installed by following the written update ritual.
+- [ ] Nightly offsite backup has succeeded at least 7 nights in a row before the first print.
+- [ ] `qmember check-printed` reports 0 failures against the live domain.
+- [ ] At least one real memory, in a real group, has a printed and glued QR code.
 
 ---
 
@@ -212,11 +256,9 @@ number. This phase is "done" only when the annual drill has actually happened on
 end, on a scratch box — not when the scripts exist.
 
 **Scope** (`03-key-flows.md` §(d), (e); ADR 0011/0012/0017/0018/0019; `docs/ops/CALENDAR.md`):
-- Automated nightly backup: `VACUUM INTO` snapshot → btrfs read-only snapshot → restic to
-  Hetzner Storage Box (+ USB disk if plugged) → `forget` (no prune) → `backed_up_at` stamps →
-  dead-man ping.
-- `bootstrap.sh` (idempotent provisioning: packages, uid 2000, btrfs raid1, systemd units from
-  `deploy/`) and `update.sh` (manual, deliberate update ritual per ADR 0012) written and
+- The backup automation from M3, hardened: USB/plain-file legs, nightly metadata restore-to-scratch.
+- `bootstrap.sh` (idempotent provisioning for a plain Linux host: packages, uid 2000, btrfs raid1,
+  systemd units from `deploy/`; on a NAS, the Compose file plus a short host checklist) and `update.sh` (manual, deliberate update ritual per ADR 0012) written and
   installed via `config/host/`.
 - On-box healthcheck timer evaluating `/healthz` assertions (backup ages, `fs_degraded`,
   `domain_expires_days`, `offsite_repo_usage_pct`, `os_support_ends_days`, transcode backlog,
@@ -229,8 +271,6 @@ end, on a scratch box — not when the scripts exist.
   printed-code impact — `docs/ops/MIGRATION.md`).
 - Sandboxed transcode unit hardening (`media/` read-only, no network, syscall filter,
   `MemoryMax`/`CPUQuota` — ADR 0006 §9).
-- Secret scanning (gitleaks + push protection) as required CI checks, if the repo is public
-  (OQ #4).
 
 **Acceptance criteria — the annual drill's own definition of done** (verbatim from
 `03-key-flows.md` §(d), not paraphrased, because a partial drill is a false-confidence drill):
@@ -240,7 +280,7 @@ end, on a scratch box — not when the scripts exist.
    removed** (link state survived because it lives in sidecars, not the DB).
 4. `qmember regenerate` gap-fills derivatives; a full `--force regenerate` is timed once and
    published as the honest worst-case RTO.
-5. **A phone, on the tailnet with a split-DNS override, scans a physically printed QR code
+5. **A phone, on the private overlay with a split-DNS override, scans a physically printed QR code
    from a real album against the restored scratch box — and it plays and seeks.** This is the
    one step that cannot be faked or approximated; everything above it exists to make this step
    possible.
@@ -276,8 +316,7 @@ explicit that the project's 20-year claim is not honest until they exist:
   verified annually. `docs/OPEN-QUESTIONS.md` states this "blocks nothing technical — but the
   architecture's 20-year claim is dishonest until this has an answer, so it blocks calling the
   project 'done'." Treat it as a literal, non-negotiable acceptance criterion for the phase in
-  which the archive starts holding memories that matter (i.e., no later than M1 going live for
-  real).
+  which the archive starts holding memories that matter (i.e., no later than M3, when the archive gets its permanent home).
 - **The ranked survival list** (`docs/ops/CALENDAR.md`): keep the domain registered, confirm
   the offsite backup nightly, run one restore drill a year. Everything else in this roadmap
   makes the system better; these three keep it alive, forever, past the last milestone here.
@@ -288,5 +327,5 @@ explicit that the project's 20-year claim is not honest until they exist:
   named non-negotiable tests as each phase introduces the feature they cover — it is not a
   separate phase.
 - `docs/ops/CALENDAR.md`'s recurring items (nightly backup, monthly session, ~6-week USB
-  rotation) start as soon as there is a data root worth protecting, i.e., from M1, even before
-  M4 formalizes the automation.
+  rotation) start as soon as there is a data root worth protecting. On the dev box that is a manual
+  restic run after uploading anything you'd miss; M3 automates it.

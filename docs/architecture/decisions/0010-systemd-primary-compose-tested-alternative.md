@@ -2,6 +2,10 @@
 
 **Status:** proposed (revised 2026-08-18: the dual-wrapper decision is reversed)
 
+> **Amended 2026-12-12 by [ADR 0022](0022-portable-host-dev-first.md) §3:** development runs from source
+> (`go run`, no wrapper). Once the archive moves to a NAS, a thin container image becomes the maintained
+> production wrapper there; systemd stays the documented path for plain Linux hosts.
+
 ## Context
 
 `backend-stack.md` §9 put systemd first with a container as a documented option;

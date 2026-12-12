@@ -33,7 +33,7 @@ The portability story is the *explicit organizing principle* of the architecture
   planned migration".
 - **Slug design is brute-force-immune and density-measured**, uppercase alphanumeric QR mode,
   with a checksum char against typos in the human fallback
-  (`docs/architecture/decisions/0003-slug-128bit-uppercase-base32.md`).
+  (`docs/architecture/decisions/0003-slug-date-prefix-crockford-base32.md`).
 - **Domain lifecycle:** rolling top-up to registrar max (runway never <~9 years), prepaid
   balance + auto-renew, registrar lock, RDAP expiry monitoring at 120/90/60/30 days, two
   off-domain mailboxes, second person as registrar contact, registrar+expiry in the envelope

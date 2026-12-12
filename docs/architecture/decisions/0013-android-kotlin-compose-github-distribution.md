@@ -1,8 +1,13 @@
 # ADR 0013: Android app — Kotlin + Compose, boring architecture, GitHub Releases + Obtainium distribution
 
-**Status:** proposed (revised 2026-08-18: tombstoned `?since=` sync replaced by full-list
-sync; local-copy deletion gated on backup state, not ingest; no-telemetry invariant made
-explicit and CI-enforced)
+**Status:** superseded on 2026-12-12 by [ADR 0021](0021-android-app-expo-signed-ota.md).
+The owner wants the app updatable without reinstalling it (OPEN-QUESTIONS #13). A purely
+native app can only update by installing a new APK. ADR 0021 carries over the product
+decisions below that don't depend on the UI toolkit: full-list sync, backup-gated local
+deletion, the no-telemetry invariant, GitHub distribution and the Limited Distribution
+Account. Earlier history: proposed (revised 2026-08-18: tombstoned `?since=` sync replaced by
+full-list sync; local-copy deletion gated on backup state, not ingest; no-telemetry invariant
+made explicit and CI-enforced)
 
 ## Context
 

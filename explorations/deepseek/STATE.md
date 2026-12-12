@@ -106,7 +106,7 @@ here so the owner can ratify or reject each block rather than re-litigating the 
   path shape frozen forever (`docs/architecture/decisions/0002-own-the-printed-url-scheme.md:27-28,45-48`).
 - Slug: 128 random bits, RFC 4648 base32 unpadded uppercase (26 chars) + 1 checksum char =
   27; EC-Q; 4-module quiet zone; case and hyphens normalised before mux dispatch
-  (`.../0003-slug-128bit-uppercase-base32.md:16-21`).
+  (`.../0003-slug-date-prefix-crockford-base32.md:16-21`).
 - Every printed label also carries a human-readable fallback (hyphen-grouped code + checksum +
   bare-domain provenance line) (`0002:49-52`; `0003:20-21`).
 - Domain: short, non-identifying `.com/.net/.org`, scoped DNS API token, annual top-up back to

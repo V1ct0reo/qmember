@@ -1,0 +1,19 @@
+#!/bin/sh
+# Qmember pre-commit hook: block commits that contain secrets (ENGINEERING.md §4).
+# Installed with scripts/install-hooks.sh (sets core.hooksPath). Fails closed: if no
+# scanner is available the commit is refused. Bypass deliberately with `git commit --no-verify`.
+set -eu
+ROOT=$(git rev-parse --show-toplevel)
+IMAGE="ghcr.io/gitleaks/gitleaks:v8.21.2@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46"
+
+if command -v gitleaks >/dev/null 2>&1; then
+  exec gitleaks git "$ROOT" --pre-commit --staged --config "$ROOT/.gitleaks.toml" --redact --no-banner -v
+elif command -v docker >/dev/null 2>&1; then
+  # The staged scan needs the index, so the repo is mounted read-write but nothing is changed.
+  exec docker run --rm -v "$ROOT":/repo -w /repo "$IMAGE" \
+    git /repo --pre-commit --staged --config /repo/.gitleaks.toml --redact --no-banner -v
+else
+  echo "pre-commit: neither gitleaks nor docker found; refusing to commit unscanned changes." >&2
+  echo "Install gitleaks (https://github.com/gitleaks/gitleaks) or docker, or use --no-verify knowingly." >&2
+  exit 1
+fi

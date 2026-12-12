@@ -14,12 +14,13 @@ It is a personal/family project, not a product: one admin, a small circle of vie
 design that optimizes for **longevity and one-person maintainability** over features. See
 `docs/BRIEF.md` for the full brief.
 
-**Project status: architecture drafted and revised after a review round (2026-10-31) — see
-[`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md).** No product code exists yet. All 20 ADRs
-below are recorded as `proposed`: they are the architect's recommendation, not yet the owner's
-sign-off (ADR 0020 follows explicit owner direction). Server code starts once OQ #13 (Go) and
-OQ #4 (repo visibility) are answered (`docs/ROADMAP.md` M0); the other questions gate later
-steps — see `STATUS.md` for what's next.
+**Project status (2026-12-12): planning, first owner decisions recorded. No product code
+yet.** Decided: Go server and an independent app stack (OQ #13), public repo (OQ #4), Apache-2.0
+(OQ #18), slugs with a readable date (OQ #19). ADRs 0003 and 0004 are `accepted`; the other 20
+are `proposed`. The next step is a development state: the server running from source on a
+modest Ubuntu box, with an Android app that connects to it (`docs/ROADMAP.md` M1). Production
+hosting moves to a NAS later (ADR 0022). Open questions: [`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md);
+what's next: `STATUS.md`.
 
 ---
 
@@ -59,13 +60,14 @@ The shape that follows:
 
 - **`qmember`** — a single static Go binary (stdlib `net/http`, `html/template`,
   `modernc.org/sqlite`, embedded `tus/tusd`, vendored QR encoder). No web framework, no SPA.
-  Runs as two systemd units: a **public, GET-only viewer plane** (`/m/<slug>`, `/g/<slug>`,
+  In production it runs as two processes (systemd units or containers): a **public, GET-only viewer plane** (`/m/<slug>`, `/g/<slug>`,
   share links `/s/<token>`, the typed-code page `/c`, media bytes, behind Caddy) and a
-  **Tailscale-only admin plane** (`/admin`, `/api/v1`, uploads, `/healthz`), separated by
+  **private-network-only admin plane** (`/admin`, `/api/v1`, uploads, `/healthz`; NetBird in this homelab), separated by
   socket binding *and* process, so a proxy misconfiguration cannot expose the admin surface
   and an admin-side failure cannot take the viewer down. `qmember serve --viewer-only` runs
   the viewer from a bare data copy — the resurrection path.
-- **Printed codes**: the QR code holds a real link (`HTTPS://<domain>/M/<SLUG>`) that opens in
+- **Printed codes**: the QR code holds a real link (`HTTPS://<domain>/M/20261212-7Q2M9XHP4RT0M`:
+  the memory's date, 60 random bits, a check character; [ADR 0003](docs/architecture/decisions/0003-slug-date-prefix-crockford-base32.md)) that opens in
   any phone's browser with no app. The **slug is the identity**, the domain is its best-known
   address: any Qmember server holding the data resolves any printed slug, the owner's app
   resolves scanned codes by slug even if the printed domain is gone, and anyone can type the
@@ -75,17 +77,23 @@ The shape that follows:
   a JSON sidecar per memory (schema in [`docs/architecture/sidecar-schema.md`](docs/architecture/sidecar-schema.md)),
   a human-readable `INDEX.csv`/`INDEX.html`, and SQLite as a **rebuildable index only** — link
   state, the printed slug, and every fact needed to recover live in the sidecars, not the DB.
-- **Android app** — Kotlin + Jetpack Compose, minSdk 29: record video/audio or upload existing
-  files, browse the library, view QR codes, scan a printed code, create share links. It holds
-  no unique state and is never load-bearing; losing the app loses nothing. A **plain browser upload page ships first** and remains the permanent, app-free
-  hedge (`/admin/upload`, tailnet-only).
-- **Network**: public HTTPS for the viewer plane only; the admin/upload plane is
-  Tailscale-only. No login form or POST endpoint exists on the public surface at all.
-- **Storage & backup**: btrfs raid1 on the box (bit-rot self-healing), restic to a Hetzner
+- **Android app**: React Native + Expo (TypeScript), with **signed over-the-air updates served
+  by the Qmember server itself** and a small native module for large background uploads
+  ([ADR 0021](docs/architecture/decisions/0021-android-app-expo-signed-ota.md)). It records
+  video/audio or uploads existing files, browses the library, shows QR codes, scans printed
+  codes and creates share links. It holds no unique state and is never load-bearing; losing
+  the app loses nothing. A **plain browser upload page** (`/admin/upload`, private network only)
+  is the permanent, app-free hedge.
+- **Network**: public HTTPS for the viewer plane only; the admin/upload plane is reachable
+  only over the private overlay network. No login form or POST endpoint exists on the public surface at all.
+- **Storage & backup**: the server needs only POSIX files, so redundancy comes from the host
+  (btrfs raid1 on a self-built box, the NAS's own mirror later; [ADR 0022](docs/architecture/decisions/0022-portable-host-dev-first.md)), restic to a Hetzner
   Storage Box with provider-side snapshots as the immutability layer, a rotated local USB
   disk, and a quarterly plain-file copy at a relative's house that needs no software to read.
   Full 3-2-1(-plus) design: [`docs/architecture/decisions/0011-backup-restic-snapshots-plain-leg.md`](docs/architecture/decisions/0011-backup-restic-snapshots-plain-leg.md).
-- **Runtime**: systemd only, no containers, no Kubernetes, no observability stack. Updates are
+- **Runtime**: from source (`go run`) during development; in production systemd units on a
+  plain Linux host or one thin container image on a NAS. The data root is the unit of
+  portability: copy it and the archive moves (ADR 0022). No Kubernetes, no observability stack. Updates are
   **manual and deliberate**, never automatic, with forward-only expand/contract schema
   migrations. Monitoring is two hosted, fail-safe external services (uptime monitor +
   Healthchecks.io dead-man switches) — no self-hosted monitoring server.
@@ -125,17 +133,20 @@ Qmember/
 │   ├── web/                      # html/template pages + one external stylesheet (CSP: no inline)
 │   ├── vendor/                   # committed — no module proxy dependency in 2040 (ADR 0004)
 │   └── testdata/                 # golden-QR fixtures (example.invalid only), per-schema-version DB fixtures
-├── android/                      # single Gradle module, Kotlin + Compose (ADR 0013)
+├── app/                          # Expo / React Native (TypeScript) + local Kotlin upload module (ADR 0021)
 ├── deploy/                       # authoritative source for on-box config (installed by bootstrap.sh)
 │   ├── bootstrap.sh               # idempotent provisioning: packages, uid 2000, btrfs, units, timers
 │   ├── update.sh                  # manual update ritual (ADR 0012)
-│   ├── systemd/                   # unit + timer files
+│   ├── systemd/                   # unit + timer files (plain Linux host)
+│   ├── container/                 # Dockerfile + compose.yaml (NAS, from M3; ADR 0022)
 │   ├── Caddyfile
 │   ├── restic-excludes.txt
 │   ├── ddns/                       # DDNS updater script
 │   └── wireguard-fallback.conf
 ├── docs/                         # architecture, ADRs, ops runbooks, research, reviews (see below)
-├── .github/workflows/            # CI: server (Go) and app (Gradle) as separate jobs
+├── .github/workflows/            # CI: secret scan (exists), server (Go) and app (Expo/Gradle) as separate jobs
+├── scripts/hooks/                # pre-commit secret scan (exists; install with scripts/install-hooks.sh)
+├── LICENSE                       # Apache-2.0
 ├── README.md
 └── STATUS.md
 ```
@@ -158,7 +169,7 @@ Qmember/
 | [`docs/architecture/02-containers.md`](docs/architecture/02-containers.md) | Containers/components: the qmember binary, data root, Caddy, Android app, backup plane, monitoring, CI/release plane, what's deliberately absent. |
 | [`docs/architecture/03-key-flows.md`](docs/architecture/03-key-flows.md) | Sequence-level walkthroughs: upload, group+print, viewer playback, backup+restore, hardware migration, software update. |
 | [`docs/architecture/sidecar-schema.md`](docs/architecture/sidecar-schema.md) | The frozen JSON sidecar schema — the real system of record. |
-| [`docs/architecture/decisions/`](docs/architecture/decisions/) | 20 ADRs (0001–0020), each a settled-as-proposed decision with context and consequences. |
+| [`docs/architecture/decisions/`](docs/architecture/decisions/) | 22 ADRs (0001–0022), each a decision with context and consequences; 0003 and 0004 accepted, 0013 superseded by 0021, the rest proposed. |
 | **Research** (inputs, superseded by architecture where they conflict) | |
 | [`docs/research/existing-solutions.md`](docs/research/existing-solutions.md) | Why Immich/PhotoPrism/Nextcloud/SaaS were rejected. |
 | [`docs/research/backend-stack.md`](docs/research/backend-stack.md) | Server language/stack evaluation. |
@@ -181,4 +192,5 @@ near-term work in `docs/ROADMAP.md` and `STATUS.md`.
 
 ## License
 
-Not yet decided — `docs/OPEN-QUESTIONS.md` #18 (recommendation: Apache-2.0 if public, with #4).
+[Apache-2.0](LICENSE) (OPEN-QUESTIONS #18, decided 2026-12-12). The license covers the code
+only. Memories never enter this repository.

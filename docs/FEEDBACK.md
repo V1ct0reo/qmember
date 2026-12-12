@@ -17,9 +17,34 @@ _answers to `OPEN-QUESTIONS.md` and inline annotations on the kickoff docs._
 
 Folded into ADR 0020 (proposed, owner direction 2026-10-31) and the amendments listed in STATUS.md (2026-10-31).
 
+2026-12-12 — owner direction on process, hosting and portability (given in chat):
+
+- Work continues on the planning branch (plan/review-round-1) until the open decisions needed before implementation are settled. Then one pull request carries everything from planning that should persist into main; implementation happens on separate branches from there.
+- Exploration branches may be deleted if they hold nothing that is not already in the plan (verified identical; deleted). General branch cleanup wanted (master renamed to main).
+- The server will first be hosted (at least for testing) on this Ubuntu machine, which is limited in resources and disk space. The whole homelab is planned to move to a proper NAS later, so portability of the system and its data is a real concern and should shape the architecture (ADR 0022).
+- Start with a development state: the server runs from source, and an Android app can connect to it. Refinement follows. CI, maybe CI/CD, production-like deployment with a clean install and update path, and data export/import come later.
+
 ## Answers to open questions
 
-_None yet._
+### Q4. GitHub repository visibility (server and app)
+**Status:** answered · _updated 2026-12-12_
+
+Public — this is a good project to start publishing with. Condition: secret cleansing and protection must actually be in place before the first push (not just planned). Implemented on plan/review-round-1: gitleaks config + pre-commit hook (fail-closed) + CI secret scan pinned by digest; full-history scan clean (16 commits). Remaining before the first push: the publishing checklist in ENGINEERING.md §4 (author email / history rewrite decision, GitHub push protection + branch protection when the repo is created).
+
+### Q13. Accept Go on the server (Kotlin stays on Android)?
+**Status:** answered · _updated 2026-12-12_
+
+Server and Android app must be independent of each other in tech stack and language; choose what is adequate for each. Go for the server is fine (ADR 0004, accepted). For the app: strongly wants a way to update the app (logic/UI) without reinstalling it — e.g. React Native's over-the-air updates or a wrapped web UI — while staying secure, because the app needs file-system access and camera/microphone. Owner is not an Android expert; the architect picks the stack (ADR 0021).
+
+### Q18. License
+**Status:** answered · _updated 2026-12-12_
+
+Must stay open source; no strong preference on details. Apache-2.0 is fine. LICENSE added.
+
+### Q19. What is a slug — opaque or meaningful?
+**Status:** answered · _updated 2026-12-12_
+
+Keep a readable part: the date (year, month, day) followed by an auto-generated identifier that fits the character budget and leaves enough room for individual references. Not worried about the date leaking or making codes guessable, as long as the generated part tells nothing. Architect to design the length against how many memories one system holds and what is feasible to print. Result: YYYYMMDD- + 12 random Crockford base32 chars (60 bits) + 1 check char (ADR 0003, accepted).
 
 ## Annotations on documents
 

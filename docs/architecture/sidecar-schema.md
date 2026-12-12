@@ -23,7 +23,7 @@ Lives at `media/YYYY/MM/<ULID>/memory.json`, written **after** the media file is
 |---|---|---|---|
 | `schema` | string | ✔ | Exactly `"qmember/memory/v1"`. Readers reject unknown majors; unknown *extra fields* are always ignored (that is how v1.x additions stay compatible). |
 | `id` | string | ✔ | ULID; equals the directory name. |
-| `slug` | string | ✔ | The printed capability slug, uppercase RFC 4648 base32 + Luhn-mod-32 check char (ADR 0003). **The identity of every printed code for this memory, whatever host the QR names (ADR 0020). This field is why total DB loss cannot orphan a printed QR.** |
+| `slug` | string | ✔ | The printed capability slug, `YYYYMMDD-` + 12 random Crockford base32 characters + Luhn-mod-32 check char, e.g. `20261212-7Q2M9XHP4RT0M` (ADR 0003). Re-minted when the date is corrected, until first printed; frozen from then on. **The identity of every printed code for this memory, whatever host the QR names (ADR 0020). This field is why total DB loss cannot orphan a printed QR.** |
 | `sha256` | string | ✔ | Hex SHA-256 of `original.<ext>`, computed client-side, verified at finalise. |
 | `original_file` | string | ✔ | Relative filename of the master, e.g. `"original.mp4"`. Extension is **server-derived from ffprobe**, never from the client filename (content-type hardening, ADR 0006). |
 | `original_filename` | string | – | The client's filename, kept as metadata only. Never used to derive extension or Content-Type. |
@@ -86,7 +86,7 @@ or
 {
   "schema": "qmember/memory/v1",
   "id": "01J5AXQ8ZCHDHYX5NRE9A4DJY8",
-  "slug": "JYJTORGZDXOHLSYTT62HEE2R46V",
+  "slug": "20260817-7Q2M9XHP4RT0Z",
   "sha256": "9f2c1a…64 hex chars…b7e0",
   "original_file": "original.mp4",
   "original_filename": "PXL_20260817_190412.mp4",
@@ -111,8 +111,9 @@ or
 }
 ```
 
-The slug is valid: its check character `V` is the Luhn-mod-32 value of the first 26
-characters (ADR 0003 test vectors). ULIDs use Crockford base32 (no `I`, `L`, `O`, `U`).
+The slug is valid: its date matches `recorded_at`, and its check character `Z` is the
+Luhn-mod-32 value of the 20 date+random symbols (ADR 0003). ULIDs use the same Crockford
+base32 alphabet (no `I`, `L`, `O`, `U`).
 
 ## 2. `group.json` — `qmember/group/v1`
 
@@ -146,7 +147,7 @@ these files.
 |---|---|---|---|
 | `schema` | string | ✔ | `"qmember/label/v1"` |
 | `id` | string | ✔ | ULID; equals the directory name. |
-| `encoded` | string | ✔ | The **exact** string in the QR code, byte for byte, e.g. `"HTTPS://QMB.DE/M/JYJTORGZDXOHLSYTT62HEE2R46V"`. |
+| `encoded` | string | ✔ | The **exact** string in the QR code, byte for byte, e.g. `"HTTPS://QMB.DE/M/20260817-7Q2M9XHP4RT0Z"`. |
 | `host` | string | ✔ | The host part of `encoded` — every host ever printed must stay resolvable (ADR 0020 §2). |
 | `target` | object | ✔ | `{"scope": "memory"\|"group", "slug": "…", "id": "<ULID>"}` |
 | `manifest` | array of string | – | For group labels: member slugs at print time. Lets the admin UI show "added since this was printed". |

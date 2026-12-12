@@ -8,6 +8,12 @@ processes / two systemd units** of the same binary, so an admin bind failure can
 public viewer down — the viewer unit doubles as the `--viewer-only` resurrection mode,
 ADR 0020)
 
+> **Amended 2026-12-12 by [ADR 0022](0022-portable-host-dev-first.md) §4:** the private network is not
+> assumed to be Tailscale (this homelab runs NetBird; OPEN-QUESTIONS #24). The fail-closed bind rule is
+> unchanged. `tailscale cert`, MagicDNS and key-expiry steps below apply only if Tailscale is chosen;
+> otherwise admin TLS comes from a DNS-01 certificate. In development (ADR 0022 §3) both planes run in one
+> process and the admin plane speaks plain HTTP over the overlay.
+
 ## Context
 
 The two planes have opposite requirements: a relative scanning paper in 2046 will not install

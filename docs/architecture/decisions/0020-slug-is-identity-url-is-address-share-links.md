@@ -32,17 +32,18 @@ may add convenience but must never be load-bearing.
 
 ### 1. Identity: the slug
 
-- The slug (128 bits, RFC 4648 base32, 26 chars + 1 Luhn-mod-32 check char: ADR 0003) is
+- The slug (`YYYYMMDD-` + 60 random bits in Crockford base32 + 1 Luhn-mod-32 check char,
+  e.g. `20261212-7Q2M9XHP4RT0M`: ADR 0003) is
   the permanent identity of a memory or group. It lives in the sidecar (ADR 0005), so it
   survives total DB loss.
 - **A printed code is fully identified by its slug.** Whatever host appears in the QR code,
   any Qmember server holding the data can resolve the slug.
 - A decoded QR string is recognised as a Qmember code purely by shape:
-  `^HTTPS?://[^/]+/(M|G)/([A-Z2-7]{27})$` after uppercasing and stripping hyphens, **plus a
-  valid check character**. The host is not part of the match. That rule is frozen alongside
+  `^HTTPS?://[^/]+/(M|G)/([0-9]{8})-?([0-9A-HJKMNP-TV-Z]{13})$` after uppercasing, **plus a
+  valid check character** (ADR 0003). The host is not part of the match. That rule is frozen alongside
   the URL path shape (ADR 0002) and is written into `ARCHIVE-README.txt`.
-- Slugs are deliberately **opaque**: no date, name or meaning. The reasoning is in
-  ADR 0003; the owner's confirmation is OPEN-QUESTIONS #19.
+- Slugs carry **a readable date and nothing else**: no name, place or title (owner decision
+  2026-12-12, OPEN-QUESTIONS #19; reasoning and guessing budget in ADR 0003).
 
 ### 2. Address: the printed host is a best guess, and a permanent commitment
 
@@ -61,9 +62,9 @@ may add convenience but must never be load-bearing.
   owner intends to keep forever (ADR 0002 lifecycle), and use temporary hosts for share
   links and test prints only. The mechanisms in this ADR work either way: `printed_hosts`
   and the ledger track whatever was printed.
-- Domain length is a label-size cost, not a hard limit (ADR 0003 density table): hosts of up
-  to 9 characters fit QR version 3, up to 29 fit version 4 (about 2 mm wider at the same
-  module size).
+- Domain length is a label-size cost, not a hard limit (ADR 0003 density table): with the
+  22-character dated slug, hosts of up to 14 characters fit QR version 3, up to 34 fit
+  version 4 (about 2 mm wider at the same module size).
 
 ### 3. Resolution paths for a printed code, ordered by how much still works
 
@@ -77,7 +78,7 @@ may add convenience but must never be load-bearing.
 ### 4. The typed-code route `/c` (public viewer plane)
 
 - `GET /c` shows one input and one button. `GET /c?code=<typed>` normalises the input
-  (uppercase, strip hyphens and spaces, map `0`→`O` and `8`→`B`, which base32 never contains),
+  (uppercase, strip hyphens and spaces, map the Crockford look-alikes `O`→`0` and `I`/`L`→`1`),
   validates the check character, and answers `303` to `/M/<SLUG>` or `/G/<SLUG>`.
   Unknown or invalid codes get the friendly "this code looks mistyped" page. The rate limit
   on slug misses applies (ADR 0007). `/c` resolves memory and group slugs only, never share
@@ -91,7 +92,8 @@ may add convenience but must never be load-bearing.
 ### 5. Share links: separate, revocable, allowed to expire, not durable
 
 - Created from the app or the admin UI for one memory or one group: `HTTPS://<SHARE-HOST>/S/<TOKEN>`,
-  where the token is a separate 128-bit random value in the same format as a slug. **The
+  where the token is a separate random value (24 Crockford characters = 120 bits + check, no
+  date: ADR 0003). **The
   printed slug is never sent as a share link**, so revoking or expiring a share never
   touches a glued label.
 - **Who created it is recorded:** each share stores the creating device (or `admin`).

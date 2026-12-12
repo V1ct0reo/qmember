@@ -47,7 +47,7 @@ Practically everything structural. The spine:
   registration, RDAP monitoring, registrar in the succession envelope
   (`docs/architecture/decisions/0002-own-the-printed-url-scheme.md:33-53`).
 - **Slug = 128-bit uppercase base32 + checksum**; whole URL uppercased; resolver
-  case/hyphen-normalises (`docs/architecture/decisions/0003-slug-128bit-uppercase-base32.md:14-21`).
+  case/hyphen-normalises (`docs/architecture/decisions/0003-slug-date-prefix-crockford-base32.md:14-21`).
 - **Go single static binary** (pending owner sign-off, OQ #13)
   (`docs/architecture/decisions/0004-go-single-static-binary.md:14-31`).
 - **Filesystem + JSON sidecars = system of record; SQLite rebuildable index; link state lives

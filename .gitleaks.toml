@@ -1,0 +1,27 @@
+# gitleaks configuration for Qmember (ENGINEERING.md §4).
+# Runs in CI on every push/PR over the full history, and locally as a pre-commit hook
+# (scripts/hooks/pre-commit). Default rules plus project-specific ones.
+
+title = "qmember"
+
+[extend]
+useDefault = true
+
+# Signing keys, keystores and env files must never be committed, whatever their content.
+[[rules]]
+id = "qmember-secret-file"
+description = "Secret-bearing file committed (keystore, env file, private key file)"
+path = '''(?i)(\.jks|\.keystore|\.p12|keystore\.properties|(^|/)\.env(\.[a-z]+)?|secrets\.env)$'''
+
+# The OTA update signing key (ADR 0021) is PEM; the default rules cover PEM private keys,
+# this one also catches the expo-updates private-key file by name.
+[[rules]]
+id = "qmember-update-signing-key"
+description = "OTA update signing private key file"
+path = '''(?i)(^|/)(private-key|update-signing.*)\.pem$'''
+
+[allowlist]
+description = "Documentation placeholders"
+regexes = [
+  '''example\.invalid''',
+]

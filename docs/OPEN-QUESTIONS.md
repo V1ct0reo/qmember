@@ -6,6 +6,13 @@ durability/security/simplicity review pass — several questions narrowed or ans
 **Revised 2026-10-31** after the three-way review round (`explorations/`) and the owner's
 direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added**. Numbers
 #1–#17 are unchanged.
+**Revised 2026-12-12** with the owner's first answers (`docs/FEEDBACK.md`): **#4, #13, #18 and
+#19 are decided**; #10 is superseded by the owner's "server from source + app first" direction;
+#7 and #9 now describe the eventual NAS, not the dev box (ADR 0022); **#23–#25 added**.
+
+**Answered so far:** #4 public · #13 Go server, independent app stack · #18 Apache-2.0 ·
+#19 date + random slug. **Needed before M1 code:** #25 (confirm the app stack, ADR 0021).
+Everything else gates later milestones; see each entry's "Blocks".
 
 Each entry: the question, the options, the architect's recommendation, and what is blocked
 until it is answered. Everything not listed here is settled (as *proposed*) in
@@ -72,6 +79,9 @@ architecture it does not — ADR 0017).
 
 ## 3. Confirm the exposure split: public viewer plane, Tailscale-only admin/upload plane
 
+> **Note 2026-12-12:** the split stands, but the private network is no longer assumed to be
+> Tailscale. This homelab runs NetBird. See #24.
+
 **Question.** Do you accept (i) public HTTPS exposure of the read-only, unguessable-link
 viewer surface, and (ii) that uploading from your phone requires the Tailscale app (exempted
 from battery optimisation), with uploads pausing when the tunnel is down?
@@ -88,6 +98,11 @@ public plane being **GET-only** (now literally true — the PIN POST was cut, AD
 If you choose (b), ADR 0009 and the hardening plan must be rewritten before any code.
 
 ## 4. GitHub repository visibility (server and app)
+
+> **Decided 2026-12-12 (owner): (a) public**, on the condition that secret protection is
+> *actually in place* before the first push. Done on the planning branch: gitleaks config,
+> fail-closed pre-commit hook, CI secret scan pinned by digest, clean full-history scan. The
+> remaining steps are the publishing checklist in `ENGINEERING.md` §4.
 
 **Question.** Public or private repos?
 
@@ -165,6 +180,10 @@ Qmember skills; other legs already provide self-healing.
 
 ## 7. Two disks in the box — confirm (filesystem itself is decided)
 
+> **Re-scoped 2026-12-12 (ADR 0022):** this now describes the eventual **NAS** (#23), not
+> the dev box, which has one disk and says so in `/healthz`. It gates the production
+> milestone (M3), not M1.
+
 **Question.** The filesystem choice is no longer open: **btrfs raid1, decided in ADR 0018**
 (in-tree, survives unattended kernel updates; ZFS's DKMS failure mode is disqualifying for a
 neglect-tolerant box; degradation is now monitored and the disk-failure procedure drilled).
@@ -206,6 +225,10 @@ memory" a real requirement, and what does the person holding the paper see after
 
 ## 9. Storage budget (~2× for web copies) AND the CPU requirement
 
+> **Re-scoped 2026-12-12 (ADR 0022):** (iii) is now a requirement on the NAS (#23). The dev
+> box's i5-6300U has Skylake Quick Sync (H.264 encode, 8-bit HEVC decode), which is enough to
+> exercise the pipeline. Transcoding defaults to off in development.
+
 **Question.** (i) Is up to ~2× storage for H.264/AAC web copies of non-universal originals
 acceptable — noting these copies are now **backed up** (they are the 2046 decodability hedge,
 ADR 0005)? (ii) Should the app ever cap capture below device maximum? (iii) **New: is
@@ -221,6 +244,12 @@ slightly-worse-encoder quality, which is the right trade for a *derived* copy (A
 **Blocks.** Box purchase, disk sizing for box and backup targets, the app's capture defaults.
 
 ## 10. Confirm build order and the app strategy: browser upload page first, native app second, no PWA capture
+
+> **Superseded 2026-12-12 (owner direction):** the first milestone is a development state
+> where the server runs from source **and an Android app connects to it** (ROADMAP M1). The
+> browser upload page still ships (M2) and stays the permanent app-free hedge; it is no
+> longer the first ingest path. PWA capture stays rejected (ADR 0021 explains why a WebView
+> app is not a PWA).
 
 **Question.** Accept that v1 ingest is the tailnet-only browser upload page, with the Android
 app following as an ergonomic upgrade — and that a capture PWA is rejected?
@@ -255,6 +284,11 @@ identity model until it is real.
 
 ## 13. Accept Go on the server (Kotlin stays on Android)?
 
+> **Decided 2026-12-12 (owner):** the server and the app are **independent** in stack and
+> language, each chosen on its own merits. **Go for the server** (ADR 0004, accepted). The app
+> must be **updatable without reinstalling** (over-the-air), securely, because it holds
+> camera, microphone and file access. The architect's choice is ADR 0021; confirming it is #25.
+
 **Question.** Two languages in the repo, or Kotlin everywhere?
 
 **Recommendation.** **Accept Go** (ADR 0004). The one-language argument buys ~10 duplicated
@@ -264,6 +298,12 @@ deployment ADRs get reworked.
 **Blocks.** All server code; this is the first commit's decision.
 
 ## 14. Register the free Limited Distribution Account when it opens globally?
+
+> **Update 2026-12-12 (research for ADR 0021):** verification has been enforced since
+> 2026-09-30 in four countries, with the global rollout in 2027. The free limited distribution
+> account needs no ID and covers **up to 50 devices** (each authorised by QR code or link). It
+> matters for every APK install, including the in-app updater; OTA JS updates are unaffected.
+> Recommendation unchanged: register before the 2027 rollout reaches Germany.
 
 **Question.** Google's developer verification hits non-Play distribution globally in 2027.
 Register proactively, or rely on the per-device advanced flow?
@@ -322,6 +362,8 @@ has an answer, so it blocks calling the project "done".
 
 ## 18. License (added 2026-10-31)
 
+> **Decided 2026-12-12 (owner): (a) Apache-2.0.** It must stay open source. `LICENSE` added.
+
 **Question.** Under which license is the source published? `ROADMAP.md` M0 requires
 "visibility and license decided" and the README said the license was tracked under #4, but
 #4 only asked about visibility.
@@ -338,6 +380,13 @@ free to use the code without asking anyone. Licensing the *code* says nothing ab
 **Blocks.** The first push of a public repository (with #4).
 
 ## 19. What is a slug — opaque or meaningful? (added 2026-10-31)
+
+> **Decided 2026-12-12 (owner): a readable date + a generated identifier.** Designed in
+> ADR 0003 (accepted): `YYYYMMDD-` + 12 random Crockford base32 characters (60 bits) + 1
+> check character, e.g. `20261212-7Q2M9XHP4RT0M`. The date is the memory's recorded date (zeros
+> for unknown month/day) and can be corrected until the first print. Labels get *smaller*
+> than with the old opaque slug for 10–14-character domains. The options below are kept
+> for the record.
 
 **Question.** Should the identifier inside a printed code be random characters nobody can
 interpret, or should it carry meaning (a date, an album number, a name)?
@@ -410,3 +459,67 @@ the project. The schema's additive rule keeps the door open cheaply: an optional
 for audio ("narrated photo") is the most likely first extension.
 
 **Blocks.** Nothing in M1–M2; the ffprobe whitelist stays as is.
+
+---
+
+## 23. The NAS: which one, and when? (added 2026-12-12)
+
+**Question.** The archive starts on the Ubuntu dev box (ADR 0022) and moves with the homelab
+to a NAS. Which NAS, running which OS, and roughly when?
+
+**What Qmember needs from it.** A Linux-based OS that runs containers (Docker/Compose); redundant
+storage the NAS manages itself (two-disk mirror minimum, #7); an x86 CPU with Intel Quick Sync
+(N100 class or newer, #9) and `/dev/dri` passthrough to containers; a stable LAN address and
+the private overlay (#24). Snapshots are welcome but not required.
+
+**Options.** (a) Synology (DSM, Container Manager, btrfs/SHR). Easy, but recent models
+restrict third-party disks and some lack Quick Sync. (b) **TrueNAS Community (SCALE)** on an
+N100/N305-class box: ZFS mirror, Docker apps, no vendor lock. (c) Unraid. (d) A plain Debian
+mini-PC with two disks: exactly ADR 0018's recipe and systemd units.
+
+**Recommendation.** **(b) or (d)**, whichever suits the rest of the homelab. Both are open and
+have no vendor disk lock, and both handle hardware transcoding. Qmember works on any of the
+four because of ADR 0022. This question is about the homelab, not about Qmember.
+
+**Blocks.** The production milestone (M3): container vs systemd wrapper, storage adapter, and
+disk sizing (#9). Nothing in M1–M2.
+
+## 24. Private network for the admin plane: NetBird, Tailscale or plain WireGuard? (added 2026-12-12)
+
+**Question.** ADR 0009 was written for Tailscale. This homelab already runs **NetBird**.
+Which overlay carries the admin plane and the app's uploads long-term?
+
+**Options.** (a) **NetBird** (already installed; WireGuard-based; self-hostable management).
+(b) Tailscale (ADR 0009 as written, including `tailscale cert`). (c) Plain WireGuard (one
+static peer per device; zero third-party services, more manual).
+
+**Recommendation.** **(a) NetBird** for now: one overlay in the homelab, not two. Apply ADR
+0009's neglect-proofing in NetBird terms: no login expiry for the server peer, access
+policies limiting the admin port to the owner's devices, and the plain-WireGuard break-glass
+config. Admin TLS then comes from a DNS-01 certificate for an admin hostname (ADR 0022 §4).
+If the NetBird management server is self-hosted on the same box, note it: losing that box
+also loses overlay management. The break-glass path covers this.
+
+**Blocks.** Production admin TLS and the app's release-build network policy (M3). Development
+uses NetBird as-is.
+
+## 25. Confirm the app stack: React Native + Expo with signed, self-hosted OTA updates (added 2026-12-12)
+
+**Question.** Following #13, the architect chose the Android stack in **ADR 0021**: React Native
++ Expo (TypeScript), with over-the-air updates of the app's JavaScript served by **your own
+server**, signed with a key that never lives on that server. A small native Kotlin module
+handles the multi-gigabyte background uploads. Native-layer changes (new permissions, new
+native modules) still need a new APK, which an in-app updater installs from your server.
+Accept?
+
+**Options.** (a) As ADR 0021; (b) Capacitor (a web app in a WebView) with self-hosted live
+updates; (c) native Kotlin/Compose (ADR 0013) with only the in-app APK updater, no OTA.
+
+**Recommendation.** **(a)**. In short: it's the only option that updates logic *and* UI over the air
+while keeping first-class camera, audio and upload modules. Updates are signed on your machine,
+so even a compromised server can't push code. The permission list is fixed in the APK and checked
+in CI, so an update can't widen it. Fallback, if maintenance churn ever outweighs OTA: (c). Details
+and sources: ADR 0021, `docs/research/android-ota-updates.md`.
+
+**Blocks.** App scaffolding, the first app commit in M1.
+

@@ -1,6 +1,8 @@
 # ADR 0004: Server in Go — one static binary, stdlib only, no frameworks
 
-**Status:** proposed (owner sign-off requested: Go on server vs Kotlin everywhere — OPEN-QUESTIONS #13)
+**Status:** accepted (owner decision 2026-12-12, OPEN-QUESTIONS #13: the server and the
+Android app are **independent** in stack and language, each chosen on its own merits. The
+server is Go; the app is chosen separately in ADR 0021.)
 
 ## Context
 
@@ -28,10 +30,20 @@ the box is a second runtime to patch for 20 years.
   dropped in the revision pass as speculative machinery for a layout ADR 0005 freezes; if the
   layout ever must change, write the resumable subcommand then.)
 
+### Independence from the app (added 2026-12-12)
+
+- The only contract between server and app is the versioned HTTP API (`/api/v1`, JSON) plus
+  the update-bundle endpoint (ADR 0021). It is written down as `docs/architecture/api.md`
+  (an OpenAPI file once the endpoints exist) and tested from the server side. Neither side
+  imports the other's code or build tooling, so either can be rewritten alone.
+- Development runs straight from source: `go run ./cmd/qmember serve --plane=all
+  --data <dir>` (ADR 0022). Production builds the same code into the static binary.
+
 ## Consequences
 
-- Two languages in the repo (Go server, Kotlin app). Accepted trade for a runtime-free server.
-- Fallback if the owner rejects Go: Ktor + SQLite; deployment conclusions (static binary,
-  scratch-thin images) would need rework — hence the sign-off request.
+- Two languages in the repo (Go server, TypeScript app per ADR 0021). Accepted: the API
+  surface is ~15 endpoints, and a runtime-free server matters more than one language.
+- A static binary with one config path and one data root is also what keeps the server
+  portable between this dev box, a future NAS and a resurrection machine (ADR 0022).
 - Framework-less HTTP means we own routing edge cases; the case-normalising middleware and
   its tests (ADR 0003) are the known sharp edge, handled explicitly.

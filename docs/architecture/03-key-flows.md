@@ -47,8 +47,8 @@ Phone (app)                          qmember (admin listener, tailnet-only, TLS)
   |                                     |    a. fsync(temp in var/incoming/)
   |                                     |    b. rename(2) -> media/YYYY/MM/<ULID>/
   |                                     |       original.<ext>; fsync(dir)
-  |                                     |    c. mint slug (128-bit, crypto/rand,
-  |                                     |       uppercase base32 + checksum char)
+  |                                     |    c. mint slug (YYYYMMDD- + 60 random
+  |                                     |       bits Crockford base32 + check char)
   |                                     |    d. write memory.json sidecar LAST;
   |                                     |       fsync(sidecar); fsync(dir)
   |                                     |       (sidecar exists => file durable)
@@ -82,7 +82,7 @@ row. The browser upload page follows steps 3–10 identically — same tus endpo
 
 ```
 Owner (laptop, tailnet)              qmember admin plane
-  | POST /api/v1/groups {title} ------->| create group: ULID + own 128-bit slug
+  | POST /api/v1/groups {title} ------->| create group: ULID + own dated slug
   |                                     | write groups/<ULID>/group.json (slug inside)
   | PATCH memories: assign group ------>| update sidecars + index
   | GET /admin/print?ids=... ---------->| render label sheet (HTML + @page CSS):

@@ -1,5 +1,50 @@
 # Qmember — Status
 
+## 2026-12-12 — First owner decisions; dev-first plan; repo ready to go public
+
+The owner answered the four questions that gated code and set the direction for hosting and
+process (`docs/FEEDBACK.md`). All of it is on `plan/review-round-1`.
+
+### Decisions recorded
+
+| Question | Decision | Where |
+|---|---|---|
+| #13 Server language | Server and app are **independent stacks**. Go for the server. The app must be **updatable without reinstalling**, securely. | ADR 0004 **accepted**; new **ADR 0021** |
+| #4 Repo visibility | **Public**, once secret protection is actually in place | ENGINEERING.md §4 checklist |
+| #18 License | **Apache-2.0** | `LICENSE` |
+| #19 Slug | **Readable date + generated identifier** → `20261212-7Q2M9XHP4RT0M` | ADR 0003 **rewritten, accepted** |
+
+### What changed in the plan
+
+| Change | Where |
+|---|---|
+| **Slug** = `YYYYMMDD-` + 12 random Crockford base32 chars (60 bits) + Luhn-mod-32 check. The date is the memory's recorded date (`00` for unknown month/day) and can be corrected until first print. Measured: with a domain up to 14 chars it fits the smallest QR (18.5 mm), *smaller* than the old 27-char slug. Guessing it takes millions of years at 1000 tries/s, even knowing the date. New checksum vectors; share tokens become 24 random chars, no date. | ADR 0003, 0007, 0020, sidecar-schema, 01/03 docs |
+| **App: React Native + Expo** with **offline-signed OTA updates served by the Qmember server** (no Expo cloud; the server never holds the signing key). A local Kotlin module does picking and resumable multi-GB uploads (user-initiated data transfer jobs on Android 14+). An in-app APK updater handles native changes. Permission ceiling enforced in CI. | **New ADR 0021** (supersedes 0013's stack), research in `docs/research/android-ota-updates.md` |
+| **Portability first.** Dev runs from source on this Ubuntu box (`go run … --plane=all`, ports 8780/8781, NetBird). The NAS comes later. The data root is the unit of portability, with no absolute paths inside. The server assumes only POSIX files, and redundancy comes from the host. A container becomes the NAS wrapper. Planned `export`/`import`. Free-space guard. | **New ADR 0022**; amendment notes on ADRs 0009, 0010, 0018 and 02-containers |
+| **Roadmap re-sequenced:** M1 = server from source + an app that connects to it. M2 = features on the dev box (groups, QR, print sheets, share links, signed OTA). M3 = permanent home (NAS, domain, releases, backups, first real print). M4 = drills. Questions are gated per milestone. | ROADMAP.md |
+| Open questions: #4/#13/#18/#19 marked decided, #10 superseded, #7/#9 re-scoped to the NAS, #14 updated (50 devices, enforcement dates). **New: #23 NAS, #24 NetBird vs Tailscale, #25 confirm the app stack.** | OPEN-QUESTIONS.md |
+| **Public-repo safety in place:** Apache-2.0 `LICENSE`; `.gitleaks.toml`; fail-closed pre-commit hook (installed, verified to block a staged keystore); CI secret scan over full history, pinned by digest; `.gitignore` for keys/env/dev data. Full-history scan: no leaks. Home-dir paths scrubbed from two exploration files. | ENGINEERING.md §4, `.github/workflows/secret-scan.yml`, `scripts/` |
+| **Branch cleanup:** the three `docs/*-exploration` branches deleted (their content was byte-identical to `explorations/` here; their T3 worktrees removed). `master` renamed to `main`. | git |
+
+The 2026-10-31 entry below says "no commit has been made yet". That was out of date: the
+review round was committed as `1e0d3f0` and `5fade9f`.
+
+### Next actions
+
+1. **Owner review:** ADR 0021 (app stack) → answer **#25**; ADR 0022 (portability). #23 and #24
+   can wait until M3.
+2. **Owner decision before the first push:** rewrite the never-pushed history to replace the
+   personal author e-mail (9 commits) and old home-dir paths (ENGINEERING.md §4)? Then create
+   the GitHub repo with push protection and branch protection on.
+3. Finish M0 on this branch: freeze sidecar schema v1 with the new slug; draft
+   `docs/architecture/api.md` (the M1 endpoints).
+4. **One PR `plan/review-round-1` → `main`** with everything above. Implementation branches
+   start from `main`.
+5. M1 setup on the dev box: install the Go toolchain and a JDK (both missing). Node 24,
+   Docker, ffmpeg 6.1 and an Android SDK are present.
+
+---
+
 ## 2026-10-31 — Review round folded into the plan
 
 Three independent explorations of the same brief (Opus 5.5, DeepSeek V4.1 Flash, GLM-5.3

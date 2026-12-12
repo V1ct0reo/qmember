@@ -81,6 +81,11 @@ second pet server and is cut).
 
 ### 2.2 Data root `/srv/qmember` — the actual system
 
+> **2026-12-12 (ADR 0022):** the data root's path is configuration (`./dev-data` in development,
+> `/srv/qmember` on a Linux host, a bind mount on a NAS), and nothing inside it stores an absolute
+> path. btrfs raid1 below is the recipe for a self-built Linux host; on a NAS the NAS provides
+> redundancy. The development box has one disk and says so in `/healthz`.
+
 | | |
 |---|---|
 | **Technology** | Plain filesystem on a **btrfs raid1 subvolume** (ADR 0018). JSON sidecar per memory (schema `qmember/memory/v1` — `sidecar-schema.md`, includes the **slug**, SHA-256, and **link state**); `group.json` sidecars; SQLite (WAL, `synchronous=FULL`, single writer) as a rebuildable index. |
@@ -98,6 +103,13 @@ second pet server and is cut).
 | **Interfaces** | :80/:443 public → `127.0.0.1:8080`. Cert material under `/srv/qmember/var/caddy` so restores carry a valid certificate. Rate limiting on slug misses is in-app; the public plane's coarse egress/request alarm feeds `/healthz`. `/admin` is never proxied here — written prohibition (ADR 0007). |
 
 ### 2.4 Android app — capture & upload client
+
+> **2026-12-12: superseded by [ADR 0021](decisions/0021-android-app-expo-signed-ota.md).** The app is
+> React Native + Expo (TypeScript) with **offline-signed OTA updates served by the Qmember admin
+> plane**, a local Kotlin module for picking and resumable uploads (user-initiated data transfer
+> jobs on Android 14+), and an in-app APK updater. Debug builds may use cleartext to the dev host;
+> release builds can't. The table below is the superseded Kotlin/Compose design. Its
+> responsibilities, the no-telemetry invariant and the distribution row still apply.
 
 | | |
 |---|---|
@@ -118,6 +130,10 @@ authenticated by the session cookie, which is listener-scoped `Path=/` — the k
 
 ### 2.6 Admin plane
 
+> **2026-12-12 (ADR 0022 §4, OPEN-QUESTIONS #24):** "tailnet" below means whichever private
+> overlay the host runs. This homelab runs NetBird. Admin TLS comes from `tailscale cert` only if
+> Tailscale is chosen; otherwise from a DNS-01 certificate. Development uses plain HTTP over the overlay.
+
 The web admin UI inside qmember (server-rendered, session cookie, optional TOTP): create/edit
 memories and groups; manage link state (activate / mark removed — sidecar-first, ADR 0005),
 including **bulk actions by group and by print batch** (the leak-response unit); pair and
@@ -128,6 +144,11 @@ view `/healthz`; trigger `verify`/`regenerate`. Reached only via Tailscale over 
 (copyparty is gone — revision pass, ADR 0001; `sshfs` is the emergency file browser.)
 
 ### 2.7 Runtime wrapper — systemd, and nothing else
+
+> **2026-12-12 (ADR 0022 §3):** development runs from source (`go run … --plane=all`), with no
+> wrapper. On a NAS, a thin container image (two services, same binary, same config, bind-mounted
+> data root) is the maintained production wrapper. The systemd units below remain the path for a
+> plain Linux host.
 
 Two systemd units of the one binary (revised 2026-10-31, ADR 0009 "Process split"):
 `qmember-viewer` (`ReadOnlyPaths=/srv/qmember` + `db/` writable only for SQLite's WAL shared-memory files, no Tailscale ordering, no secrets) and

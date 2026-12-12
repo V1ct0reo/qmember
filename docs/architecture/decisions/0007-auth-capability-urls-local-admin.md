@@ -28,7 +28,7 @@ only useful response") when gate/remove already existed.
 
 ## Decision
 
-- **Viewers:** unauthenticated capability URLs (128-bit slugs, ADR 0003). Leak hygiene:
+- **Viewers:** unauthenticated capability URLs (slugs with a readable date and 60 random bits, ADR 0003). Leak hygiene:
   `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` + robots.txt, no
   OpenGraph/Twitter-card tags and no poster in page metadata (a messenger unfurl must yield a
   title-less, image-less card — unfurlers ignore robots), in-app rate limit on slug misses
@@ -64,7 +64,7 @@ only useful response") when gate/remove already existed.
   "Decide sensitivity before you print" and "never print this one; keep it tailnet-only" are
   admin-UI affordances, recorded in the print checklist (ADR 0014).
 - **Share links are separate capabilities** (added 2026-10-31, ADR 0020 §5): a share is its
-  own 128-bit token (`/S/<token>`), never the printed slug, so sharing digitally never
+  own 120-bit token (`/S/<token>`, ADR 0003), never the printed slug, so sharing digitally never
   forces an unreprintable label into a revocation decision. Shares may expire and may be
   revoked individually. A share resolves to its target **through the same middleware**: the
   target's `link_state` is evaluated on every request, so removing a memory stops its bytes

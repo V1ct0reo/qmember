@@ -16,9 +16,10 @@ is stated.
 
 ## 1. Branch strategy
 
-**Trunk-based on `main`.** The repository currently has a `master` default branch from
-`git init`; renaming it to `main` is a tracked next action (`STATUS.md`) so this document and
-the actual repo agree.
+**Trunk-based on `main`.** (The local `master` branch was renamed to `main` on 2026-12-12.)
+Planning work lives on `plan/*` branches and reaches `main` as one pull request once its
+decisions are settled. Implementation happens on separate short-lived branches cut from
+`main` after that.
 
 - No long-lived feature branches. Branches are short-lived (hours to a few days), one per
   logical change, deleted on merge.
@@ -94,7 +95,7 @@ conflating them would hide that:**
    migration-bearing release; unrelated to the release tag's number.
 
 **The project-specific rule that ties the release tag to the printed-URL promise:** `v0.x.y`
-for everything before the first real QR code is printed and glued into an album (M2b in
+for everything before the first real QR code is printed and glued into an album (M3 in
 `docs/ROADMAP.md`). At that moment, tag `v1.0.0` — this is not a feature-completeness claim,
 it's a statement that the URL contract (ADR 0002/0003) is now frozen against real, unfixable
 paper, and every release from then on must honor it. Pre-1.0, the URL scheme itself is still
@@ -114,17 +115,47 @@ suggestion — make it a literal checklist item in the release template so it ca
 under deadline pressure (there is no deadline pressure on this project, which is exactly why a
 missing rollback line would otherwise slip through unnoticed for years).
 
-**Repo settings checklist** (the mechanism behind "public-repo discipline is mechanical, not
-willpower" — `02-containers.md` §2.10):
+**Publishing checklist: the repo goes public (OQ #4, decided 2026-12-12) only when every
+box is ticked.** This is the mechanism behind "public-repo discipline is mechanical, not
+willpower" (`02-containers.md` §2.10).
 
-- [ ] Branch protection on `main`: required status checks (the full CI list above), no
-      force-push, no direct pushes.
-- [ ] gitleaks + GitHub secret scanning + **push protection** enabled and required.
-- [ ] `govulncheck` required.
-- [ ] Android signing key and its password confirmed absent from CI (secret scan + manual
-      check before the repo goes public, per OQ #4).
-- [ ] Dependabot (or equivalent) for dependency freshness — low ceremony, catches known CVEs
-      without hand-tracking versions.
+*In the repository (done 2026-12-12 on `plan/review-round-1`):*
+
+- [x] `LICENSE` (Apache-2.0, OQ #18).
+- [x] `.gitleaks.toml`: default rules plus project rules (keystores, env files, OTA signing
+      key files) and the `example.invalid` allowlist.
+- [x] `scripts/hooks/pre-commit` scans staged changes. It fails closed: no gitleaks and no
+      docker means no commit. Installed with `scripts/install-hooks.sh`
+      (`core.hooksPath`). Verified to block a staged `.jks` file.
+- [x] `.github/workflows/secret-scan.yml` scans the full history on every push and PR. The
+      gitleaks image is pinned by digest, and checkout is pinned by commit SHA.
+- [x] `.gitignore` covers env files, keystores, PEM/P12 keys, dev data roots, build output.
+- [x] Full-history scan: **no leaks** in all 16 commits (gitleaks v8.21.2). A privacy sweep
+      for names, home paths, LAN/overlay IPs and e-mail addresses found only local home-directory
+      paths in two exploration files, now replaced with `~`.
+
+*Before the first push (owner decision needed):*
+
+- [ ] **Commit author e-mail.** 9 commits carry the owner's personal e-mail address and
+      older commits still contain the home-directory paths. Both become public and
+      permanent on push. Recommended: rewrite the never-pushed history once
+      (`git filter-repo` with a mailmap to the GitHub noreply address, and the path
+      replacement), then set `user.email` to the noreply address for this repo.
+- [ ] Re-run the full-history scan after any rewrite.
+
+*When creating the GitHub repository:*
+
+- [ ] GitHub **secret scanning + push protection** enabled (free for public repos).
+- [ ] Branch protection on `main`: PR required, `secret-scan` required, no force-push, no
+      direct pushes. More required checks (build, test, `govulncheck`) join as CI grows.
+- [ ] Dependabot alerts (and security updates) on, for Go modules, npm and GitHub Actions.
+- [ ] Private vulnerability reporting on.
+
+*From the first app commit onward:*
+
+- [ ] Android signing key, keystore password and the **OTA update signing key** (ADR 0021)
+      confirmed absent from the repository and from CI. The secret scan covers the file
+      types; the keys live in the password manager and the succession envelope.
 
 ## 5. Self-host update process
 

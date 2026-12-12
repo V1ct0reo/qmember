@@ -4,6 +4,11 @@
 Note 2026-10-31: the filename's "decided" means *the architect stopped deferring the
 choice*; like every ADR it awaits owner sign-off. File name kept so existing links work.)
 
+> **Amended 2026-12-12 by [ADR 0022](0022-portable-host-dev-first.md) §2:** this is the filesystem recipe
+> for a *self-built Linux host*. The server itself assumes only POSIX files, `fsync` and atomic `rename`.
+> On a NAS, the NAS's own redundancy (btrfs/SHR, ZFS) is used, and `/healthz` reads it through a storage
+> adapter. The dev box has a single disk and reports `storage_redundancy: false`.
+
 ## Context
 
 Earlier drafts of 01/02/03, ADR 0005 and ADR 0011 said "ZFS dataset or btrfs subvolume" as if

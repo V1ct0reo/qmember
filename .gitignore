@@ -1,2 +1,27 @@
+# Python bytecode (review site)
 __pycache__/
 *.pyc
+
+# Secrets and local config: never committed (ENGINEERING.md §4, 02-containers §2.10)
+.env
+.env.*
+!.env.example
+*secrets.env
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+google-services.json
+
+# Local data roots used while developing (ADR 0022)
+/dev-data/
+/data/
+
+# Build output
+/server/bin/
+/dist/
+node_modules/
+/app/android/
+/app/.expo/

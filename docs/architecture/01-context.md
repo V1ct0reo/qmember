@@ -124,7 +124,7 @@ and its non-exposure is **continuously verified** by an external negative check 
 `/admin` and `/healthz` return 404 from the internet (ADR 0009, ADR 0017).
 
 The public attack surface is therefore exactly: *a Go binary behind Caddy answering GET
-requests for unguessable 128-bit URLs.* No login form, no registration, no upload endpoint,
+requests for unguessable URLs (60 random bits after a readable date, ADR 0003).* No login form, no registration, no upload endpoint,
 no admin path — and, since the revision pass cut the PIN gate (ADR 0007), **no POST endpoint
 of any kind**, so this sentence is now true without exceptions. This is what makes the ops
 research's rejection of fail2ban/CrowdSec/WAFs sound rather than negligent. The largest
