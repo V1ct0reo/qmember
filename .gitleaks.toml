@@ -21,7 +21,11 @@ description = "OTA update signing private key file"
 path = '''(?i)(^|/)(private-key|update-signing.*)\.pem$'''
 
 [allowlist]
-description = "Documentation placeholders"
+description = "Documentation placeholders and committed templates"
 regexes = [
   '''example\.invalid''',
+]
+# Templates with placeholder values are meant to be committed (see .gitignore).
+paths = [
+  '''(^|/)\.env\.example$''',
 ]

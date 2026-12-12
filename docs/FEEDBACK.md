@@ -29,7 +29,7 @@ Folded into ADR 0020 (proposed, owner direction 2026-10-31) and the amendments l
 ### Q4. GitHub repository visibility (server and app)
 **Status:** answered · _updated 2026-12-12_
 
-Public — this is a good project to start publishing with. Condition: secret cleansing and protection must actually be in place before the first push (not just planned). Implemented on plan/review-round-1: gitleaks config + pre-commit hook (fail-closed) + CI secret scan pinned by digest; full-history scan clean (16 commits). Remaining before the first push: the publishing checklist in ENGINEERING.md §4 (author email / history rewrite decision, GitHub push protection + branch protection when the repo is created).
+Public — this is a good project to start publishing with. Condition: secret cleansing and protection must actually be in place before the first push (not just planned). Implemented on plan/review-round-1: gitleaks config + pre-commit hook (fail-closed) + CI secret scan pinned by digest; full-history scan with the project config clean (17 commits); the hook verified to refuse a commit with a staged keystore. Remaining before the first push: the publishing checklist in ENGINEERING.md §4 (author email / history rewrite decision, GitHub push protection + branch protection when the repo is created).
 
 ### Q13. Accept Go on the server (Kotlin stays on Android)?
 **Status:** answered · _updated 2026-12-12_

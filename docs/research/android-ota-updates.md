@@ -39,6 +39,15 @@ microphone and file access).
   custom endpoint. The client only loads updates newer than the one it runs
   ([source](https://github.com/expo/expo/blob/main/packages/expo-updates/android/src/main/java/expo/modules/updates/selectionpolicy/LoaderSelectionPolicyFilterAware.kt));
   whether that fully prevents replaying an older signed update is *unverified*.
+- **The update URL is fixed at build time** (`app.json`). A runtime override exists,
+  `Updates.setUpdateURLAndRequestHeadersOverride(...)`, but it requires
+  `disableAntiBrickingMeasures: true` and is documented as "use at your own risk".
+  The protocol spec defines an asset `url` only as "location at which the file may be
+  fetched", and doesn't say whether it may be relative. The signature (`expo-signature`
+  header, or part header in multipart responses) covers the manifest body; assets are covered
+  through their `hash` fields, which are optional in the spec, so the publish step must always
+  set them. Debug builds load JS from the dev server and ignore published updates.
+  [Updates API](https://docs.expo.dev/versions/latest/sdk/updates/) · [protocol](https://docs.expo.dev/technical-specs/expo-updates-1/)
 - **Builds and publishing need no EAS:** `npx expo prebuild` + Gradle
   ([local production builds](https://docs.expo.dev/guides/local-app-production/)); bundles
   via `npx expo export`.

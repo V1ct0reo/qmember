@@ -100,11 +100,36 @@ design question is which interpreter, and how the downloaded code is authenticat
   server stores and serves files and never holds the key. So a compromised server, a
   compromised overlay or a DNS mistake **cannot push new code into the app**: the app refuses
   any manifest whose signature doesn't verify against the embedded certificate, and the
-  signed manifest pins every asset's hash. What a compromised server *can* do is withhold
+  signed manifest pins every asset's hash (the publish step always sets `hash`, which the
+  protocol leaves optional). What a compromised server *can* do is withhold
   updates, or offer an older update that was legitimately signed. The client only moves to
   updates newer than the one it runs, but whether that fully prevents replaying an old one
   to a fresh install isn't verified. So don't leave a signed update with a known security bug
   lying around: delete it from the server *and* rotate past it with a newer one.
+- **The app finds its update server by a stable hostname baked into the APK**, not by
+  the server address entered at pairing. In expo-updates the update URL comes from `app.json`
+  at build time. The runtime override (`Updates.setUpdateURLAndRequestHeadersOverride`)
+  requires turning off `expo-updates`' anti-bricking safeguards, and its docs say "at your
+  own risk", so it isn't used. The protocol doesn't say whether asset URLs may be relative,
+  so signed manifests carry absolute asset URLs on that same hostname. Consequences:
+  - The hostname must outlive host moves (ADR 0022). Production uses an admin hostname under
+    the project domain (e.g. `admin.<domain>`, resolving to the server's overlay address,
+    ADR 0022 §4). Moving the server from the dev box to the NAS is then a DNS change, not an
+    APK change.
+  - Before the domain exists (M1–M2), the dev hostname is the dev box's NetBird DNS name.
+    Changing it means a new preview APK, which is acceptable while only the owner's phone
+    runs one.
+  - Changing the hostname later means re-running the publish step (manifests are re-signed
+    with the new asset URLs) and shipping an APK with the new URL.
+- **Build types:**
+  - **Debug:** loads JS live from the Metro dev server. Published updates are ignored
+    (expo-updates' default in debug builds). Cleartext allowed. Used in M1.
+  - **Preview:** a release-mode build for the owner's phone. Updates enabled against the dev
+    hostname, embedding a **development update certificate**, so the production key never
+    touches dev. Cleartext allowed for exactly that one baked hostname
+    (network security config). Used to test OTA in M2.
+  - **Production:** production update certificate, production hostname, no cleartext.
+    From M3.
 - **The certificate is generated with a long validity** (`npx expo-updates
   codesigning:generate`, validity in years). An expired certificate makes installed APKs
   stop applying updates. Changing the key means a new certificate, a new runtime version
@@ -138,9 +163,9 @@ design question is which interpreter, and how the downloaded code is authenticat
 
 - No WebView loads remote content. If a WebView is ever used, it loads bundled assets only
   and gets no native bridge beyond what a screen strictly needs.
-- **Release builds refuse cleartext HTTP.** Debug builds may speak plain HTTP to the one
-  configured development host (ADR 0022 §4). The two build types are checked in CI by
-  inspecting the merged network security config.
+- **Production builds refuse cleartext HTTP.** Debug builds may speak plain HTTP (dev only).
+  Preview builds may speak it to the one baked dev hostname (ADR 0022 §4). CI checks each
+  build type's merged network security config.
 - **No analytics, crash-reporting or telemetry SDK, ever** (ADR 0013), CI-enforced by a
   dependency allowlist over `package-lock.json` and the Gradle dependency tree.
   `expo-updates` reports nothing to anyone except the configured Qmember server.

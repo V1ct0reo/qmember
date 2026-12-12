@@ -126,17 +126,20 @@ willpower" (`02-containers.md` §2.10).
       key files) and the `example.invalid` allowlist.
 - [x] `scripts/hooks/pre-commit` scans staged changes. It fails closed: no gitleaks and no
       docker means no commit. Installed with `scripts/install-hooks.sh`
-      (`core.hooksPath`). Verified to block a staged `.jks` file.
+      (`core.hooksPath`). Verified: a real `git commit` with a staged `.jks` file is refused
+      and HEAD doesn't move. `.env.example` templates pass (path allowlist).
 - [x] `.github/workflows/secret-scan.yml` scans the full history on every push and PR. The
       gitleaks image is pinned by digest, and checkout is pinned by commit SHA.
 - [x] `.gitignore` covers env files, keystores, PEM/P12 keys, dev data roots, build output.
-- [x] Full-history scan: **no leaks** in all 16 commits (gitleaks v8.21.2). A privacy sweep
+- [x] Full-history scan with the project config (the exact CI command): **no leaks** in all
+      17 commits (gitleaks v8.21.2). A privacy sweep
       for names, home paths, LAN/overlay IPs and e-mail addresses found only local home-directory
       paths in two exploration files, now replaced with `~`.
 
 *Before the first push (owner decision needed):*
 
-- [ ] **Commit author e-mail.** 9 commits carry the owner's personal e-mail address and
+- [ ] **Commit author e-mail.** Every commit made locally so far (10 as of 2026-12-12, and
+      each new one adds to it) carries the owner's personal e-mail address, and
       older commits still contain the home-directory paths. Both become public and
       permanent on push. Recommended: rewrite the never-pushed history once
       (`git filter-repo` with a mailmap to the GitHub noreply address, and the path

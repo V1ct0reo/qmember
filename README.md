@@ -16,8 +16,8 @@ design that optimizes for **longevity and one-person maintainability** over feat
 
 **Project status (2026-12-12): planning, first owner decisions recorded. No product code
 yet.** Decided: Go server and an independent app stack (OQ #13), public repo (OQ #4), Apache-2.0
-(OQ #18), slugs with a readable date (OQ #19). ADRs 0003 and 0004 are `accepted`; the other 20
-are `proposed`. The next step is a development state: the server running from source on a
+(OQ #18), slugs with a readable date (OQ #19). ADRs 0003 and 0004 are `accepted`, 0013 is superseded by 0021, and the
+other 19 are `proposed`. The next step is a development state: the server running from source on a
 modest Ubuntu box, with an Android app that connects to it (`docs/ROADMAP.md` M1). Production
 hosting moves to a NAS later (ADR 0022). Open questions: [`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md);
 what's next: `STATUS.md`.

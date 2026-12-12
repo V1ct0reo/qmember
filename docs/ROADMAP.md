@@ -186,9 +186,11 @@ dev server. Fixtures use `example.invalid`; real labels are printed only in M3.
 - [ ] Mid-upload disconnect resumes at the server-reported offset with a matching final hash.
 - [ ] A backlog of existing clips (the "40-clip import" case) uploads without hitting
       Android's foreground-service time cap.
-- [ ] An OTA update published to the dev server is applied by the app on next launch. A bundle
-      signed with the wrong key is **refused**, and a deliberately crashing update rolls back
-      to the previous one (ADR 0021 tests).
+- [ ] Using a **preview build** (ADR 0021: release-mode, development update certificate,
+      cleartext only to the baked dev hostname), an OTA update published to the dev server is
+      applied on next launch. A bundle signed with the wrong key is **refused**, and an update
+      that crashes before its first screen rolls back (ADR 0021 tests). Production builds
+      repeat this over TLS in M3.
 - [ ] APK dependency-allowlist CI check passes (no analytics/crash-reporting/telemetry SDK).
 - [ ] A printed code whose host is unknown to DNS (test fixture) is scanned by the app and
       resolves via its slug.
