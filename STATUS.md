@@ -5,7 +5,7 @@
 **Public repository** `V1ct0reo/qmember`, created on the owner's go (ENGINEERING §4):
 - secret scanning and push protection on;
 - `main` protected: linear history, no force pushes, admins included, required checks
-  `secret-scan`, `server` and `app`;
+  `secret-scan`, `server`, `app` and, since its first green run on this slice's PR, `contract`;
 - Dependabot for Actions and Go monthly, npm security updates only.
 
 PR #1 (slice 1) is merged. Its CI run was the first on GitHub. It found that `go 1.27`
@@ -13,7 +13,7 @@ resolved to a toolchain with standard-library vulnerabilities, so `go.mod` now p
 `toolchain go1.27.5`. `app-build` makes the installable dev APK (ADR 0021 build types, signed
 with the project's dev key) for every pull request that touches `app/`.
 
-**M1 slice 2** is on branch `m1/api` (PR #2). It was built by a workflow: auth, uploads,
+**M1 slice 2** is on branch `m1/api` (PR #3). It was built by a workflow: auth, uploads,
 contract test, then an independent review and a fix round.
 
 | Area | What exists | Verified |
@@ -64,7 +64,6 @@ and on the app side `tsc`, 239 Jest tests and both ADR 0021 checks.
    - The admin page's remove/restore action, which completes the split-plane test.
    - The `verify` index cross-check.
    - The narrower set-aside rule.
-4. After PR #2's first green `contract` run, make `contract` a required check.
 
 ---
 
