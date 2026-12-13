@@ -2,8 +2,6 @@ import { requireOptionalNativeModule } from 'expo';
 
 import type { QmemberUploadModuleType } from './QmemberUpload.types';
 
-/** The native stubs reject with this code until the module is implemented. */
-export const ERR_NOT_IMPLEMENTED = 'ERR_NOT_IMPLEMENTED';
 /** The native module isn't in this binary (Expo Go, Jest, or a build without it). */
 export const ERR_UPLOAD_MODULE_UNAVAILABLE = 'ERR_UPLOAD_MODULE_UNAVAILABLE';
 
@@ -31,11 +29,16 @@ function unavailable(name: string): Promise<never> {
 const fallback: QmemberUploadModuleType = {
   configure: () => unavailable('configure'),
   pickFile: () => unavailable('pickFile'),
+  recordVideo: () => unavailable('recordVideo'),
+  importRecording: () => unavailable('importRecording'),
   enqueueUpload: () => unavailable('enqueueUpload'),
   getUploadStatus: () => unavailable('getUploadStatus'),
   listUploads: () => unavailable('listUploads'),
   cancelUpload: () => unavailable('cancelUpload'),
   allowMeteredUpload: () => unavailable('allowMeteredUpload'),
+  retryUpload: () => unavailable('retryUpload'),
+  removeUpload: () => unavailable('removeUpload'),
+  resume: () => unavailable('resume'),
 };
 
 const QmemberUpload: QmemberUploadModuleType = native ?? fallback;

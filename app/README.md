@@ -5,9 +5,10 @@ React Native and Expo (TypeScript), as decided in
 nothing with the Go server except the HTTP contract in
 [`docs/architecture/api.md`](../docs/architecture/api.md).
 
-**Status: M1 scaffold.** The app can connect to a server, pair with a typed code, list the
-archive's memories and play one. Recording and uploading are not built yet; they come with
-the native upload module.
+**Status: M1b step 1.** The app connects to a server, pairs with a typed code, lists the
+archive's memories and plays one. It records video (with the phone's camera app) and audio,
+picks existing files, and uploads them through the native upload module: resumable, in the
+background, Wi-Fi by default with a per-item mobile-data override.
 
 Expo SDK 58 (React Native 0.88). There is no EAS project, no `expo-updates` (over-the-air
 updates arrive in M2), and no analytics, crash-reporting or telemetry SDK, ever (ADR 0013,
@@ -25,8 +26,9 @@ app/
 │   ├── App.tsx              navigation (React Navigation native stack)
 │   ├── api/                 typed /api/v1 client, written by hand from api.md, plus tests
 │   ├── state/               server address and pairing (expo-secure-store), app state
-│   └── screens/             Library, Server, Pair, Player, Record (placeholder)
-├── modules/qmember-upload/  local Expo module: TypeScript interface + Kotlin stubs
+│   ├── uploads/             queue labels, the upload form, the queue polling hook
+│   └── screens/             Library, Server, Pair, Player, Record, RecordAudio, UploadDetails, Uploads
+├── modules/qmember-upload/  local Expo module: the native upload queue (Kotlin) and its TS interface
 └── scripts/
     ├── check-permissions.mjs   enforces the ADR 0021 permission ceiling
     ├── check-dependencies.mjs  enforces the ADR 0021 dependency allowlist
@@ -162,6 +164,7 @@ the pickers grant access file by file.
 | `REQUEST_INSTALL_PACKAGES` | in-app APK updater |
 | `INTERNET` | network access: the server, and Metro in development |
 | `ACCESS_NETWORK_STATE` | the upload module's unmetered-by-default constraint (ADR 0016) |
+| `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` | WorkManager on Android 10 to 13; the upload queue continues after a reboot |
 
 `npm run check:permissions` fails on any difference. It checks:
 
@@ -220,22 +223,54 @@ once CI builds the APK.
 native on purpose: they must keep running while the JavaScript runtime isn't, and an
 over-the-air update must never break a transfer half-way (ADR 0021).
 
-- `src/QmemberUpload.types.ts` is the interface the app will call: `configure`, `pickFile`,
-  `enqueueUpload`, `getUploadStatus`, `listUploads`, `cancelUpload` and `allowMeteredUpload`.
-  The module will keep its own copy of the server address and device token, so it can upload
-  and finalise while JS isn't running.
-- `android/…/QmemberUploadModule.kt` has stubs that reject with `ERR_NOT_IMPLEMENTED`. They
-  have never been compiled, because nothing in M1 runs Gradle yet.
+- `src/QmemberUpload.types.ts` is the interface the app calls: `configure`, `pickFile`,
+  `recordVideo`, `importRecording`, `enqueueUpload`, `getUploadStatus`, `listUploads`,
+  `cancelUpload`, `allowMeteredUpload`, `retryUpload`, `removeUpload` and `resume`. JS polls
+  `listUploads` once a second while the Uploads screen is open.
+- **Kotlin** (`android/src/main/java/…/upload/`):
+  - `UploadEngine.kt`: the queue's state machine, following api.md §5's table: hash once,
+    tus creation, `HEAD` and `PATCH` from the server's offset, finalise, and what each
+    status means (401 pauses everything, 507 and 5xx stay queued, 413 and
+    `unsupported_media` fail, one fresh upload after a `hash_mismatch`).
+  - `TusApi.kt`: the module's own tus 1.0.0 client and finalise (10-minute read timeout),
+    over `HttpURLConnection`. Every upload URL must be on the configured origin.
+  - `UploadDatabase.kt`: the queue in its own SQLite file; `Support.kt`: the server address
+    and token, encrypted with a Keystore key, so uploads continue while JS isn't running.
+  - `Scheduling.kt`: a user-initiated data transfer job on Android 14+, WorkManager with a
+    `dataSync` foreground service on Android 10 to 13; network type unmetered unless an
+    item allows mobile data (ADR 0016); one progress notification without names or hosts.
+  - `QmemberUploadModule.kt`: the JS functions, the pickers (Photo Picker for videos, the
+    Storage Access Framework for audio, both with a persistable read grant), video recording
+    through the camera app into Movies/Qmember, and moving an `expo-audio` recording into
+    Recordings/Qmember.
+- **Tests:** `android/src/test/…/UploadEngineTest.kt` runs the engine and the tus client
+  against a fake server (MockWebServer): resume after a dropped connection and after a
+  process kill, a vanished upload, Wi-Fi only, 401, 507, unreachable, 413, unsupported
+  media, the hash mismatch retry, a missing file, a finalise retry, cancellation, and an
+  upload URL on another host. From `android/` after a prebuild:
+  `./gradlew :qmember-upload:testDebugUnitTest`.
 - In Jest, or a build without the module, calls reject with `ERR_UPLOAD_MODULE_UNAVAILABLE`.
+
+### Building on Windows
+
+The Gradle build compiles C++ (React Native's CMake projects), and their object paths include
+the full source path. Under a deep checkout they exceed Windows' 260-character limit and
+`ninja` fails with "mkdir … No such file or directory". Build from a copy of `app/` at a
+short path (for example `C:\qb\app`, kept in sync with `robocopy /MIR` excluding
+`node_modules` and `android`). A `subst` drive does not work: Node resolves it back to the
+long path, and Gradle then sees two roots. Even at a short path some generated codegen
+paths stay long: with `LongPathsEnabled` set, replace the SDK's
+`cmake/3.22.1/bin/ninja.exe` (1.10.2) with ninja 1.12 or later, which supports long paths.
+For the emulator,
+`-PreactNativeArchitectures=x86_64` builds one ABI only. The server itself runs on Linux
+(it fsyncs directories); on Windows, run a Linux build in WSL.
 
 ## Not built yet
 
-- Recording video and audio. The camera library (`expo-camera` or
-  `react-native-vision-camera`, decided by full-resolution HEVC support) is still undecided.
-- The upload module itself: pickers with persistable URI permissions, hashing, the tus client
-  (`tus-java-client`), the user-initiated data transfer job and the WorkManager fallback,
-  finalise, the unmetered default with a per-item override (ADR 0016), and its JUnit and
-  MockWebServer tests.
+- Background audio recording (screen off): expo-audio's config plugin with the microphone
+  foreground service. Recording works while the Record audio screen is open.
+- An in-app video recorder (ADR 0021 amendment of 2026-12-14: the camera app records).
+- The global "any network" upload setting (ADR 0016); the per-item override exists.
 - A persistent library mirror. The list lives in memory and is fetched again on every visit.
 - Local-copy deletion gated on `backed_up_at`. The server reports `null` until M3.
 - The shared ADR 0003 slug test vectors (one JSON fixture for both test suites) and
@@ -250,12 +285,9 @@ over-the-air update must never break a transfer half-way (ADR 0021).
 
 These are reported to the owner, not decided here:
 
-- **`WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` are blocked.** WorkManager merges both. Whether
-  the upload module needs them is decided when it lands; until the ADR 0021 table lists them,
-  the block list strips them.
-- **`MODIFY_AUDIO_SETTINGS` is blocked.** `expo-audio` declares it. The playback path doesn't
-  use it. `setAudioModeAsync`, which recording will call, changes the audio mode and the
-  speakerphone, and those calls need it. Check on a device when recording is built.
+- **`MODIFY_AUDIO_SETTINGS` stays blocked.** `expo-audio` declares it. Recording and playback
+  work without it (checked on an Android 16 emulator); only routing playback through the
+  earpiece would need it, and the app doesn't do that.
 - **`ACCESS_LOCAL_NETWORK`.** React Native's debug manifest adds it. If a future Android
   version requires it for LAN access, a release build talking to a LAN address would need it
   too, which would be another gap in the table. The overlay (NetBird) is the preferred path

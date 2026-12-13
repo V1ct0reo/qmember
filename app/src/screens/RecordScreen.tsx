@@ -1,54 +1,80 @@
-// Placeholder. Recording and uploading arrive with the native upload module
-// (modules/qmember-upload, ADR 0021). The button below only proves the JS-to-native wiring:
-// it calls the module, which rejects with ERR_NOT_IMPLEMENTED (or "unavailable" when the
-// module isn't in this build).
+// Add a memory: record a video or an audio clip, or pick an existing file. Every path ends in
+// UploadDetails, which hands the file to the native upload module (ADR 0021). Recordings land
+// in the phone's shared Movies or Recordings folder first, so the phone keeps its own copy.
 
 import { useState } from 'react';
+import { PermissionsAndroid } from 'react-native';
 
-import QmemberUpload, { UploadModuleError, isUploadModuleAvailable } from '../../modules/qmember-upload';
-import { Body, Button, Heading, KeyValue, Muted, Screen } from '../ui';
+import QmemberUpload, { isUploadModuleAvailable, type PickKind, type PickedFile } from '../../modules/qmember-upload';
+import type { ScreenProps } from '../navigation';
+import { Body, Button, ErrorText, Heading, Muted, Screen } from '../ui';
 
-function codeOf(error: unknown): string {
-  if (error instanceof UploadModuleError) return error.code;
-  if (typeof error === 'object' && error !== null && typeof (error as { code?: unknown }).code === 'string') {
-    return (error as { code: string }).code;
+function messageOf(error: unknown): string {
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  switch (code) {
+    case 'ERR_NO_CAMERA':
+      return 'This phone has no camera app that can record video.';
+    case 'ERR_CAMERA_PERMISSION':
+      return 'Qmember needs the camera permission to record. You can allow it in the phone settings.';
+    case 'ERR_UPLOAD_MODULE_UNAVAILABLE':
+      return 'Recording and uploading need the Qmember app build, not Expo Go.';
+    default:
+      return 'That did not work. Please try again.';
   }
-  return 'unknown error';
 }
 
-export function RecordScreen() {
-  const [result, setResult] = useState<string | null>(null);
+export function RecordScreen({ navigation }: ScreenProps<'Record'>) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  async function tryPicker() {
-    setResult(null);
+  function next(file: PickedFile | null) {
+    if (file !== null) navigation.navigate('UploadDetails', { file });
+  }
+
+  async function recordVideo() {
+    setError(null);
+    setBusy('video');
     try {
-      const picked = await QmemberUpload.pickFile('video');
-      setResult(picked === null ? 'Picker closed.' : `Picked ${picked.displayName ?? 'a file'}.`);
+      const granted = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA);
+      if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+        setError('Qmember needs the camera permission to record video. You can allow it in the phone settings.');
+        return;
+      }
+      next(await QmemberUpload.recordVideo());
     } catch (e) {
-      setResult(codeOf(e));
+      setError(messageOf(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function pick(kind: PickKind) {
+    setError(null);
+    setBusy(`pick-${kind}`);
+    try {
+      next(await QmemberUpload.pickFile(kind));
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(null);
     }
   }
 
   return (
     <Screen>
-      <Heading>Record or upload</Heading>
-      <Body>Not built yet. The next step is the native upload module, which will:</Body>
-      <Body>
-        • record a video or an audio clip, or open the system picker for an existing file (no storage permission, no
-        copy of the file);
-      </Body>
-      <Body>
-        • upload it with tus, resuming after a dropped connection or after the app was closed, over Wi-Fi by default or
-        over mobile data when you choose it for one item;
-      </Body>
-      <Body>• turn it into a memory on the server and show it in the library.</Body>
+      <Heading>Add a memory</Heading>
+      {!isUploadModuleAvailable && <ErrorText>Recording and uploading need the Qmember app build, not Expo Go.</ErrorText>}
+      <Button title="Record a video" onPress={recordVideo} busy={busy === 'video'} disabled={busy !== null} />
+      <Button title="Record audio" onPress={() => navigation.navigate('RecordAudio')} disabled={busy !== null} />
+      <Body>Or upload something that is already on this phone:</Body>
+      <Button title="Choose a video" kind="secondary" onPress={() => pick('video')} busy={busy === 'pick-video'} disabled={busy !== null} />
+      <Button title="Choose an audio file" kind="secondary" onPress={() => pick('audio')} disabled={busy !== null} />
+      {error !== null && <ErrorText>{error}</ErrorText>}
       <Muted>
-        Uploads run in native code on purpose, so they keep going while the app is in the background and can never be
-        broken by an app update.
+        Recordings are kept on this phone (in Movies/Qmember or Recordings/Qmember) as well as uploaded. Uploads wait for
+        Wi-Fi unless you choose mobile data for one item, and they continue in the background.
       </Muted>
-      <KeyValue label="Native module" value={isUploadModuleAvailable ? 'linked (stubs only)' : 'not in this build'} />
-      <Button title="Test the module call" kind="secondary" onPress={tryPicker} />
-      {result !== null && <KeyValue label="Result" value={result} />}
+      <Button title="Uploads" kind="secondary" onPress={() => navigation.navigate('Uploads')} />
     </Screen>
   );
 }

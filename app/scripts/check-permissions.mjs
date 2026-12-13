@@ -57,6 +57,8 @@ const CEILING = new Map([
   ['android.permission.REQUEST_INSTALL_PACKAGES', 'in-app APK updater (PackageInstaller)'],
   ['android.permission.INTERNET', 'network access: the server, and Metro in development'],
   ['android.permission.ACCESS_NETWORK_STATE', 'unmetered-by-default upload constraint (ADR 0016)'],
+  ['android.permission.WAKE_LOCK', 'WorkManager upload on Android 10-13 (qmember-upload; ADR 0023 §9)'],
+  ['android.permission.RECEIVE_BOOT_COMPLETED', 'upload queue survives a reboot (qmember-upload; ADR 0023 §9)'],
 ]);
 
 /** ADR 0021: "No storage permission at all, no MANAGE_EXTERNAL_STORAGE, no location, no contacts." */

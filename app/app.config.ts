@@ -30,6 +30,11 @@ const PERMISSIONS: string[] = [
   'android.permission.INTERNET',
   // Network state: the upload module's unmetered-by-default constraint (ADR 0016) needs it.
   'android.permission.ACCESS_NETWORK_STATE',
+  // qmember-upload (ADR 0023 §9, approved by the owner 2026-12-14): WorkManager, the Android
+  // 10 to 13 path, holds a wake lock while it runs, and a persisted job (the queue on every
+  // Android version) is rescheduled after a reboot.
+  'android.permission.WAKE_LOCK',
+  'android.permission.RECEIVE_BOOT_COMPLETED',
 ];
 
 /**
@@ -70,10 +75,6 @@ const BLOCKED_PERMISSIONS: string[] = [
   'android.permission.USE_FINGERPRINT',
   // Advertising ID: never.
   'com.google.android.gms.permission.AD_ID',
-  // Not in the ceiling. WorkManager (the upload module, later) merges both. Whether the
-  // module needs them is decided when it lands, together with MODIFY_AUDIO_SETTINGS above.
-  'android.permission.WAKE_LOCK',
-  'android.permission.RECEIVE_BOOT_COMPLETED',
 ];
 
 /**

@@ -11,8 +11,11 @@ import type { RootStackParamList } from './navigation';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { PairScreen } from './screens/PairScreen';
 import { PlayerScreen } from './screens/PlayerScreen';
+import { RecordAudioScreen } from './screens/RecordAudioScreen';
 import { RecordScreen } from './screens/RecordScreen';
 import { ServerScreen } from './screens/ServerScreen';
+import { UploadDetailsScreen } from './screens/UploadDetailsScreen';
+import { UploadsScreen } from './screens/UploadsScreen';
 import { AppStateProvider } from './state/AppState';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -38,7 +41,10 @@ export default function App() {
             <Stack.Screen name="Server" component={ServerScreen} options={{ title: 'Server' }} />
             <Stack.Screen name="Pair" component={PairScreen} options={{ title: 'Pair' }} />
             <Stack.Screen name="Player" component={PlayerScreen} options={{ title: 'Memory' }} />
-            <Stack.Screen name="Record" component={RecordScreen} options={{ title: 'Record or upload' }} />
+            <Stack.Screen name="Record" component={RecordScreen} options={{ title: 'Add a memory' }} />
+            <Stack.Screen name="RecordAudio" component={RecordAudioScreen} options={{ title: 'Record audio' }} />
+            <Stack.Screen name="UploadDetails" component={UploadDetailsScreen} options={{ title: 'Details' }} />
+            <Stack.Screen name="Uploads" component={UploadsScreen} options={{ title: 'Uploads' }} />
           </Stack.Navigator>
         </NavigationContainer>
         <StatusBar style="dark" />

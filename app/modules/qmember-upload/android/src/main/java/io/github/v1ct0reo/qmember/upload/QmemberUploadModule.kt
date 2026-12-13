@@ -1,65 +1,376 @@
 package io.github.v1ct0reo.qmember.upload
 
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.ext.SdkExtensions
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 
 /**
- * Skeleton of the native upload module (ADR 0021). The TypeScript interface it will implement
- * is `modules/qmember-upload/src/QmemberUpload.types.ts`. Every function rejects with
- * ERR_NOT_IMPLEMENTED for now.
+ * The native upload module (ADR 0021). The TypeScript interface is
+ * `modules/qmember-upload/src/QmemberUpload.types.ts`.
  *
- * What comes next (ROADMAP M1, app scope):
- * - pickFile: the Photo Picker (videos) or the Storage Access Framework (audio), taking a
- *   persistable URI permission; no storage permission, no copy into the cache.
- * - enqueueUpload: hash the file once (SHA-256), create the tus upload with Upload-Metadata
- *   (api.md §3.3), store the upload URL, hash, title and note in the module's own queue.
- * - Transfer: pinned tus-java-client; a user-initiated data transfer job on Android 14+,
- *   WorkManager with a dataSync foreground service on Android 10 to 13. Unmetered by
- *   default, per-item metered override (ADR 0016).
- * - Finalise right after the last PATCH (api.md §3.4), with a read timeout of at least
- *   10 minutes, retried freely; 200 and 201 both mean "uploaded".
- * - Never log a token, slug, pairing code or hostname.
+ * - Pickers: the Photo Picker (videos) or the Storage Access Framework (audio), with a
+ *   persistable read permission; no storage permission and no copy into the cache.
+ * - Recording: video through the phone's own camera app, straight into the shared Movies
+ *   folder; audio is recorded by expo-audio in JS and moved here into the Music folder, so
+ *   the local copy outlives the app's cache.
+ * - The queue: UploadDatabase; the transfer: UploadEngine, run by UploadJobService (Android
+ *   14+) or UploadWorker (Android 10 to 13).
+ * - Never logs a token, slug, pairing code or hostname.
  */
 class QmemberUploadModule : Module() {
+  private var pending: Pair<Int, Promise>? = null
+  private var recordingUri: Uri? = null
+  private var recordingStartedMs: Long = 0
+
+  private val context: Context
+    get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "No Android context", null)
+
   override fun definition() = ModuleDefinition {
     Name("QmemberUpload")
 
-    AsyncFunction("configure") { _: UploadServerConfig?, promise: Promise ->
-      promise.reject(NotImplementedException("configure"))
+    OnCreate {
+      // A queue left over from a killed process continues as soon as the app is opened.
+      appContext.reactContext?.let { ctx -> Thread { UploadRunner.kick(ctx) }.start() }
     }
 
-    AsyncFunction("pickFile") { _: String, promise: Promise ->
-      promise.reject(NotImplementedException("pickFile"))
+    AsyncFunction("configure") { config: UploadServerConfig?, promise: Promise ->
+      val ctx = context
+      val store = ConfigStore(ctx)
+      val previous = store.load()
+      val next = config?.let { ServerConfig(it.serverOrigin.trimEnd('/'), it.deviceToken, it.userAgent) }
+      store.save(next)
+      if (previous?.origin != next?.origin) {
+        // Upload URLs belong to the old server: start those uploads afresh on the new one.
+        val db = UploadDatabase.get(ctx)
+        for (item in db.all().filter { !it.isTerminal && it.uploadUrl != null }) {
+          db.update(item.copy(uploadUrl = null, bytesSent = 0))
+        }
+      }
+      if (next != null) {
+        val db = UploadDatabase.get(ctx)
+        for (item in db.all().filter { !it.isTerminal && it.waitingReason == UploadItem.W_NOT_PAIRED }) {
+          db.update(item.copy(waitingReason = null))
+        }
+        UploadRunner.kick(ctx)
+      }
+      promise.resolve(null)
     }
 
-    AsyncFunction("enqueueUpload") { _: EnqueueUploadRequest, promise: Promise ->
-      promise.reject(NotImplementedException("enqueueUpload"))
+    AsyncFunction("pickFile") { kind: String, promise: Promise ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject(CodedException("ERR_NO_ACTIVITY", "No activity", null))
+      if (pending != null) return@AsyncFunction promise.reject(CodedException("ERR_BUSY", "A picker is already open", null))
+      val intent = if (kind == "video" && photoPickerAvailable()) {
+        Intent(MediaStore.ACTION_PICK_IMAGES).setType("video/*")
+      } else {
+        Intent(Intent.ACTION_OPEN_DOCUMENT)
+          .addCategory(Intent.CATEGORY_OPENABLE)
+          .setType(if (kind == "video") "video/*" else "audio/*")
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+      }
+      pending = REQ_PICK to promise
+      activity.startActivityForResult(intent, REQ_PICK)
     }
 
-    AsyncFunction("getUploadStatus") { _: String, promise: Promise ->
-      promise.reject(NotImplementedException("getUploadStatus"))
+    AsyncFunction("recordVideo") { promise: Promise ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject(CodedException("ERR_NO_ACTIVITY", "No activity", null))
+      if (pending != null) return@AsyncFunction promise.reject(CodedException("ERR_BUSY", "The camera is already open", null))
+      val ctx = context
+      val name = "Qmember_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date()) + ".mp4"
+      val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+        put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/Qmember")
+      }
+      val uri = ctx.contentResolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+        ?: return@AsyncFunction promise.reject(CodedException("ERR_STORAGE", "Could not create the video file", null))
+      val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
+        .putExtra(MediaStore.EXTRA_OUTPUT, uri)
+        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      // Started directly: since Android 11, resolveActivity() can't see the camera app without
+      // a <queries> entry, and the start itself says whether there is one.
+      recordingUri = uri
+      recordingStartedMs = System.currentTimeMillis()
+      pending = REQ_RECORD to promise
+      try {
+        activity.startActivityForResult(intent, REQ_RECORD)
+      } catch (e: android.content.ActivityNotFoundException) {
+        pending = null
+        recordingUri = null
+        ctx.contentResolver.delete(uri, null, null)
+        promise.reject(CodedException("ERR_NO_CAMERA", "No camera app on this phone", e))
+      } catch (e: SecurityException) {
+        pending = null
+        recordingUri = null
+        ctx.contentResolver.delete(uri, null, null)
+        promise.reject(CodedException("ERR_CAMERA_PERMISSION", "Camera permission is needed", e))
+      }
+    }
+
+    AsyncFunction("importRecording") { fileUri: String, recordedAt: String?, promise: Promise ->
+      // An expo-audio recording in the app's cache: move it into the shared Music folder.
+      val ctx = context
+      val source = File(Uri.parse(fileUri).path ?: return@AsyncFunction promise.reject(CodedException("ERR_FILE", "Not a file URI", null)))
+      if (!source.isFile) return@AsyncFunction promise.reject(CodedException("ERR_FILE", "The recording is missing", null))
+      val name = "Qmember_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date(source.lastModified())) + ".m4a"
+      val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+        put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, if (Build.VERSION.SDK_INT >= 31) "Recordings/Qmember" else "Music/Qmember")
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+      }
+      val resolver = ctx.contentResolver
+      val uri = resolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+        ?: return@AsyncFunction promise.reject(CodedException("ERR_STORAGE", "Could not create the audio file", null))
+      try {
+        resolver.openOutputStream(uri)!!.use { out -> source.inputStream().use { it.copyTo(out, 256 * 1024) } }
+        resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        source.delete()
+      } catch (e: Exception) {
+        resolver.delete(uri, null, null)
+        return@AsyncFunction promise.reject(CodedException("ERR_STORAGE", "Could not save the recording", e))
+      }
+      promise.resolve(describe(ctx, uri, recordedAt))
+    }
+
+    AsyncFunction("enqueueUpload") { request: EnqueueUploadRequest, promise: Promise ->
+      val ctx = context
+      val now = Time.now()
+      val item = UploadItem(
+        id = UUID.randomUUID().toString(),
+        fileUri = request.fileUri,
+        filename = request.filename?.takeIf { it.isNotEmpty() },
+        recordedAt = if (request.recordedAtPrecision == "unknown") null else request.recordedAt,
+        recordedAtPrecision = request.recordedAtPrecision,
+        title = request.title?.take(200),
+        note = request.note?.take(4000),
+        allowMetered = request.allowMetered,
+        state = UploadItem.WAITING,
+        waitingReason = null,
+        failedReason = null,
+        bytesSent = 0,
+        bytesTotal = 0,
+        sha256 = null,
+        uploadUrl = null,
+        memoryId = null,
+        hashMismatches = 0,
+        createdAt = now,
+        updatedAt = now,
+      )
+      UploadDatabase.get(ctx).insert(item)
+      UploadRunner.kick(ctx)
+      promise.resolve(status(item))
+    }
+
+    AsyncFunction("getUploadStatus") { id: String, promise: Promise ->
+      promise.resolve(UploadDatabase.get(context).get(id)?.let { status(it) })
     }
 
     AsyncFunction("listUploads") { promise: Promise ->
-      promise.reject(NotImplementedException("listUploads"))
+      promise.resolve(UploadDatabase.get(context).all().map { status(it) })
     }
 
-    AsyncFunction("cancelUpload") { _: String, promise: Promise ->
-      promise.reject(NotImplementedException("cancelUpload"))
+    AsyncFunction("cancelUpload") { id: String, promise: Promise ->
+      val ctx = context
+      val db = UploadDatabase.get(ctx)
+      val item = db.get(id) ?: return@AsyncFunction promise.resolve(null)
+      if (item.isTerminal) return@AsyncFunction promise.resolve(null)
+      db.update(item.copy(state = UploadItem.CANCELLED, waitingReason = null))
+      val url = item.uploadUrl
+      val config = ConfigStore(ctx).load()
+      if (url != null && config != null) {
+        // Frees the server's disk (api.md §3.3). Best effort; the server expires it anyway.
+        Thread {
+          try {
+            TusApi(config.origin, config.token, config.userAgent).terminate(url)
+          } catch (_: Exception) {
+          }
+        }.start()
+      }
+      promise.resolve(null)
     }
 
-    AsyncFunction("allowMeteredUpload") { _: String, promise: Promise ->
-      promise.reject(NotImplementedException("allowMeteredUpload"))
+    AsyncFunction("allowMeteredUpload") { id: String, promise: Promise ->
+      val ctx = context
+      val db = UploadDatabase.get(ctx)
+      db.get(id)?.takeIf { !it.isTerminal }?.let { db.update(it.copy(allowMetered = true)) }
+      UploadRunner.kick(ctx)
+      promise.resolve(null)
+    }
+
+    AsyncFunction("retryUpload") { id: String, promise: Promise ->
+      val ctx = context
+      val db = UploadDatabase.get(ctx)
+      db.get(id)?.takeIf { it.state == UploadItem.FAILED }?.let {
+        db.update(it.copy(state = UploadItem.WAITING, failedReason = null, hashMismatches = 0, sha256 = null, uploadUrl = null, bytesSent = 0))
+      }
+      UploadRunner.kick(ctx)
+      promise.resolve(null)
+    }
+
+    AsyncFunction("removeUpload") { id: String, promise: Promise ->
+      val db = UploadDatabase.get(context)
+      db.get(id)?.takeIf { it.isTerminal }?.let { db.delete(it.id) }
+      promise.resolve(null)
+    }
+
+    AsyncFunction("resume") { promise: Promise ->
+      UploadRunner.kick(context)
+      promise.resolve(null)
+    }
+
+    OnActivityResult { _, payload ->
+      val (code, promise) = pending ?: return@OnActivityResult
+      if (payload.requestCode != code) return@OnActivityResult
+      pending = null
+      val ctx = appContext.reactContext ?: return@OnActivityResult promise.resolve(null)
+      when (code) {
+        REQ_PICK -> {
+          val uri = payload.data?.data
+          if (payload.resultCode != Activity.RESULT_OK || uri == null) return@OnActivityResult promise.resolve(null)
+          try {
+            ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          } catch (_: SecurityException) {
+            // Some providers don't offer persistable grants; the upload still works while the
+            // app keeps the temporary grant, and fails with file_unavailable otherwise.
+          }
+          promise.resolve(describe(ctx, uri, null))
+        }
+        REQ_RECORD -> {
+          val uri = recordingUri
+          recordingUri = null
+          if (uri == null) return@OnActivityResult promise.resolve(null)
+          val recordedAt = Time.ofEpochMs(recordingStartedMs)
+          if (payload.resultCode != Activity.RESULT_OK) {
+            ctx.contentResolver.delete(uri, null, null)
+            return@OnActivityResult promise.resolve(null)
+          }
+          // The camera app writes through a file descriptor; MediaStore's size column may not
+          // be updated yet, so the file itself is measured.
+          if ((sizeOf(ctx, uri) ?: 0L) > 0L) {
+            return@OnActivityResult promise.resolve(describe(ctx, uri, recordedAt))
+          }
+          ctx.contentResolver.delete(uri, null, null)
+          // A camera app that ignored EXTRA_OUTPUT and saved the video itself.
+          val own = payload.data?.data
+          if (own != null && (sizeOf(ctx, own) ?: 0L) > 0L) {
+            return@OnActivityResult promise.resolve(describe(ctx, own, recordedAt))
+          }
+          promise.resolve(null)
+        }
+      }
     }
   }
-}
 
-internal class NotImplementedException(function: String) :
-  CodedException("ERR_NOT_IMPLEMENTED", "QmemberUpload.$function is not implemented yet", null)
+  private fun photoPickerAvailable(): Boolean =
+    Build.VERSION.SDK_INT >= 33 || (Build.VERSION.SDK_INT >= 30 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2)
+
+  /** The file's real size, from its descriptor (MediaStore's column can lag behind). */
+  private fun sizeOf(ctx: Context, uri: Uri): Long? =
+    try {
+      ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize.takeIf { s -> s >= 0 } }
+    } catch (_: Exception) {
+      null
+    }
+
+  /** A PickedFile for JS: name, size, type and the best date the file itself offers. */
+  private fun describe(ctx: Context, uri: Uri, knownRecordedAt: String?): Map<String, Any?> {
+    var name: String? = null
+    var size: Long? = null
+    var modifiedMs: Long? = null
+    try {
+      ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+          c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !c.isNull(it) }?.let { name = c.getString(it) }
+          c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
+          c.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN).takeIf { it >= 0 && !c.isNull(it) }?.let { modifiedMs = c.getLong(it).takeIf { v -> v > 0 } }
+          if (modifiedMs == null) {
+            c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED).takeIf { it >= 0 && !c.isNull(it) }
+              ?.let { modifiedMs = c.getLong(it).takeIf { v -> v > 0 } }
+          }
+          if (modifiedMs == null) {
+            c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED).takeIf { it >= 0 && !c.isNull(it) }
+              ?.let { modifiedMs = c.getLong(it).takeIf { v -> v > 0 }?.times(1000) }
+          }
+        }
+      }
+    } catch (_: Exception) {
+    }
+    if (size == null || size == 0L) size = sizeOf(ctx, uri)
+    val recordedAt = knownRecordedAt ?: embeddedDate(ctx, uri)?.let { Time.ofEpochMs(it) } ?: modifiedMs?.let { Time.ofEpochMs(it) }
+    return mapOf(
+      "uri" to uri.toString(),
+      "displayName" to name,
+      "sizeBytes" to size?.toDouble(),
+      "mimeType" to ctx.contentResolver.getType(uri),
+      "suggestedRecordedAt" to recordedAt,
+    )
+  }
+
+  /** The container's creation time (MP4 `mvhd`), e.g. "20261212T150412.000Z". */
+  private fun embeddedDate(ctx: Context, uri: Uri): Long? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+      retriever.setDataSource(ctx, uri)
+      val raw = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE) ?: return null
+      val formats = listOf("yyyyMMdd'T'HHmmss.SSS'Z'", "yyyyMMdd'T'HHmmss'Z'", "yyyyMMdd'T'HHmmss")
+      for (f in formats) {
+        try {
+          val parser = SimpleDateFormat(f, Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }
+          val ms = parser.parse(raw)?.time ?: continue
+          // 1904-01-01 (an unset mvhd) and similar placeholders are not dates.
+          return ms.takeIf { it > 315_532_800_000L } // after 1980-01-01
+        } catch (_: Exception) {
+        }
+      }
+      null
+    } catch (_: Exception) {
+      null
+    } finally {
+      try { retriever.release() } catch (_: Exception) {}
+    }
+  }
+
+  private fun status(item: UploadItem): Map<String, Any?> = mapOf(
+    "id" to item.id,
+    "state" to item.state,
+    "waitingReason" to item.waitingReason,
+    "failedReason" to item.failedReason,
+    "bytesSent" to item.bytesSent.toDouble(),
+    "bytesTotal" to item.bytesTotal.toDouble(),
+    "allowMetered" to item.allowMetered,
+    "sha256" to item.sha256,
+    "memoryId" to item.memoryId,
+    "title" to item.title,
+    "filename" to item.filename,
+    "createdAt" to item.createdAt,
+    "updatedAt" to item.updatedAt,
+  )
+
+  companion object {
+    private const val REQ_PICK = 0x5155
+    private const val REQ_RECORD = 0x5156
+  }
+}
 
 /** Mirrors `UploadServerConfig` in QmemberUpload.types.ts. */
 class UploadServerConfig : Record {

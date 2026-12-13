@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import QmemberUpload, { isUploadModuleAvailable } from '../../modules/qmember-upload';
 import {
   createApiClient,
   userAgentFor,
@@ -94,6 +95,30 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const client = useMemo(() => (serverOrigin ? makeClient(serverOrigin) : null), [serverOrigin]);
+
+  // The native upload module keeps its own copy of the server and token, so it can upload and
+  // finalise while JS isn't running (ADR 0021). It follows the pairing: forgetting the pairing
+  // or changing the server pauses its queue ("not paired") until the next pairing.
+  useEffect(() => {
+    if (loading || !isUploadModuleAvailable) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = serverOrigin !== null && pairing !== null ? await settings.tokenFor(serverOrigin) : null;
+        if (cancelled) return;
+        await QmemberUpload.configure(
+          serverOrigin !== null && token !== null
+            ? { serverOrigin, deviceToken: token, userAgent: userAgentFor(APP_VERSION) }
+            : null,
+        );
+      } catch {
+        // The module's own storage failed: uploads stay paused; the queue view says so.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, serverOrigin, pairing]);
 
   const setServer = useCallback(async (origin: string, newHealth: Health) => {
     const forgotPairing = await settings.saveServer(origin);
