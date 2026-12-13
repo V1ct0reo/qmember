@@ -9,8 +9,16 @@ import (
 )
 
 // media serves the playable bytes (api.md §4.6). M1 serves the original
-// (transcode = "off"); web copies arrive in M2.
+// (transcode = "off"); web copies arrive in M2. Only a video or audio memory
+// with a whitelisted content_type is ever served inline; anything else is a
+// plain 404 here and a download on /original (sidecar-schema §1.2, §4).
 func (v *viewer) media(w http.ResponseWriter, r *http.Request, a linkstate.Allowed) {
+	if !a.Memory().Inline() {
+		// A hit, not a miss: the code is right, the type is not playable.
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "404 not playable here; download the original", http.StatusNotFound)
+		return
+	}
 	v.serveOriginal(w, r, a, false)
 }
 
@@ -39,8 +47,13 @@ func (v *viewer) serveOriginal(w http.ResponseWriter, r *http.Request, a linksta
 	}
 	h := w.Header()
 	// The type comes from the probe, never from the client (ADR 0006); set it
-	// before ServeContent so nothing is sniffed.
-	h.Set("Content-Type", m.ContentType)
+	// before ServeContent so nothing is sniffed. A type off the whitelist is
+	// never handed to a browser under its own name, not even as a download.
+	if m.Inline() {
+		h.Set("Content-Type", m.ContentType)
+	} else {
+		h.Set("Content-Type", "application/octet-stream")
+	}
 	h.Set("Cache-Control", "private, no-cache")
 	if fi.Size() == m.SizeBytes {
 		// A strong validator of the bytes served: the original's SHA-256.

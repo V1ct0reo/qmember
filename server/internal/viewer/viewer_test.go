@@ -20,6 +20,7 @@ import (
 	"github.com/V1ct0reo/qmember/server/internal/index"
 	"github.com/V1ct0reo/qmember/server/internal/linkstate"
 	"github.com/V1ct0reo/qmember/server/internal/sidecar"
+	"github.com/V1ct0reo/qmember/server/internal/slug"
 )
 
 // The ADR 0003 vector and the sidecar-schema worked example's IDs.
@@ -233,6 +234,57 @@ func TestOriginalIsAttachmentNamedBySlug(t *testing.T) {
 	}
 	if resp.Header.Get("Content-Type") != "audio/mp4" {
 		t.Fatal("type must come from the sidecar")
+	}
+}
+
+// sidecar-schema §1.2, §4: only a video or audio memory with a whitelisted
+// content_type plays inline. A kind this version doesn't know (here an
+// "image" whose sidecar claims text/html) is never served by /media and is
+// offered as a download only, under a neutral type.
+func TestMediaServesOnlyWhitelistedTypesInline(t *testing.T) {
+	const id = "01M9QB0000000000000000000B"
+	s, err := slug.FromParts("20261212", "HTM1HTM1HTM1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t, func(o *Options) { o.MissRate = rate.Every(1e12); o.MissBurst = 1 })
+	f.add(t, id, s, "image", "text/html", "html", "Not a video", 300)
+	data := f.bytes[id]
+
+	for i := 0; i < 3; i++ { // a hit, not a miss: never rate-limited
+		for _, method := range []string{"GET", "HEAD"} {
+			resp := f.do(t, method, "/m/"+s+"/media", "Range", "bytes=0-99")
+			b := body(t, resp)
+			if resp.StatusCode != http.StatusNotFound || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") ||
+				resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("ETag") != "" || resp.Header.Get("Accept-Ranges") != "" {
+				t.Fatalf("%s /media of an image = %d %v", method, resp.StatusCode, resp.Header)
+			}
+			if strings.Contains(b, string(data[:16])) || len(b) > 64 {
+				t.Fatalf("%s /media of an image: body %q", method, b)
+			}
+		}
+	}
+	resp := f.do(t, "GET", "/m/"+strings.ToLower(s)+"/original")
+	if b := body(t, resp); resp.StatusCode != 200 || b != string(data) {
+		t.Fatalf("/original of an image = %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Content-Disposition"); got != `attachment; filename="`+s+`.html"` {
+		t.Errorf("Content-Disposition = %q", got)
+	}
+	if got := resp.Header.Get("Content-Type"); got != "application/octet-stream" {
+		t.Errorf("Content-Type = %q: a type off the whitelist is never served under its own name", got)
+	}
+	resp = f.do(t, "GET", "/m/"+s)
+	page := body(t, resp)
+	if resp.StatusCode != 200 || strings.Contains(page, "<video") || strings.Contains(page, "<audio") || strings.Contains(page, "/media") ||
+		!strings.Contains(page, `href="/m/`+s+`/original"`) || !strings.Contains(page, "can't play") {
+		t.Errorf("page of an image = %d:\n%s", resp.StatusCode, page)
+	}
+	// The whitelisted memories still play inline.
+	for _, sl := range []string{slugA, slugB} {
+		if resp := f.do(t, "GET", "/m/"+sl+"/media", "Range", "bytes=0-0"); resp.StatusCode != 206 || resp.Header.Get("Content-Disposition") != "" {
+			t.Errorf("/media of %s = %d", sl, resp.StatusCode)
+		}
 	}
 }
 

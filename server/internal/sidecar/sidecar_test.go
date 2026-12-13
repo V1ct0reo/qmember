@@ -155,6 +155,12 @@ func TestPrecisionDefaultsToExact(t *testing.T) {
 	}
 }
 
+// kindType is the kind and content_type lines as the worked examples write
+// them.
+func kindType(kind, contentType string) string {
+	return `"kind": "` + kind + `",` + "\n" + `  "content_type": "` + contentType + `"`
+}
+
 func TestValidation(t *testing.T) {
 	bad := map[string][2]string{
 		"null recorded_at with month precision": {`"recorded_at": "1987-06-01T00:00:00+02:00"`, `"recorded_at": null`},
@@ -166,6 +172,11 @@ func TestValidation(t *testing.T) {
 		"non-canonical slug":                    {`"slug": "19870600-4K8D2W5NB3XG4"`, `"slug": "198706004K8D2W5NB3XG4"`},
 		"uppercase sha256":                      {`"sha256": "a45c`, `"sha256": "A45C`},
 		"missing link state":                    {`"link_state": { "state": "active",`, `"link_state": { "state": "",`},
+		"audio served as html":                  {`"content_type": "audio/mp4"`, `"content_type": "text/html"`},
+		"audio with a video type":               {`"content_type": "audio/mp4"`, `"content_type": "video/mp4"`},
+		"audio with a parameter":                {`"content_type": "audio/mp4"`, `"content_type": "audio/mp4; codecs=mp4a.40.2"`},
+		"video with an audio type":              {kindType("audio", "audio/mp4"), kindType("video", "audio/mp4")},
+		"video served as svg":                   {kindType("audio", "audio/mp4"), kindType("video", "image/svg+xml")},
 	}
 	for name, rep := range bad {
 		ex := strings.Replace(exampleM1, rep[0], rep[1], 1)
@@ -183,6 +194,30 @@ func TestValidation(t *testing.T) {
 	).Replace(exampleM1)
 	if _, err := Decode([]byte(ex)); err != nil {
 		t.Errorf("unknown precision with null recorded_at refused: %v", err)
+	}
+	// Every cell of the whitelist (sidecar-schema §1.2) is accepted.
+	for kind, types := range map[string][]string{
+		"video": {"video/mp4", "video/webm", "video/ogg"},
+		"audio": {"audio/mp4", "audio/webm", "audio/mpeg", "audio/wav", "audio/flac", "audio/ogg"},
+	} {
+		for _, ct := range types {
+			ex := strings.Replace(exampleM1, kindType("audio", "audio/mp4"), kindType(kind, ct), 1)
+			if !strings.Contains(ex, kindType(kind, ct)) {
+				t.Fatalf("%s %s: replacement did not apply", kind, ct)
+			}
+			m, err := Decode([]byte(ex))
+			if err != nil {
+				t.Errorf("%s %s refused: %v", kind, ct, err)
+			} else if !m.Inline() {
+				t.Errorf("%s %s is not inline", kind, ct)
+			}
+		}
+	}
+	// A kind this version doesn't know is readable with any type, and is
+	// never inline: it is offered as a download only (sidecar-schema §4).
+	ex = strings.Replace(exampleM1, kindType("audio", "audio/mp4"), kindType("image", "text/html"), 1)
+	if m, err := Decode([]byte(ex)); err != nil || m.Inline() {
+		t.Errorf("unknown kind: err %v, inline %v", err, m != nil && m.Inline())
 	}
 	// Unknown values of extensible enums are readable (and fail closed later).
 	ex = strings.Replace(exampleM1, `"state": "active"`, `"state": "gated"`, 1)

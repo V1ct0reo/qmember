@@ -3,11 +3,11 @@
 <article class="memory">
 <h1>{{.Heading}}</h1>
 {{if .DateLine}}<p class="date">{{.DateLine}}</p>{{end}}
-{{if eq .Kind "video"}}
+{{if eq .Player "video"}}
 <video controls preload="metadata" src="{{.MediaURL}}">
 <p>Your browser can't play this video here. <a href="{{.OriginalURL}}">Download it</a> instead.</p>
 </video>
-{{else if eq .Kind "audio"}}
+{{else if eq .Player "audio"}}
 <audio controls preload="metadata" src="{{.MediaURL}}">
 <p>Your browser can't play this recording here. <a href="{{.OriginalURL}}">Download it</a> instead.</p>
 </audio>
