@@ -26,9 +26,10 @@ const PERMISSIONS: string[] = [
   'android.permission.POST_NOTIFICATIONS',
   // The in-app APK updater (PackageInstaller session).
   'android.permission.REQUEST_INSTALL_PACKAGES',
-  // NOT in the ADR 0021 table, which lists native capabilities only. Without it the app
-  // can't reach the server or, in development, Metro. Reported as a gap in the ADR's table.
+  // Network access: the server and, in development, Metro.
   'android.permission.INTERNET',
+  // Network state: the upload module's unmetered-by-default constraint (ADR 0016) needs it.
+  'android.permission.ACCESS_NETWORK_STATE',
 ];
 
 /**
@@ -69,11 +70,8 @@ const BLOCKED_PERMISSIONS: string[] = [
   'android.permission.USE_FINGERPRINT',
   // Advertising ID: never.
   'com.google.android.gms.permission.AD_ID',
-  // Not in the ceiling. WorkManager (the upload module, later) merges all three, and the
-  // unmetered-by-default rule (ADR 0016) needs ACCESS_NETWORK_STATE for network constraints.
-  // Blocked until the ADR 0021 table says otherwise: amend the table before the upload
-  // module lands, or the module's network constraints will fail at runtime.
-  'android.permission.ACCESS_NETWORK_STATE',
+  // Not in the ceiling. WorkManager (the upload module, later) merges both. Whether the
+  // module needs them is decided when it lands, together with MODIFY_AUDIO_SETTINGS above.
   'android.permission.WAKE_LOCK',
   'android.permission.RECEIVE_BOOT_COMPLETED',
 ];
