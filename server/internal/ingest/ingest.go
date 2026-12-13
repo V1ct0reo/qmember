@@ -1,0 +1,368 @@
+// Package ingest turns a complete file in var/incoming/ into a memory: hash
+// check, ffprobe type gate, slug minting and the fsync-ordered write of
+// ADR 0005 (write → fsync → rename into media/ → fsync dir → sidecar last).
+// tus finalise (api.md §3.4) and `qmember import` both call it.
+package ingest
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/V1ct0reo/qmember/server/internal/dataroot"
+	"github.com/V1ct0reo/qmember/server/internal/index"
+	"github.com/V1ct0reo/qmember/server/internal/sidecar"
+	"github.com/V1ct0reo/qmember/server/internal/slug"
+	"github.com/V1ct0reo/qmember/server/internal/ulid"
+)
+
+// HashMismatchError: the received bytes don't hash to the declared SHA-256
+// (api.md 422 hash_mismatch).
+type HashMismatchError struct {
+	Declared, Received string
+}
+
+func (e *HashMismatchError) Error() string {
+	return fmt.Sprintf("sha256 mismatch: declared %s, received %s", e.Declared, e.Received)
+}
+
+// ErrInvalidRequest wraps request validation failures.
+var ErrInvalidRequest = errors.New("invalid ingest request")
+
+// Request describes one complete file to ingest.
+type Request struct {
+	// Path is the complete file, inside var/incoming/ of the same data root
+	// (one filesystem, so the move into media/ is an atomic rename).
+	Path string
+	// DeclaredSHA256 is the client's hash (lowercase hex). Empty: not checked.
+	DeclaredSHA256 string
+	// RecordedAt is when the memory happened, in the client's offset. Nil
+	// exactly when Precision is "unknown".
+	RecordedAt *time.Time
+	// Precision is recorded_at_precision; "" means "exact".
+	Precision string
+	// OriginalFilename is the client's file name (metadata only).
+	OriginalFilename string
+	Title            string
+	Note             string
+}
+
+// Result is the memory a request ended in.
+type Result struct {
+	Memory *sidecar.Memory
+	// Created is false when a memory with the same SHA-256 already existed
+	// (the idempotent 200 of api.md §3.4).
+	Created bool
+	// Warnings are non-fatal problems after the sidecar was written (index or
+	// INDEX.csv not updated; `qmember reindex` repairs both).
+	Warnings []string
+}
+
+// Ingester ingests files into one data root.
+type Ingester struct {
+	Root   *dataroot.Root
+	Index  *index.Index // read-write
+	Prober Prober
+	// Now and Rand may be replaced in tests.
+	Now  func() time.Time
+	Rand io.Reader
+	Log  *slog.Logger
+
+	// failpoint, when set, is called at named steps; a non-nil error aborts
+	// the ingest there, as a crash would (tests only).
+	failpoint func(step string) error
+
+	locks keyedMutex
+}
+
+// Steps at which a failpoint can abort an ingest, in order.
+const (
+	StepBeforeRename  = "before-rename" // incoming file fsync'd, not yet moved
+	StepAfterRename   = "after-rename"  // original durable in media/, no sidecar yet
+	StepAfterSidecar  = "after-sidecar" // sidecar durable, index not yet updated
+	maxSlugCollisions = 8
+)
+
+func (in *Ingester) now() time.Time {
+	if in.Now != nil {
+		return in.Now()
+	}
+	return time.Now()
+}
+
+func (in *Ingester) fail(step string) error {
+	if in.failpoint != nil {
+		return in.failpoint(step)
+	}
+	return nil
+}
+
+func (in *Ingester) log() *slog.Logger {
+	if in.Log != nil {
+		return in.Log
+	}
+	return slog.Default()
+}
+
+// Existing returns the memory with this SHA-256, if any (the idempotency
+// check of api.md §3.4 step 2).
+func (in *Ingester) Existing(ctx context.Context, sha string) (*sidecar.Memory, bool, error) {
+	return in.Index.BySHA256(ctx, strings.ToLower(sha))
+}
+
+// Lock serialises work on one SHA-256 (concurrent finalises of one hash,
+// api.md §3.4). The returned func unlocks.
+func (in *Ingester) Lock(sha string) func() { return in.locks.lock(strings.ToLower(sha)) }
+
+func validate(req *Request) error {
+	if req.Precision == "" {
+		req.Precision = slug.PrecisionExact
+	}
+	if !slug.KnownPrecision(req.Precision) {
+		return fmt.Errorf("%w: unknown recorded_at_precision %q", ErrInvalidRequest, req.Precision)
+	}
+	if (req.Precision == slug.PrecisionUnknown) != (req.RecordedAt == nil) {
+		return fmt.Errorf("%w: recorded_at must be absent exactly when the precision is unknown", ErrInvalidRequest)
+	}
+	if req.DeclaredSHA256 != "" {
+		req.DeclaredSHA256 = strings.ToLower(req.DeclaredSHA256)
+		if len(req.DeclaredSHA256) != 64 {
+			return fmt.Errorf("%w: sha256 must be 64 hex characters", ErrInvalidRequest)
+		}
+		if _, err := hex.DecodeString(req.DeclaredSHA256); err != nil {
+			return fmt.Errorf("%w: sha256 must be 64 hex characters", ErrInvalidRequest)
+		}
+	}
+	req.OriginalFilename = CleanFilename(req.OriginalFilename)
+	return nil
+}
+
+// CleanFilename keeps the last path segment of a client file name and
+// truncates it to 255 bytes on a UTF-8 boundary (api.md §3.3).
+func CleanFilename(name string) string {
+	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, name)
+	for len(name) > 255 {
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+	return name
+}
+
+// HashFile returns the SHA-256 of the file at path and fsyncs it.
+func HashFile(path string) (sum string, size int64, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	size, err = io.Copy(h, f)
+	if err != nil {
+		return "", 0, err
+	}
+	if err := f.Sync(); err != nil {
+		return "", 0, fmt.Errorf("fsync incoming file: %w", err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), size, nil
+}
+
+// Ingest turns req.Path into a memory. On success the file has been moved
+// into media/. It never deletes req.Path: on a *HashMismatchError or
+// *UnsupportedError the caller deletes the upload; on other errors the caller
+// keeps it so the request can be retried (api.md §3.4).
+//
+// Order (the order is the contract): validate; idempotency by SHA-256;
+// hash check; type gate; then the durable write of ADR 0005.
+func (in *Ingester) Ingest(ctx context.Context, req Request) (Result, error) {
+	if err := validate(&req); err != nil {
+		return Result{}, err
+	}
+	if req.DeclaredSHA256 != "" {
+		defer in.Lock(req.DeclaredSHA256)()
+		if m, ok, err := in.Existing(ctx, req.DeclaredSHA256); err != nil {
+			return Result{}, err
+		} else if ok {
+			return Result{Memory: m}, nil
+		}
+	}
+
+	sum, size, err := HashFile(req.Path)
+	if err != nil {
+		return Result{}, err
+	}
+	if req.DeclaredSHA256 != "" && sum != req.DeclaredSHA256 {
+		return Result{}, &HashMismatchError{Declared: req.DeclaredSHA256, Received: sum}
+	}
+	if req.DeclaredSHA256 == "" {
+		defer in.Lock(sum)()
+		if m, ok, err := in.Existing(ctx, sum); err != nil {
+			return Result{}, err
+		} else if ok {
+			return Result{Memory: m}, nil
+		}
+	}
+
+	probe, err := in.Prober.Probe(ctx, req.Path)
+	if err != nil {
+		return Result{}, err
+	}
+
+	now := in.now()
+	id, err := ulid.New(now, in.Rand)
+	if err != nil {
+		return Result{}, err
+	}
+	ulidTime, err := ulid.Time(id)
+	if err != nil {
+		return Result{}, err
+	}
+	dir := dataroot.MemoryDir(id, ulidTime)
+	s, err := in.mintUnique(ctx, req.RecordedAt, req.Precision)
+	if err != nil {
+		return Result{}, err
+	}
+
+	ingestedAt := sidecar.FormatTime(now.Truncate(time.Second))
+	m := &sidecar.Memory{
+		Schema:              sidecar.SchemaMemoryV1,
+		ID:                  id,
+		Slug:                s,
+		SHA256:              sum,
+		OriginalFile:        path.Join(dir, "original."+probe.Ext),
+		OriginalFilename:    req.OriginalFilename,
+		Kind:                probe.Kind,
+		ContentType:         probe.ContentType,
+		ProbedContainer:     probe.ProbedContainer,
+		SizeBytes:           size,
+		DurationSeconds:     probe.DurationSeconds,
+		Title:               req.Title,
+		Note:                req.Note,
+		RecordedAtPrecision: req.Precision,
+		IngestedAt:          ingestedAt,
+		UploadedBy:          sidecar.UploadedByOwner,
+		Groups:              []string{},
+		LinkState:           sidecar.LinkState{State: sidecar.StateActive, ChangedAt: ingestedAt},
+	}
+	if req.RecordedAt != nil {
+		ra := sidecar.FormatTime(*req.RecordedAt)
+		m.RecordedAt = &ra
+	}
+	if err := m.Validate(); err != nil {
+		return Result{}, err
+	}
+
+	// ADR 0005: write temp → fsync(temp) [HashFile did] → rename(2) into
+	// media/… → fsync(parent dir) → write sidecar → fsync(sidecar) → fsync(dir).
+	if err := in.fail(StepBeforeRename); err != nil {
+		return Result{}, err
+	}
+	if err := dataroot.MkdirAllSynced(in.Root.Abs(path.Dir(dir))); err != nil {
+		return Result{}, err
+	}
+	if err := os.Mkdir(in.Root.Abs(dir), dataroot.DirMode); err != nil {
+		return Result{}, fmt.Errorf("creating memory directory: %w", err)
+	}
+	if err := dataroot.SyncDir(in.Root.Abs(path.Dir(dir))); err != nil {
+		return Result{}, err
+	}
+	if err := os.Rename(req.Path, in.Root.Abs(m.OriginalFile)); err != nil {
+		return Result{}, fmt.Errorf("moving the upload into media/: %w", err)
+	}
+	if err := dataroot.SyncDir(in.Root.Abs(dir)); err != nil {
+		return Result{}, err
+	}
+	_ = dataroot.SyncDir(path.Dir(req.Path)) // the source entry is gone; best effort
+	if err := in.fail(StepAfterRename); err != nil {
+		return Result{}, err
+	}
+	if err := sidecar.Write(in.Root, m); err != nil {
+		return Result{}, fmt.Errorf("writing the sidecar: %w", err)
+	}
+	if err := in.fail(StepAfterSidecar); err != nil {
+		return Result{}, err
+	}
+
+	// The memory exists now. Index and INDEX.csv are caches of it.
+	res := Result{Memory: m, Created: true}
+	if err := in.Index.Upsert(ctx, m); err != nil {
+		res.Warnings = append(res.Warnings, "index not updated (run qmember reindex): "+err.Error())
+	}
+	if err := index.WriteCSV(in.Root); err != nil {
+		res.Warnings = append(res.Warnings, "INDEX.csv not rewritten: "+err.Error())
+	}
+	for _, w := range res.Warnings {
+		in.log().Warn("ingest", "id", m.ID, "warning", w)
+	}
+	return res, nil
+}
+
+// mintUnique mints a slug not used by any indexed memory.
+func (in *Ingester) mintUnique(ctx context.Context, recordedAt *time.Time, precision string) (string, error) {
+	for i := 0; i < maxSlugCollisions; i++ {
+		s, err := slug.Mint(recordedAt, precision, in.Rand)
+		if err != nil {
+			return "", fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+		}
+		taken, err := in.Index.SlugTaken(ctx, slug.Key(s))
+		if err != nil {
+			return "", err
+		}
+		if !taken {
+			return s, nil
+		}
+	}
+	return "", errors.New("ingest: could not mint an unused slug (is the random source broken?)")
+}
+
+// keyedMutex serialises work per key.
+type keyedMutex struct {
+	mu sync.Mutex
+	m  map[string]*keyedEntry
+}
+
+type keyedEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func (k *keyedMutex) lock(key string) func() {
+	k.mu.Lock()
+	if k.m == nil {
+		k.m = map[string]*keyedEntry{}
+	}
+	e := k.m[key]
+	if e == nil {
+		e = &keyedEntry{}
+		k.m[key] = e
+	}
+	e.refs++
+	k.mu.Unlock()
+	e.mu.Lock()
+	return func() {
+		e.mu.Unlock()
+		k.mu.Lock()
+		e.refs--
+		if e.refs == 0 {
+			delete(k.m, key)
+		}
+		k.mu.Unlock()
+	}
+}
