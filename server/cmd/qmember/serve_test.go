@@ -352,6 +352,7 @@ func TestImportCLI(t *testing.T) {
 	tmp := t.TempDir()
 	data := filepath.Join(tmp, "data")
 	clip := testmedia.Video(t, tmp, "clip.mp4")
+	noReserve(t, data)
 
 	// Flags before or after the file.
 	out, errOut, code := runCLI(t, "import", "--data", data, "--recorded-at", "2026-12-12", clip)
