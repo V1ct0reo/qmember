@@ -24,6 +24,10 @@ policy for Expo; ROADMAP M1 progress, with re-minting on date correction moved t
 `.gitleaks.toml` gained a rule for device tokens. New open question **#26** covers the
 permanent names: the repository, the Go module path and the Android application ID.
 
+**Known gap:** a non-GET request to an unclean viewer path (`POST //api/v1/health`) gets Go's
+clean-path redirect (307) before the "404 for every method" rule in api.md §4. Minor; fix with
+the next server slice.
+
 ### Next actions
 
 1. **Owner:** go-ahead to create the public GitHub repository (ENGINEERING §4 checklist), #26

@@ -114,8 +114,9 @@ page, transcoding, OTA update publishing, backups, Caddy/domain/TLS, systemd/con
 wrappers.
 
 **Progress (2026-12-13, branch `m1/foundations`):** server foundations and the app scaffold
-exist (STATUS.md). Ticked items have a test in `server/` that was shown to fail when the
-behaviour is broken. Not built yet: pairing, tus upload + finalise, the memory list, the admin
+exist (STATUS.md). Ticked items have a test in `server/`; an independent review checked each
+for vacuous assertions, and the fsync-order, link-state and fail-closed tests were also shown to
+fail on a deliberate regression. Not built yet: pairing, tus upload + finalise, the memory list, the admin
 session page, `qmember verify`, and in the app recording, the native upload module and an APK.
 
 **Acceptance criteria** (the first CI jobs, not just manual checks):
