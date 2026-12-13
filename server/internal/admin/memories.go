@@ -1,0 +1,371 @@
+package admin
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"syscall"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/V1ct0reo/qmember/server/internal/auth"
+	"github.com/V1ct0reo/qmember/server/internal/ingest"
+	"github.com/V1ct0reo/qmember/server/internal/sidecar"
+	"github.com/V1ct0reo/qmember/server/internal/uploads"
+)
+
+// Limits of the finalise body (api.md §3.4).
+const (
+	MaxTitleLen = 200
+	MaxNoteLen  = 4000
+)
+
+// MemoryObject is the memory as the API shows it (api.md §3.6): the
+// sidecar's fields under the same names, plus backed_up_at and paths. The
+// sidecar internals (schema, original_file, probed_container, derivative,
+// print_batches) and unknown sidecar fields are not exposed.
+type MemoryObject struct {
+	ID                  string            `json:"id"`
+	Slug                string            `json:"slug"`
+	Kind                string            `json:"kind"`
+	ContentType         string            `json:"content_type"`
+	Title               string            `json:"title"`
+	Note                string            `json:"note,omitempty"`
+	RecordedAt          *string           `json:"recorded_at"`
+	RecordedAtPrecision string            `json:"recorded_at_precision"`
+	DateLabel           string            `json:"date_label,omitempty"`
+	People              []string          `json:"people,omitempty"`
+	Place               string            `json:"place,omitempty"`
+	Source              string            `json:"source,omitempty"`
+	OwnerNote           string            `json:"owner_note,omitempty"`
+	DurationSeconds     *float64          `json:"duration_seconds,omitempty"`
+	SizeBytes           int64             `json:"size_bytes"`
+	SHA256              string            `json:"sha256"`
+	OriginalFilename    string            `json:"original_filename,omitempty"`
+	IngestedAt          string            `json:"ingested_at"`
+	UploadedBy          string            `json:"uploaded_by"`
+	Groups              []string          `json:"groups"`
+	LinkState           sidecar.LinkState `json:"link_state"`
+	// BackedUpAt is always null until backups exist (M3).
+	BackedUpAt *string     `json:"backed_up_at"`
+	Paths      MemoryPaths `json:"paths"`
+}
+
+// MemoryPaths are the viewer paths of a memory, relative to
+// viewer_base_url (api.md §3.7).
+type MemoryPaths struct {
+	Page     string `json:"page"`
+	Media    string `json:"media"`
+	Original string `json:"original"`
+}
+
+// MemoryResponse is the body of finalise's 200 and 201.
+type MemoryResponse struct {
+	Memory MemoryObject `json:"memory"`
+}
+
+// MemoryList is the body of GET /api/v1/memories.
+type MemoryList struct {
+	Count    int            `json:"count"`
+	Memories []MemoryObject `json:"memories"`
+}
+
+func memoryObject(m *sidecar.Memory) MemoryObject {
+	groups := m.Groups
+	if groups == nil {
+		groups = []string{}
+	}
+	page := "/m/" + m.Slug
+	return MemoryObject{
+		ID: m.ID, Slug: m.Slug, Kind: m.Kind, ContentType: m.ContentType,
+		Title: m.Title, Note: m.Note,
+		RecordedAt: m.RecordedAt, RecordedAtPrecision: m.RecordedAtPrecision,
+		DateLabel: m.DateLabel, People: m.People, Place: m.Place, Source: m.Source, OwnerNote: m.OwnerNote,
+		DurationSeconds: m.DurationSeconds, SizeBytes: m.SizeBytes, SHA256: m.SHA256,
+		OriginalFilename: m.OriginalFilename, IngestedAt: m.IngestedAt, UploadedBy: m.UploadedBy,
+		Groups: groups, LinkState: m.LinkState,
+		Paths: MemoryPaths{Page: page, Media: page + "/media", Original: page + "/original"},
+	}
+}
+
+func (s *server) routeMemories() {
+	s.handleDevice("GET /api/v1/memories", s.listMemories)
+	s.handleDevice("POST /api/v1/memories", s.finalise)
+	s.mux.HandleFunc("/api/v1/memories", methodNotAllowed("GET, HEAD, POST"))
+}
+
+// listMemories serves GET /api/v1/memories (api.md §3.5): every memory,
+// removed ones included, ordered by id, from the index (the sidecars'
+// cache; a link-state change writes the sidecar first, the index second).
+func (s *server) listMemories(w http.ResponseWriter, r *http.Request) {
+	mems, err := s.opts.Index.List(r.Context())
+	if err != nil {
+		s.log.Error("listing memories failed", "err", err)
+		internalError(w)
+		return
+	}
+	out := MemoryList{Count: len(mems), Memories: make([]MemoryObject, 0, len(mems))}
+	for _, m := range mems {
+		out.Memories = append(out.Memories, memoryObject(m))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type finaliseRequest struct {
+	uploadID, sha256, title, note string
+}
+
+// decodeFinalise validates the body (api.md §3.4 step 1). It writes the 400
+// itself and returns ok == false.
+func decodeFinalise(w http.ResponseWriter, r *http.Request) (finaliseRequest, bool) {
+	var raw struct {
+		UploadID json.RawMessage `json:"upload_id"`
+		SHA256   json.RawMessage `json:"sha256"`
+		Title    json.RawMessage `json:"title"`
+		Note     json.RawMessage `json:"note"`
+	}
+	var req finaliseRequest
+	if !readJSON(w, r, &raw) {
+		return req, false
+	}
+	str := func(m json.RawMessage, field string, required bool) (string, bool) {
+		var v string
+		if len(m) == 0 || string(m) == "null" {
+			if required {
+				invalidRequest(w, field+" is required.", field)
+				return "", false
+			}
+			return "", true
+		}
+		if json.Unmarshal(m, &v) != nil {
+			invalidRequest(w, field+" must be a string.", field)
+			return "", false
+		}
+		return v, true
+	}
+	var ok bool
+	if req.uploadID, ok = str(raw.UploadID, "upload_id", true); !ok {
+		return req, false
+	}
+	if req.uploadID == "" || len(req.uploadID) > 256 {
+		invalidRequest(w, "upload_id must be the ID from the upload's Location.", "upload_id")
+		return req, false
+	}
+	if req.sha256, ok = str(raw.SHA256, "sha256", true); !ok {
+		return req, false
+	}
+	req.sha256 = strings.ToLower(req.sha256)
+	if _, err := hex.DecodeString(req.sha256); err != nil || len(req.sha256) != 64 {
+		invalidRequest(w, "sha256 must be 64 hexadecimal characters.", "sha256")
+		return req, false
+	}
+	if req.title, ok = str(raw.Title, "title", false); !ok {
+		return req, false
+	}
+	req.title = cleanText(req.title)
+	if utf8.RuneCountInString(req.title) > MaxTitleLen {
+		invalidRequest(w, "title has more than 200 characters.", "title")
+		return req, false
+	}
+	if req.note, ok = str(raw.Note, "note", false); !ok {
+		return req, false
+	}
+	req.note = cleanNote(req.note)
+	if utf8.RuneCountInString(req.note) > MaxNoteLen {
+		invalidRequest(w, "note has more than 4000 characters.", "note")
+		return req, false
+	}
+	return req, true
+}
+
+// cleanNote is cleanText for multi-line text: line breaks and tabs stay
+// (CRLF becomes LF), other control and bidirectional-override characters go.
+func cleanNote(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case unicode.IsControl(r):
+			return -1
+		case r == '‎' || r == '‏' || (r >= '‪' && r <= '‮') || (r >= '⁦' && r <= '⁩'):
+			return -1
+		}
+		return r
+	}, s))
+}
+
+// uploadLockWait bounds how long finalise waits for a running HEAD or
+// DELETE of the upload to finish.
+const uploadLockWait = 20 * time.Second
+
+// finalise serves POST /api/v1/memories (api.md §3.4), in the contract's
+// order: validate; idempotency by sha256; find the upload; complete?; hash;
+// type gate; ingest; 201. Everything from the idempotency check to the move
+// into media/ runs under the sha256's lock, so a retry that arrives while
+// the first request still runs waits for it and then gets 200.
+func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodeFinalise(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	dev, _ := DeviceFrom(ctx)
+
+	defer s.ingest.Lock(req.sha256)()
+
+	// 2. Idempotency: the archive has these bytes already.
+	if m, found, err := s.ingest.Existing(ctx, req.sha256); err != nil {
+		s.log.Error("finalise: idempotency check failed", "err", err)
+		internalError(w)
+		return
+	} else if found {
+		s.dropDuplicateUpload(ctx, dev, req)
+		writeJSON(w, http.StatusOK, MemoryResponse{Memory: memoryObject(m)})
+		return
+	}
+
+	// 3, 4. The upload, this device's, complete. Checked before taking
+	// tusd's lock: asking for it would stop a PATCH that is still running.
+	u, ok := s.ownUpload(ctx, w, dev, req.uploadID)
+	if !ok {
+		return
+	}
+	lctx, cancel := context.WithTimeout(ctx, uploadLockWait)
+	unlock, err := s.uploads.Lock(lctx, u.ID)
+	cancel()
+	if err != nil {
+		s.log.Error("finalise: the upload stayed locked", "upload", u.ID, "err", err)
+		internalError(w)
+		return
+	}
+	defer unlock()
+	// Again under the lock: a DELETE may have run in between.
+	if u, ok = s.ownUpload(ctx, w, dev, req.uploadID); !ok {
+		return
+	}
+	if u.MetaErr != nil {
+		s.log.Error("finalise: the upload's stored metadata is invalid", "upload", u.ID, "err", u.MetaErr)
+		internalError(w)
+		return
+	}
+
+	// 5. The body's sha256 must be the declared one.
+	if u.Meta.SHA256 != req.sha256 {
+		received, _, err := ingest.HashFile(s.uploads.Path(u.ID))
+		if err != nil {
+			s.log.Error("finalise: hashing the upload failed", "upload", u.ID, "err", err)
+			internalError(w)
+			return
+		}
+		declared := req.sha256
+		if received == declared {
+			declared = u.Meta.SHA256 // the creation's declaration is the wrong one
+		}
+		s.deleteUpload(u.ID)
+		hashMismatch(w, declared, received)
+		return
+	}
+
+	// 5–7. Hash of the received bytes, type gate, ingest (ADR 0005 order).
+	res, err := s.ingest.IngestLocked(ctx, ingest.Request{
+		Path:             s.uploads.Path(u.ID),
+		DeclaredSHA256:   req.sha256,
+		RecordedAt:       u.Meta.RecordedAt,
+		Precision:        u.Meta.Precision,
+		OriginalFilename: u.Meta.Filename,
+		Title:            req.title,
+		Note:             req.note,
+	})
+	var hm *ingest.HashMismatchError
+	var ue *ingest.UnsupportedError
+	switch {
+	case errors.As(err, &hm):
+		s.deleteUpload(u.ID)
+		hashMismatch(w, hm.Declared, hm.Received)
+		return
+	case errors.As(err, &ue):
+		s.deleteUpload(u.ID)
+		WriteError(w, http.StatusUnprocessableEntity, "unsupported_media", "This file type is not accepted.",
+			map[string]any{"reason": ue.Reason})
+		return
+	case errors.Is(err, syscall.ENOSPC):
+		avail, _ := s.opts.Root.AvailableBytes(s.opts.Config.MinFreeBytes())
+		s.log.Error("finalise: the disk is full; the upload is kept", "upload", u.ID, "err", err)
+		WriteError(w, http.StatusInsufficientStorage, "insufficient_storage",
+			"The server's disk filled up; retry later.", map[string]any{"available_bytes": avail})
+		return
+	case err != nil:
+		s.log.Error("finalise failed; the upload is kept", "upload", u.ID, "err", err)
+		internalError(w)
+		return
+	}
+
+	// The bytes are in media/ now (or were there already); what is left of
+	// the upload is its .info file.
+	s.deleteUpload(u.ID)
+	status := http.StatusCreated
+	if !res.Created {
+		status = http.StatusOK
+	} else {
+		s.log.Info("memory created", "id", res.Memory.ID, "device", dev.ID)
+	}
+	writeJSON(w, status, MemoryResponse{Memory: memoryObject(res.Memory)})
+}
+
+// ownUpload finds the device's upload and checks that it is complete (api.md
+// §3.4 steps 3 and 4), writing the 404 or 409 itself.
+func (s *server) ownUpload(ctx context.Context, w http.ResponseWriter, dev auth.Device, id string) (*uploads.Upload, bool) {
+	u, err := s.uploads.Get(ctx, id)
+	switch {
+	case errors.Is(err, uploads.ErrNotFound):
+		uploadNotFound(w)
+		return nil, false
+	case err != nil:
+		s.log.Error("finalise: reading the upload failed", "upload", id, "err", err)
+		internalError(w)
+		return nil, false
+	case u.Device != dev.ID:
+		uploadNotFound(w)
+		return nil, false
+	case !u.Complete():
+		WriteError(w, http.StatusConflict, "upload_incomplete", "Not all bytes have arrived; resume the upload.",
+			map[string]any{"offset": u.Offset, "length": u.Size})
+		return nil, false
+	}
+	return u, true
+}
+
+// dropDuplicateUpload deletes the request's upload when the memory exists
+// already and it is a complete upload of this device with the same
+// declared hash (api.md §3.4 step 2). Anything else is left alone.
+func (s *server) dropDuplicateUpload(ctx context.Context, dev auth.Device, req finaliseRequest) {
+	u, err := s.uploads.Get(ctx, req.uploadID)
+	if err != nil || u.Device != dev.ID || !u.Complete() || u.MetaErr != nil || u.Meta.SHA256 != req.sha256 {
+		return
+	}
+	lctx, cancel := context.WithTimeout(ctx, uploadLockWait)
+	defer cancel()
+	unlock, err := s.uploads.Lock(lctx, u.ID)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	s.deleteUpload(u.ID)
+}
+
+func (s *server) deleteUpload(id string) {
+	if err := s.uploads.Delete(id); err != nil {
+		s.log.Warn("deleting an upload failed; the sweep will retry", "upload", id, "err", err)
+	}
+}
+
+func hashMismatch(w http.ResponseWriter, declared, received string) {
+	WriteError(w, http.StatusUnprocessableEntity, "hash_mismatch",
+		"SHA-256 of the received bytes does not match the declared value.",
+		map[string]any{"declared": declared, "received": received})
+}
