@@ -33,6 +33,7 @@ func SyncDir(dir string) error {
 	if err != nil {
 		return fmt.Errorf("fsync dir %s: %w", filepath.Base(dir), err)
 	}
+	observe(FSOp{Op: OpSyncDir, Path: dir})
 	return nil
 }
 
@@ -42,7 +43,7 @@ func SyncFile(path string) error {
 	if err != nil {
 		return err
 	}
-	err = f.Sync()
+	err = Fsync(f)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -72,14 +73,15 @@ func WriteFileAtomic(path string, data []byte) (err error) {
 		_ = f.Close()
 		return err
 	}
-	if err = f.Sync(); err != nil {
+	observe(FSOp{Op: OpWrite, Path: tmp})
+	if err = Fsync(f); err != nil {
 		_ = f.Close()
 		return err
 	}
 	if err = f.Close(); err != nil {
 		return err
 	}
-	if err = os.Rename(tmp, path); err != nil {
+	if err = Rename(tmp, path); err != nil {
 		return err
 	}
 	return SyncDir(dir)
@@ -101,7 +103,7 @@ func MkdirAllSynced(dir string) error {
 			return err
 		}
 	}
-	if err := os.Mkdir(dir, DirMode); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := Mkdir(dir); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
 	return SyncDir(parent)

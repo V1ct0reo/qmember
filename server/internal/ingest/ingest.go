@@ -178,7 +178,7 @@ func HashFile(path string) (sum string, size int64, err error) {
 	if err != nil {
 		return "", 0, err
 	}
-	if err := f.Sync(); err != nil {
+	if err := dataroot.Fsync(f); err != nil {
 		return "", 0, fmt.Errorf("fsync incoming file: %w", err)
 	}
 	return hex.EncodeToString(h.Sum(nil)), size, nil
@@ -277,13 +277,13 @@ func (in *Ingester) Ingest(ctx context.Context, req Request) (Result, error) {
 	if err := dataroot.MkdirAllSynced(in.Root.Abs(path.Dir(dir))); err != nil {
 		return Result{}, err
 	}
-	if err := os.Mkdir(in.Root.Abs(dir), dataroot.DirMode); err != nil {
+	if err := dataroot.Mkdir(in.Root.Abs(dir)); err != nil {
 		return Result{}, fmt.Errorf("creating memory directory: %w", err)
 	}
 	if err := dataroot.SyncDir(in.Root.Abs(path.Dir(dir))); err != nil {
 		return Result{}, err
 	}
-	if err := os.Rename(req.Path, in.Root.Abs(m.OriginalFile)); err != nil {
+	if err := dataroot.Rename(req.Path, in.Root.Abs(m.OriginalFile)); err != nil {
 		return Result{}, fmt.Errorf("moving the upload into media/: %w", err)
 	}
 	if err := dataroot.SyncDir(in.Root.Abs(dir)); err != nil {

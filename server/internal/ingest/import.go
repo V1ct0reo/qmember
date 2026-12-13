@@ -86,7 +86,7 @@ func copyHashed(src, dst string) (string, error) {
 		out.Close()
 		return "", err
 	}
-	if err := out.Sync(); err != nil {
+	if err := dataroot.Fsync(out); err != nil {
 		out.Close()
 		return "", err
 	}
