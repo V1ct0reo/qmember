@@ -97,8 +97,39 @@ describe('resolveViewerUrl', () => {
     ['m/20261212-7Q2M9XHP4RT0M/media', 'invalid_path'],
     ['/m/../admin', 'invalid_path'],
     ['/m/x/\\evil', 'invalid_path'],
+    // Percent-encoded dot segments: the URL parser resolves %2e%2e like "..".
+    ['/m/%2e%2e/admin', 'invalid_path'],
+    ['/m/%2E%2E/admin', 'invalid_path'],
+    ['/m/.%2e/admin', 'invalid_path'],
+    ['/m/%2e./admin', 'invalid_path'],
+    ['/m/x/%2e%2e/%2e%2e/admin', 'invalid_path'],
+    ['/m/%2e/media', 'invalid_path'],
+    ['/%2e%2e', 'invalid_path'],
+    // Encoded separators, and control characters the parser would drop (".\t." is "..").
+    ['/m/..%2f..%2fadmin', 'invalid_path'],
+    ['/m/x/%5C..%5Cadmin', 'invalid_path'],
+    ['/m/.\t./admin', 'invalid_path'],
+    ['/m/x/media\n', 'invalid_path'],
   ])('path %j is refused', (path, problem) => {
     expect(problemOf(() => resolveViewerUrl('http://dev.example.invalid:8780', path, server, DEV))).toBe(problem);
+  });
+
+  test.each([
+    '/%2e%2e/admin',
+    '/m/%2e%2e/%2e%2e/admin',
+    '/m/x/%2E%2E/%2E%2E/%2E%2E/admin',
+    '/m/.%2e/.%2e/admin',
+    '/..',
+  ])('below a base path, %j cannot climb out of it', (path) => {
+    expect(problemOf(() => resolveViewerUrl('https://example.invalid/archive', path, server, RELEASE))).toBe(
+      'invalid_path',
+    );
+  });
+
+  test('percent-encoding that is not a dot or a separator is kept as is', () => {
+    expect(resolveViewerUrl('https://example.invalid/archive', '/m/a%20b/media', server, RELEASE)).toBe(
+      'https://example.invalid/archive/m/a%20b/media',
+    );
   });
 
   test('a malformed or credentialled viewer base is refused', () => {

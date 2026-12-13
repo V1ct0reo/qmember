@@ -135,10 +135,33 @@ export function resolveViewerUrl(
     }
   }
   // Viewer paths are absolute paths such as /m/<slug>/media. Reject anything that could
-  // change the host (`//other`) or escape the base.
-  if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\') || /(^|\/)\.\.?(\/|$)/.test(path)) {
+  // change the host (`//other`) or escape the base:
+  // - dot segments, literal or percent-encoded: URL parsers (WHATWG's, and OkHttp's on the
+  //   phone) treat `%2e%2e` exactly like `..`;
+  // - backslashes and encoded separators (`%2f`, `%5c`), which servers may decode;
+  // - control characters, which WHATWG parsers silently drop (`.<tab>.` becomes `..`).
+  // None of these occur in a real viewer path.
+  if (
+    !path.startsWith('/') ||
+    path.startsWith('//') ||
+    path.includes('\\') ||
+    /%(2e|2f|5c)/i.test(path) ||
+    /[\u0000-\u001f\u007f]/.test(path) ||
+    /(^|\/)\.\.?(\/|$)/.test(path)
+  ) {
     throw new ViewerUrlError('invalid_path', 'The server sent an invalid viewer path.');
   }
   const basePath = base.pathname.replace(/\/+$/, '');
-  return `${base.origin}${basePath}${path}`;
+  // Second line of defence: whatever the parser made of it, the result must stay on the
+  // viewer origin and under its base path.
+  let resolved: URL;
+  try {
+    resolved = new URL(`${base.origin}${basePath}${path}`);
+  } catch {
+    throw new ViewerUrlError('invalid_path', 'The server sent an invalid viewer path.');
+  }
+  if (resolved.origin !== base.origin || !resolved.pathname.startsWith(`${basePath}/`)) {
+    throw new ViewerUrlError('invalid_path', 'The server sent an invalid viewer path.');
+  }
+  return resolved.href;
 }
