@@ -184,6 +184,7 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			Features:   serveFeatures,
 			Log:        log,
 			Background: bgCtx,
+			AdminAddrs: boundAddrs(listeners, "admin"),
 		})
 		if err != nil {
 			closeAll()
@@ -285,6 +286,17 @@ func viewerLocator(ctx context.Context, root *dataroot.Root, viewerOnly bool, lo
 	}
 	return linkstate.Chain{Locators: []linkstate.Locator{linkstate.IndexLocator{Index: ro}, scan}, Log: log},
 		func() { ro.Close() }, nil
+}
+
+// boundAddrs are the addresses a plane actually bound (a :0 port resolved).
+func boundAddrs(bound []*boundListener, plane string) []string {
+	var out []string
+	for _, l := range bound {
+		if l.plane == plane {
+			out = append(out, l.ln.Addr().String())
+		}
+	}
+	return out
 }
 
 // viewerPort is the viewer's port for viewer_base_url: the first configured

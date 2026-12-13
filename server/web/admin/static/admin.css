@@ -63,7 +63,7 @@ pre {
   margin: .5rem 0 1rem;
 }
 .stack { display: flex; flex-direction: column; gap: .5rem; max-width: 22rem; }
-input[type=password] {
+input[type=password], input[type=text], input[type=number], select {
   font: inherit;
   padding: .5rem .6rem;
   border: 1px solid var(--line);
@@ -91,3 +91,20 @@ th { color: var(--muted); font-weight: 500; }
 .ua { color: var(--muted); max-width: 16rem; overflow-wrap: anywhere; }
 .slug { white-space: nowrap; }
 tr.revoked td { color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem 1rem; margin: 0 0 1rem; }
+.row label { display: flex; flex-direction: column; gap: .2rem; font-size: .9rem; color: var(--muted); }
+.inline { display: flex; gap: .4rem; align-items: center; }
+.inline input[type=text] { padding: .2rem .4rem; max-width: 12rem; }
+.button {
+  display: inline-block;
+  padding: .7rem 1.4rem;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+  text-decoration: none;
+}
+.link { font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: .85rem; overflow-wrap: anywhere; }
+/* The invite QR code: dark modules on white, whatever the theme, so a camera reads it. */
+.qr { display: block; width: 16rem; max-width: 100%; height: auto; margin: 0 0 1rem; background: #ffffff; }
+code { font-family: ui-monospace, "DejaVu Sans Mono", monospace; overflow-wrap: anywhere; }

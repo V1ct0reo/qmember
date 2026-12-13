@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/V1ct0reo/qmember/server/internal/auth"
 	"github.com/V1ct0reo/qmember/server/internal/sidecar"
@@ -72,19 +73,45 @@ type pageData struct {
 	// dashboard
 	NewCode        string
 	NewCodeExpires string
+	NewCodeMember  string
 	Active         *activeRow
 	Devices        []deviceRow
 	Memories       []memoryRow
+	Members        []memberRow
+	ActiveMembers  []memberRow
+	Invites        []inviteRow
+	NewInvite      *newInvite
+	InviteProblem  string
+	InviteBase     string
+	MaxInviteDays  int
 }
 
 type activeRow struct {
 	Expires      string
 	AttemptsLeft int
+	Member       string
 }
 
 type deviceRow struct {
-	ID, Name, PairedAt, LastSeen, UserAgent, RevokedAt string
-	Revoked                                            bool
+	ID, Name, PairedAt, LastSeen, UserAgent, RevokedAt, Member string
+	Revoked                                                    bool
+}
+
+type memberRow struct {
+	Handle, DisplayName, Role, RevokedAt string
+	Owner, Revoked                       bool
+	Devices                              int
+}
+
+type inviteRow struct {
+	ID, Member, Expires string
+}
+
+// newInvite is an invite minted by this very request: the only time its
+// link is shown.
+type newInvite struct {
+	Member, Expires, Link string
+	QR                    template.HTML
 }
 
 type memoryRow struct {
@@ -107,6 +134,11 @@ func (s *server) adminUI() http.Handler {
 	ui.HandleFunc("POST /admin/logout", s.withSession(s.logout))
 	ui.HandleFunc("POST /admin/pairing-code", s.withSession(s.createPairingCode))
 	ui.HandleFunc("POST /admin/devices/{id}/revoke", s.withSession(s.revokeDevice))
+	ui.HandleFunc("POST /admin/members", s.withSession(s.createMember))
+	ui.HandleFunc("POST /admin/members/{handle}/rename", s.withSession(s.renameMember))
+	ui.HandleFunc("POST /admin/members/{handle}/revoke", s.withSession(s.revokeMember))
+	ui.HandleFunc("POST /admin/invites", s.withSession(s.createInvite))
+	ui.HandleFunc("POST /admin/invites/{id}/revoke", s.withSession(s.revokeInvite))
 	ui.HandleFunc("GET /admin/static/{file}", s.adminStatic)
 	// No catch-all: the mux answers an unknown /admin/ path with 404, and a
 	// known one with the wrong method with 405 and Allow.
@@ -403,17 +435,40 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request, sess string) {
 func fmtTime(t time.Time) string { return t.Local().Format("2006-01-02 15:04") }
 
 func (s *server) dashboard(w http.ResponseWriter, r *http.Request, sess string) {
-	s.renderDashboard(w, r, sess, "", time.Time{})
+	s.renderDashboard(w, r, sess, shown{})
 }
 
-// renderDashboard shows the pairing section, the devices and the memories.
-// newCode is a code minted by this very request: the only time it is shown.
-func (s *server) renderDashboard(w http.ResponseWriter, r *http.Request, sess, newCode string, expires time.Time) {
+// shown is a secret minted by this very request, shown on the page once.
+type shown struct {
+	code, codeMember string
+	expires          time.Time
+	invite           *newInvite
+}
+
+// renderDashboard shows the members, invites, pairing, devices and memories.
+func (s *server) renderDashboard(w http.ResponseWriter, r *http.Request, sess string, once shown) {
 	ctx := r.Context()
 	d := s.base(r)
 	d.LoggedIn, d.CSRF = true, auth.DeriveCSRF(sess)
-	if newCode != "" {
-		d.NewCode, d.NewCodeExpires = auth.FormatPairingCode(newCode), fmtTime(expires)
+	d.InviteProblem, d.InviteBase, d.MaxInviteDays = s.inviteProblem, s.inviteBase, auth.InviteMaxDays
+	d.NewInvite = once.invite
+	members, err := s.auth.Members(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	names := map[string]string{}
+	for _, m := range members {
+		names[m.Handle] = m.DisplayName
+	}
+	label := func(handle string) string {
+		if n := names[handle]; n != "" && n != handle {
+			return n + " (" + handle + ")"
+		}
+		return handle
+	}
+	if once.code != "" {
+		d.NewCode, d.NewCodeExpires, d.NewCodeMember = auth.FormatPairingCode(once.code), fmtTime(once.expires), label(once.codeMember)
 	} else {
 		a, err := s.auth.ActivePairingCode(ctx, s.now())
 		if err != nil {
@@ -421,17 +476,42 @@ func (s *server) renderDashboard(w http.ResponseWriter, r *http.Request, sess, n
 			return
 		}
 		if a != nil {
-			d.Active = &activeRow{Expires: fmtTime(a.ExpiresAt), AttemptsLeft: a.AttemptsLeft}
+			d.Active = &activeRow{Expires: fmtTime(a.ExpiresAt), AttemptsLeft: a.AttemptsLeft, Member: label(a.Member)}
 		}
+	}
+	invites, err := s.auth.OpenInvites(ctx, s.now())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	for _, inv := range invites {
+		d.Invites = append(d.Invites, inviteRow{ID: inv.ID, Member: label(inv.Member), Expires: fmtTime(inv.ExpiresAt)})
 	}
 	devs, err := s.auth.Devices(ctx)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
+	active := map[string]int{}
+	for _, dev := range devs {
+		if !dev.Revoked() {
+			active[dev.Member]++
+		}
+	}
+	for _, m := range members {
+		row := memberRow{Handle: m.Handle, DisplayName: m.DisplayName, Role: m.Role, Owner: m.IsOwner(),
+			Revoked: m.Revoked(), Devices: active[m.Handle]}
+		if m.RevokedAt != nil {
+			row.RevokedAt = fmtTime(*m.RevokedAt)
+		}
+		d.Members = append(d.Members, row)
+		if !m.Revoked() {
+			d.ActiveMembers = append(d.ActiveMembers, row)
+		}
+	}
 	for _, dev := range devs {
 		row := deviceRow{ID: dev.ID, Name: dev.Name, PairedAt: fmtTime(dev.PairedAt), LastSeen: "never",
-			UserAgent: dev.LastUserAgent, Revoked: dev.Revoked()}
+			UserAgent: dev.LastUserAgent, Revoked: dev.Revoked(), Member: label(dev.Member)}
 		if dev.LastSeenAt != nil {
 			row.LastSeen = fmtTime(*dev.LastSeenAt)
 		}
@@ -459,16 +539,150 @@ func (s *server) renderDashboard(w http.ResponseWriter, r *http.Request, sess, n
 	s.render(w, http.StatusOK, s.pages.dashboard, d)
 }
 
-// createPairingCode mints the active pairing code (ADR 0015) and shows it in
-// this response only; the database keeps its hash. The code is not logged.
+// createPairingCode mints the active pairing code (ADR 0015) for the chosen
+// member (default: the owner, ADR 0023 §2) and shows it in this response
+// only; the database keeps its hash. The code is not logged.
 func (s *server) createPairingCode(w http.ResponseWriter, r *http.Request, sess string) {
-	code, expires, err := s.auth.MintPairingCode(r.Context(), s.now())
+	member := r.PostForm.Get("member")
+	if member == "" {
+		member = auth.OwnerHandle
+	}
+	code, expires, err := s.auth.MintPairingCodeFor(r.Context(), member, s.now())
+	if errors.Is(err, auth.ErrUnknownMember) {
+		s.message(w, r, http.StatusBadRequest, "No such member", "Pick a member from the list.", sess)
+		return
+	}
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	s.log.Info("pairing code created", "expires", expires.Format(time.RFC3339))
-	s.renderDashboard(w, r, sess, code, expires)
+	s.log.Info("pairing code created", "member", member, "expires", expires.Format(time.RFC3339))
+	s.renderDashboard(w, r, sess, shown{code: code, codeMember: member, expires: expires})
+}
+
+// createMember adds a member (ADR 0023 §3): a handle, which never changes,
+// and a display name.
+func (s *server) createMember(w http.ResponseWriter, r *http.Request, sess string) {
+	handle := strings.TrimSpace(r.PostForm.Get("handle"))
+	name, ok := displayName(r.PostForm.Get("display_name"))
+	if !ok {
+		s.message(w, r, http.StatusBadRequest, "Member not created", "The display name must have 1 to 64 characters.", sess)
+		return
+	}
+	_, err := s.auth.CreateMember(r.Context(), handle, name, s.now())
+	switch {
+	case errors.Is(err, auth.ErrInvalidHandle):
+		s.message(w, r, http.StatusBadRequest, "Member not created",
+			"A handle is a lowercase letter followed by up to 31 lowercase letters, digits or hyphens, for example anna or ben-2.", sess)
+		return
+	case errors.Is(err, auth.ErrHandleTaken):
+		s.message(w, r, http.StatusConflict, "Member not created",
+			"This handle is taken. Handles are never reused, not even after a member was revoked.", sess)
+		return
+	case err != nil:
+		s.serverError(w, r, err)
+		return
+	}
+	s.log.Info("member created", "member", handle)
+	http.Redirect(w, r, "/admin/", http.StatusSeeOther)
+}
+
+// displayName cleans a display name: 1 to 64 characters.
+func displayName(v string) (string, bool) {
+	v = cleanText(v)
+	n := utf8.RuneCountInString(v)
+	return v, n >= 1 && n <= auth.MaxDisplayNameLen
+}
+
+func (s *server) renameMember(w http.ResponseWriter, r *http.Request, sess string) {
+	name, ok := displayName(r.PostForm.Get("display_name"))
+	if !ok {
+		s.message(w, r, http.StatusBadRequest, "Not renamed", "The display name must have 1 to 64 characters.", sess)
+		return
+	}
+	found, err := s.auth.RenameMember(r.Context(), r.PathValue("handle"), name)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !found {
+		s.message(w, r, http.StatusNotFound, "No such member", "This member is not in the list.", sess)
+		return
+	}
+	http.Redirect(w, r, "/admin/", http.StatusSeeOther)
+}
+
+// revokeMember revokes a member and with them every device, open invite and
+// pairing code of theirs (ADR 0023 §3).
+func (s *server) revokeMember(w http.ResponseWriter, r *http.Request, sess string) {
+	handle := r.PathValue("handle")
+	found, err := s.auth.RevokeMember(r.Context(), handle, s.now())
+	switch {
+	case errors.Is(err, auth.ErrOwnerMember):
+		s.message(w, r, http.StatusBadRequest, "Not revoked", "The owner can't be revoked; revoke single devices instead.", sess)
+		return
+	case err != nil:
+		s.serverError(w, r, err)
+		return
+	case !found:
+		s.message(w, r, http.StatusNotFound, "No such member", "This member is not in the list.", sess)
+		return
+	}
+	s.log.Info("member revoked", "member", handle)
+	http.Redirect(w, r, "/admin/", http.StatusSeeOther)
+}
+
+// createInvite mints an invite (ADR 0023 §2) and shows its link, as text and
+// as a QR code, in this response only. It refuses while the invite address
+// is unusable. The token is not logged.
+func (s *server) createInvite(w http.ResponseWriter, r *http.Request, sess string) {
+	if s.inviteProblem != "" {
+		s.message(w, r, http.StatusConflict, "No invite made", s.inviteProblem, sess)
+		return
+	}
+	days, ok := inviteDays(r.PostForm.Get("days"))
+	if !ok {
+		s.message(w, r, http.StatusBadRequest, "No invite made", "An invite is valid for 1 to 30 days.", sess)
+		return
+	}
+	member := r.PostForm.Get("member")
+	token, inv, err := s.auth.MintInvite(r.Context(), member, days, s.now())
+	if errors.Is(err, auth.ErrUnknownMember) {
+		s.message(w, r, http.StatusBadRequest, "No invite made", "Pick a member from the list, or create the member first.", sess)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	link := InviteLink(s.inviteBase, token)
+	qr, err := QRSVG(link)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.log.Info("invite created", "invite", inv.ID, "member", member, "expires", inv.ExpiresAt.Format(time.RFC3339))
+	m, _, _ := s.auth.Member(r.Context(), member)
+	s.renderDashboard(w, r, sess, shown{invite: &newInvite{Member: m.DisplayName, Expires: fmtTime(inv.ExpiresAt), Link: link, QR: qr}})
+}
+
+func (s *server) revokeInvite(w http.ResponseWriter, r *http.Request, sess string) {
+	id := r.PathValue("id")
+	if !ulid.Valid(id) {
+		s.message(w, r, http.StatusNotFound, "No such invite", "This invite is not in the list.", sess)
+		return
+	}
+	found, err := s.auth.RevokeInvite(r.Context(), id, s.now())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !found {
+		s.message(w, r, http.StatusNotFound, "No such invite", "This invite is not in the list.", sess)
+		return
+	}
+	s.log.Info("invite revoked", "invite", id)
+	http.Redirect(w, r, "/admin/", http.StatusSeeOther)
 }
 
 // revokeDevice revokes a device: its token gets 401 from the next request on.

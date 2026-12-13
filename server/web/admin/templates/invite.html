@@ -1,0 +1,40 @@
+{{define "invite"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>{{if .Valid}}You're invited{{else}}Invite{{end}} · Qmember</title>
+<link rel="stylesheet" href="/admin/static/admin.css">
+</head>
+<body>
+<header class="bar"><span class="brand">Qmember</span></header>
+<main>
+{{if .Valid}}
+<h1>You're invited, {{.Invitee}}</h1>
+<p>{{.Inviter}} invites you to the family's memories on Qmember: you can upload recordings from your phone, and see the albums shared with you.</p>
+<p><a class="button" href="{{.AppLink}}">Open in Qmember</a></p>
+<p class="muted">The button sets up the Qmember app on this phone. The invite works once, until {{.Expires}}. If it wasn't meant for you, close this page.</p>
+<section>
+<h2>If the button does nothing</h2>
+<ol>
+<li>The Qmember app isn't installed yet: ask {{.Inviter}} for it and install it.</li>
+<li>Then open this link again on the phone and tap <strong>Open in Qmember</strong>.</li>
+</ol>
+<p>Or set the app up by hand: enter the server address <code>{{.Server}}</code> and pair with a code that {{.Inviter}} gives you.</p>
+</section>
+{{else if .TooMany}}
+<h1>Please wait</h1>
+<p>Too many requests from here. Wait a minute, then open the link again.</p>
+{{else if .ServerErr}}
+<h1>Something went wrong</h1>
+<p>The server could not show this invite. Try again in a moment.</p>
+{{else}}
+<h1>This invite no longer works</h1>
+<p>It may have been used already, it may have expired, or it was withdrawn. Ask the person who sent it for a new one.</p>
+{{end}}
+</main>
+</body>
+</html>
+{{end}}
