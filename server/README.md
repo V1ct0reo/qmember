@@ -8,21 +8,15 @@ its ops subcommands. The contracts it implements are
 
 This is M1 so far ([ROADMAP](../docs/ROADMAP.md) "M1 — Dev skeleton"): slugs, the data
 root, sidecars, ingest with the ffprobe type gate, the SQLite index, the viewer pages and
-media routes, `GET /api/v1/health`, and (second slice) the admin password, the admin page
+media routes, `GET /api/v1/health`; (second slice) the admin password, the admin page
 behind a local session, the typed pairing code and `POST /api/v1/devices/pair` with device
-tokens.
+tokens; (third slice) tus uploads, finalise, the memory list and `qmember verify`.
 
 ## What M1 still lacks
 
-Not built yet, so health reports `"features": ["pairing"]` and the app can pair but not
-upload:
+Health reports `"features": ["pairing", "uploads", "memories"]`: the app can pair, upload
+and list. Not built yet:
 
-- `qmember verify`: hash every original against its sidecar, report dangling index rows.
-- tus uploads and finalise: `/api/v1/uploads` and `POST /api/v1/memories` (api.md §3.3,
-  §3.4). Until then `qmember import` is the only way into the archive; it runs the same
-  ingest core finalise will.
-- The memory list, `GET /api/v1/memories` (api.md §3.5). The bearer-token middleware those
-  routes need exists (`handleDevice` in `internal/admin`); no route uses it yet.
 - Removing and restoring a memory on the admin page (the link-state action of ADR 0007).
 - Re-minting the slug when `recorded_at` is corrected before the first print: there is no
   way to edit a date yet. api.md puts the edit endpoint in M2 (§6), the ROADMAP lists the
@@ -143,11 +137,60 @@ How it behaves:
   every phone again. No memory is affected.
 - Neither the password, the pairing code nor a token is ever logged.
 
+## Upload a clip by hand
+
+What the app does (api.md §3.3, §3.4, §5), with `curl`. `TOKEN` is the device token from
+pairing, `API` the admin plane's `http://127.0.0.1:8781/api/v1`, `F` the file:
+
+```sh
+SHA=$(sha256sum "$F" | cut -d' ' -f1)
+b64() { printf %s "$1" | base64 -w0; }
+LOC=$(curl -sS -o /dev/null -D - -X POST "$API/uploads" \
+    -H "Authorization: Bearer $TOKEN" -H 'Tus-Resumable: 1.0.0' \
+    -H "Upload-Length: $(stat -c %s "$F")" \
+    -H "Upload-Metadata: sha256 $(b64 "$SHA"),recorded_at $(b64 2026-12-12T15:04:12+01:00),filename $(b64 clip.mp4)" \
+  | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+curl -sS -X PATCH "$LOC" -H "Authorization: Bearer $TOKEN" -H 'Tus-Resumable: 1.0.0' \
+    -H 'Upload-Offset: 0' -H 'Content-Type: application/offset+octet-stream' \
+    --data-binary @"$F"
+curl -sS -X POST "$API/memories" -H "Authorization: Bearer $TOKEN" \
+    -H 'Content-Type: application/json' \
+    -d "{\"upload_id\":\"${LOC##*/}\",\"sha256\":\"$SHA\",\"title\":\"Test clip\"}"
+curl -sS "$API/memories" -H "Authorization: Bearer $TOKEN"     # the full list
+```
+
+Finalise answers 201 with the memory, whose `paths` are the viewer routes.
+
+- **tus 1.0.0**, extensions `creation` and `termination` only. Creation with a body,
+  `Upload-Defer-Length` and `Upload-Concat` get 400 `invalid_request`. `Upload-Length` is
+  required: 1 byte up to `max_upload_gb` (config, default 16 GiB, also sent as
+  `Tus-Max-Size`); above it, 413 `too_large`.
+- **`Upload-Metadata`** is checked at creation, exactly as api.md §3.3 lists it: `sha256`
+  (required), `recorded_at` and `recorded_at_precision`, `filename`. A malformed header or
+  value gets 400 `invalid_metadata` naming the key.
+- **Free-space guard:** creation gets 507 `insufficient_storage` when the upload would not
+  fit above `min_free_gb` (config, default 15 GiB).
+- **Ownership:** an upload belongs to the device that created it. To any other device it is
+  404 `upload_not_found`, like an unknown ID. `OPTIONS /api/v1/uploads` needs no token;
+  everything else does.
+- **Expiry:** partial uploads live in `var/incoming/` (tusd's file store, `<id>` and
+  `<id>.info`). One expires 7 days after its last write; the admin plane deletes expired
+  uploads when it starts and every hour after. `qmember import`'s temporary files there are
+  left alone.
+- **Finalise** runs the ingest core below (hash, ffprobe gate, slug, fsync order) and removes
+  the upload. The same bytes again answer 200 with the existing memory, its link state
+  untouched, even after the upload is gone; concurrent finalises of one file are serialised.
+  An incomplete upload gets 409 `upload_incomplete` with the offset. A wrong hash gets 422
+  `hash_mismatch`, a file ffprobe can't identify or that is off the whitelist 422
+  `unsupported_media`; both 422s delete the upload, so upload it again. 507 keeps the upload.
+- **The list** (`GET /api/v1/memories`) holds every memory, removed ones included, in ID
+  order; `backed_up_at` is null in M1.
+
 ## Import a test clip
 
-Until uploads exist, `qmember import` is the way into the archive. It copies the file into
-`var/incoming/`, hashes it, runs the ffprobe type gate, mints the slug and writes the
-original and its sidecar in the fsync order of ADR 0005, exactly as finalise will.
+`qmember import` puts a file into the archive without the app or a token. It copies the file
+into `var/incoming/`, hashes it, runs the ffprobe type gate, mints the slug and writes the
+original and its sidecar in the fsync order of ADR 0005: the same ingest core finalise runs.
 
 ```sh
 # a 5-second test clip
@@ -171,9 +214,37 @@ browser (upper case, lower case and a missing hyphen all work). Other options:
 Importing the same bytes again returns the existing memory (SHA-256 idempotency). A file
 ffprobe can't identify, or a container outside the whitelist, is refused.
 
+## Verify the archive
+
+```sh
+go run ./cmd/qmember verify --data ../dev-data
+```
+
+The scrub of ADR 0005 and sidecar-schema §6. It hashes every original against its sidecar
+and checks every memory directory under `media/`. Problems:
+
+| Category | What |
+|---|---|
+| `hash_mismatch` | **Loud.** The original is empty, has another size or another SHA-256 than its sidecar says: a broken ingest or dying hardware. Restore it from a backup. |
+| `missing_original` | A sidecar without its original. |
+| `no_sidecar` | Media without `memory.json`: an interrupted ingest. |
+| `unreadable_sidecar` | `memory.json` that can't be read or validated. |
+| `absolute_path` | An absolute path in a sidecar, `INDEX.csv`, `config.toml` or the database (the data root holds relative paths only). |
+| `duplicate_slug` | Two sidecars with one slug. |
+
+Files readers ignore (leftover `*.tmp`, stray files) are listed as notes, not problems. The
+output lists loud problems first, then the rest, the notes and a summary line. Exit 0: no
+problem; 1: problems; 2: usage, or the data root can't be read.
+
+It only reads: no file is created or changed, and it never opens the SQLite database (even a
+read-only open creates `-wal`/`-shm` files), so it also runs on a read-only copy. Next to a
+running server it is safe, but an ingest in progress can show up as `no_sidecar`. It does
+not compare the index with the sidecars; `reindex` rebuilds the index from them.
+
 ## Other subcommands
 
 ```sh
+go run ./cmd/qmember verify --data ../dev-data    # the archive scrub above
 go run ./cmd/qmember reindex --data ../dev-data   # rebuild the memory index and INDEX.csv from the sidecars
 go run ./cmd/qmember admin set-password --data ../dev-data
 go run ./cmd/qmember admin pairing-code --data ../dev-data
@@ -201,27 +272,34 @@ missing; CI sets `QMEMBER_REQUIRE_FFMPEG=1`, which turns that skip into a failur
 process tests in `cmd/qmember` re-run the test binary as `qmember` (separate processes,
 random ports on `127.0.0.1`) for the split-plane, cold-start, fail-closed,
 no-absolute-paths and admin CLI checks (a password and pairing codes from separate CLI
-processes work against a running server). A pseudo-terminal test checks that the password
+processes work against a running server), and for the app's whole path: pair, a tus upload
+cut in two and resumed, finalise and its retry, the list, the viewer serving the same bytes,
+and `qmember verify` passing afterwards. A pseudo-terminal test checks that the password
 prompt does not echo. On a busy machine, `go test -p 2 ./...` limits parallel builds.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `cmd/qmember/` | `serve`, `import`, `reindex`, `admin set-password`, `admin pairing-code`, `version` |
+| `cmd/qmember/` | `serve`, `import`, `reindex`, `verify`, `admin set-password`, `admin pairing-code`, `version` |
 | `internal/slug/` | Slug mint, check character, normalisation (ADR 0003) |
 | `internal/ulid/` | ULIDs for memory directories |
 | `internal/dataroot/` | Data-root layout, `config/config.toml`, atomic writes, free-space guard |
 | `internal/sidecar/` | `memory.json` v1, tree scan |
 | `internal/ingest/` | Hash, ffprobe type gate, fsync-ordered ingest, `import` |
+| `internal/uploads/` | The tus upload area in `var/incoming/`: `Upload-Metadata`, ownership, expiry and sweep |
+| `internal/verify/` | The read-only archive scrub behind `qmember verify` |
 | `internal/index/` | SQLite index (`PRAGMA user_version` migrations), reindex, `INDEX.csv` |
 | `internal/linkstate/` | The resolver in front of every `/m/` route (ADR 0007) |
 | `internal/viewer/` | Viewer plane: pages, media, `/c`, headers, miss rate limit |
-| `internal/admin/` | Admin plane: `/api/v1/health`, `/api/v1/devices/pair`, the bearer middleware, the `/admin/` UI, fail-closed listen check |
+| `internal/admin/` | Admin plane: `/api/v1/health`, `/api/v1/devices/pair`, the bearer middleware, tus `/api/v1/uploads`, `/api/v1/memories` (finalise, list), the `/admin/` UI, fail-closed listen check |
 | `internal/auth/` | Admin password (Argon2id), sessions, pairing codes, device tokens |
 | `internal/testmedia/` | ffmpeg-generated test clips |
 | `migrations/` | Sequential SQL, embedded (ADR 0012) |
 | `web/` | Page templates and stylesheets, viewer and `admin/` (no script, no inline style) |
 
 Dependencies: `modernc.org/sqlite`, `github.com/BurntSushi/toml` (config),
-`golang.org/x/time` (rate limits) and `golang.org/x/crypto` (Argon2id). `vendor/` is not committed yet (see above).
+`golang.org/x/time` (rate limits), `golang.org/x/crypto` (Argon2id) and
+`github.com/tus/tusd/v2` (the tus protocol, used as a library with its file store), which
+brings `golang.org/x/exp` (its `slog`; the server forwards tusd's errors into its own log).
+`vendor/` is not committed yet (see above).
