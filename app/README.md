@@ -119,16 +119,21 @@ the pickers grant access file by file.
 
 `npm run check:permissions` fails on any difference. It checks:
 
-1. the resolved config, via `expo config --type introspect`: the declared list is exactly
-   the ceiling; nothing in the ceiling is blocked; storage, media, location and contacts are
-   blocked;
+1. the declared config, via `expo config --type public`: the declared list is exactly the
+   ceiling; nothing is both declared and blocked; nothing in the ceiling is blocked; storage,
+   media, location and contacts are blocked. It reads the public config on purpose:
+   `--type introspect` has already dropped blocked entries from `android.permissions`, so a
+   permission that is declared and also blocked would not show up there;
 2. the `AndroidManifest.xml` that `expo prebuild` would generate, after every config plugin
-   ran;
+   ran (`expo config --type introspect`). This is an **approximation**: introspection runs
+   the plugins' manifest changes on Expo's template without generating the project, and it
+   sees no library or Maven manifest;
 3. every Android library manifest in `node_modules/` and `modules/`, including the prebuilt
    `.aar` files Expo ships: each permission is either in the ceiling or blocked.
 
 Given a path, it also checks a manifest that Gradle merged, which is the check ADR 0021 asks
-CI to run on the release build:
+CI to run on the release build. Once CI builds an APK, this merged-manifest check is the
+**authoritative** one; checks 2 and 3 only predict its result:
 
 ```sh
 npm run check:permissions -- android/app/build/intermediates/merged_manifests/release/<task>/AndroidManifest.xml
