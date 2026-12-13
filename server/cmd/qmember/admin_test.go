@@ -382,7 +382,7 @@ func TestInviteAndMembersCLI(t *testing.T) {
 	ctx := context.Background()
 	ix, store = openDB(t, data)
 	inv, mem, err := store.LookupInvite(ctx, m[2], time.Now())
-	if err != nil || mem.Handle != "anna" || mem.DisplayName != "Anna" || inv.ExpiresAt.Sub(time.Now()) > 72*time.Hour {
+	if err != nil || mem.Handle != "anna" || mem.DisplayName != "Anna" || time.Until(inv.ExpiresAt) > 72*time.Hour {
 		t.Fatalf("lookup = %+v %+v %v", inv, mem, err)
 	}
 	if _, _, _, err := store.RedeemInvite(ctx, m[2], "Anna's phone", "", time.Now()); err != nil {
