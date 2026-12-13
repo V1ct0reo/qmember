@@ -62,11 +62,18 @@ func WriteCSV(r *dataroot.Root) error {
 type ReindexResult struct {
 	Memories int
 	Problems []sidecar.Problem
+	// SetAside is the relative path the old database was moved to when it
+	// could not be opened, else "". The auth tables (admin password, paired
+	// devices) went with it: they are not rebuildable from the sidecars.
+	SetAside string
 }
 
-// Reindex rebuilds the SQLite index and INDEX.csv from the sidecars alone
-// (ADR 0005). A database written by a newer qmember, or one that can't be
-// opened, is moved aside as db/qmember.db.unreadable-<n> and rebuilt.
+// Reindex rebuilds the memories table and INDEX.csv from the sidecars alone
+// (ADR 0005). It rewrites only the memories table: the auth tables in the
+// same file (admin password, sessions, pairing code, devices) are kept.
+// A database written by a newer qmember, or one that can't be opened, is
+// moved aside as db/qmember.db.unreadable-<n> and rebuilt; its auth tables
+// stay in the set-aside file (ReindexResult.SetAside).
 func Reindex(ctx context.Context, r *dataroot.Root) (ReindexResult, error) {
 	var res ReindexResult
 	mems, problems, err := sidecar.Scan(r)
@@ -76,9 +83,11 @@ func Reindex(ctx context.Context, r *dataroot.Root) (ReindexResult, error) {
 	res.Problems = problems
 	ix, err := Open(ctx, r)
 	if err != nil {
-		if err := moveAside(r); err != nil {
+		aside, err := moveAside(r)
+		if err != nil {
 			return res, err
 		}
+		res.SetAside = aside
 		if ix, err = Open(ctx, r); err != nil {
 			return res, err
 		}
