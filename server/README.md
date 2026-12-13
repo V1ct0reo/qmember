@@ -182,7 +182,16 @@ Finalise answers 201 with the memory, whose `paths` are the viewer routes.
   untouched, even after the upload is gone; concurrent finalises of one file are serialised.
   An incomplete upload gets 409 `upload_incomplete` with the offset. A wrong hash gets 422
   `hash_mismatch`, a file ffprobe can't identify or that is off the whitelist 422
-  `unsupported_media`; both 422s delete the upload, so upload it again. 507 keeps the upload.
+  `unsupported_media`; both 422s delete the upload, so upload it again. 507 and 500 keep the
+  upload: an ingest that fails after moving the bytes into `media/` moves them back, and
+  removes the memory directory, before it answers. Only if that undo fails too is the upload
+  lost: the log says so, the bytes stay in `media/` without a sidecar (`verify`:
+  `no_sidecar`), and the retry gets 404.
+- **Retries are safe.** Once finalise has started ingesting, it finishes even if the client
+  hangs up, and a retry waits for it and gets 200. The idempotency check asks the index and,
+  when the index has no such memory, the sidecars, and then writes the missing row. If the
+  index can't be written while finalise creates a memory, the answer is 500 instead of 201;
+  the retry finds the memory, repairs its row and gets 200.
 - **The list** (`GET /api/v1/memories`) holds every memory, removed ones included, in ID
   order; `backed_up_at` is null in M1.
 

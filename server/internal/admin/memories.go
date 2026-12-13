@@ -272,7 +272,10 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 5–7. Hash of the received bytes, type gate, ingest (ADR 0005 order).
-	res, err := s.ingest.IngestLocked(ctx, ingest.Request{
+	// It runs to the end even if the client goes away meanwhile, which for
+	// a large file it may well do (a timeout): its retry waits on the
+	// sha256's lock and then gets 200 with this memory (api.md §3.4).
+	res, err := s.ingest.IngestLocked(context.WithoutCancel(ctx), ingest.Request{
 		Path:             s.uploads.Path(u.ID),
 		DeclaredSHA256:   req.sha256,
 		RecordedAt:       u.Meta.RecordedAt,
@@ -293,14 +296,24 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusUnprocessableEntity, "unsupported_media", "This file type is not accepted.",
 			map[string]any{"reason": ue.Reason})
 		return
-	case errors.Is(err, syscall.ENOSPC):
-		avail, _ := s.opts.Root.AvailableBytes(s.opts.Config.MinFreeBytes())
-		s.log.Error("finalise: the disk is full; the upload is kept", "upload", u.ID, "err", err)
-		WriteError(w, http.StatusInsufficientStorage, "insufficient_storage",
-			"The server's disk filled up; retry later.", map[string]any{"available_bytes": avail})
-		return
 	case err != nil:
-		s.log.Error("finalise failed; the upload is kept", "upload", u.ID, "err", err)
+		// Ingest put the file back where it was, so the upload is kept for
+		// the retry. Except when it couldn't: then the bytes are in media/
+		// without a sidecar (verify: no_sidecar), what is left of the
+		// upload is its .info, and the retry gets 404 and uploads afresh.
+		kept := "the upload is kept"
+		if errors.Is(err, ingest.ErrUploadConsumed) {
+			kept = "the upload is lost; its bytes are in media/ without a sidecar"
+			s.deleteUpload(u.ID)
+		}
+		if errors.Is(err, syscall.ENOSPC) {
+			avail, _ := s.opts.Root.AvailableBytes(s.opts.Config.MinFreeBytes())
+			s.log.Error("finalise: the disk is full; "+kept, "upload", u.ID, "err", err)
+			WriteError(w, http.StatusInsufficientStorage, "insufficient_storage",
+				"The server's disk filled up; retry later.", map[string]any{"available_bytes": avail})
+			return
+		}
+		s.log.Error("finalise failed; "+kept, "upload", u.ID, "err", err)
 		internalError(w)
 		return
 	}
@@ -308,6 +321,16 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 	// The bytes are in media/ now (or were there already); what is left of
 	// the upload is its .info file.
 	s.deleteUpload(u.ID)
+	if res.IndexErr != nil {
+		// The memory exists, but the list and the viewer can't see it
+		// without its index row (api.md §3.5: every memory). Not a 201,
+		// then: the client retries, the idempotency check finds the memory
+		// in the sidecars, writes its row and answers 200.
+		s.log.Error("finalise: memory created, but the index was not updated; a retry repairs it",
+			"id", res.Memory.ID, "device", dev.ID, "err", res.IndexErr)
+		internalError(w)
+		return
+	}
 	status := http.StatusCreated
 	if !res.Created {
 		status = http.StatusOK
