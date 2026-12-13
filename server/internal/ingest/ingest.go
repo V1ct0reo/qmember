@@ -448,13 +448,22 @@ func (in *Ingester) undo(incoming string, m *sidecar.Memory, moved bool, cause e
 // putBack moves the original of a failed ingest back to incoming.
 func (in *Ingester) putBack(incoming string, m *sidecar.Memory) error {
 	dir := in.Root.Abs(m.Dir())
-	for _, name := range []string{sidecar.FileName, sidecar.FileName + dataroot.TmpSuffix} {
-		if err := dataroot.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	err := dataroot.Remove(filepath.Join(dir, sidecar.FileName))
+	switch {
+	case err == nil:
+		// memory.json was there: its removal must be durable before the
+		// original leaves.
+		if err := dataroot.SyncDir(dir); err != nil {
 			return err
 		}
-	}
-	if err := dataroot.SyncDir(dir); err != nil {
+	case !errors.Is(err, fs.ErrNotExist):
 		return err
+	}
+	// A leftover memory.json.tmp is ignored by every reader
+	// (sidecar-schema §6 rule 5): removing it is tidying, and a failure to
+	// sync that (a full disk) doesn't keep the upload from going back.
+	if dataroot.Remove(filepath.Join(dir, sidecar.FileName+dataroot.TmpSuffix)) == nil {
+		_ = dataroot.SyncDir(dir)
 	}
 	if err := dataroot.Rename(in.Root.Abs(m.OriginalFile), incoming); err != nil {
 		return err
