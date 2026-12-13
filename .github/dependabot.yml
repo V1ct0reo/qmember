@@ -1,0 +1,26 @@
+# Dependabot (ENGINEERING.md §4). Security updates are on for every ecosystem (repository
+# setting). Version updates: monthly for GitHub Actions and Go modules. npm gets security
+# updates only: Expo pins its packages per SDK, and an SDK upgrade is a deliberate yearly
+# step (ADR 0021), never a bot PR. New direct npm dependencies also need an entry in
+# app/dependency-allowlist.json, which CI enforces.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: gomod
+    directory: /server
+    schedule:
+      interval: monthly
+    groups:
+      go-modules:
+        patterns: ['*']
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0 # security updates only

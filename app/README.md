@@ -53,13 +53,33 @@ npx expo config --type public   # the resolved config, including android.permiss
 `.github/workflows/app.yml` runs all but the last on every push and pull request that touches
 `app/`, the dependency check first, before `npm ci`.
 
+## Test APK from CI (the dev build profile)
+
+Every pull request to `main` that touches `app/` runs `.github/workflows/app-build.yml`. It
+builds a release-mode APK with the JavaScript bundled (no Metro needed), checks the merged
+release manifest against the permission ceiling, and attaches the APK to the run as an
+artifact named `qmember-dev-<commit>-devkey`. On the phone: open the pull request's checks,
+then the `app-build` run, download the artifact, unzip it, and install the APK (allow
+installs from the browser or file manager once).
+
+- It installs as **Qmember Dev** (`io.github.v1ct0reo.qmember.dev`), next to any other build
+  type, never over it.
+- It is signed with the project's **dev key** (GitHub secret `QMEMBER_DEV_KEYSTORE_B64`; the
+  owner keeps the keystore outside the repository). Each new dev APK therefore installs over
+  the previous one and keeps the pairing. The production key is a separate key, created in M3,
+  and never used by CI.
+- Plain HTTP works as in debug builds: only to the one server address you enter.
+- Build it locally the same way: `QMEMBER_BUILD_PROFILE=dev npx expo prebuild --platform
+  android`, copy the dev keystore to `android/app/debug.keystore`, then
+  `(cd android && ./gradlew :app:assembleRelease)`. Or install directly over USB/ADB with
+  `adb install -r android/app/build/outputs/apk/release/app-release.apk`.
+
 ## How development will work
 
-Nothing below has been run yet; the scaffold only has to typecheck and pass its tests.
-
-1. **Server.** Run it from source on the dev box (ADR 0022 §3):
-   `go run ./cmd/qmember serve --plane=all --data ./dev-data`. The admin plane (API) listens on
-   port 8781 and the viewer plane (playback, printed codes) on 8780.
+1. **Server.** Run it from source on the dev box (ADR 0022 §3, `server/README.md`): from
+   `server/`, `go run ./cmd/qmember serve --plane=all --data ../dev-data --admin-listen
+   <address>:8781`. The admin plane (API) listens on port 8781 and the viewer plane
+   (playback, printed codes) on 8780.
 2. **Debug build.** Generate the Android project locally and build a debug APK:
    `npx expo prebuild --platform android`, then Gradle `assembleDebug` (or
    `npm run android`, which runs `expo run:android`). The generated `android/` folder is git-ignored and regenerated
@@ -84,11 +104,12 @@ Nothing below has been run yet; the scaffold only has to typecheck and pass its 
 
 ### Plain HTTP
 
-Only debug builds may use `http://`, and only to the one configured host (api.md §1.2,
-ADR 0021). Android can't pin a host the user types in at runtime: the generated debug
-manifest allows cleartext for every host. So `src/api/url.ts` enforces the rule. Release
-builds accept only `https://` there, and Android itself refuses cleartext in them, because
-`usesCleartextTraffic` is never switched on for release. The viewer address the server
+Only debug builds and the dev profile may use `http://`, and only to the one configured host
+(api.md §1.2, ADR 0021). Android can't pin a host the user types in at runtime: the generated
+debug manifest, and the dev profile's `usesCleartextTraffic`, allow cleartext for every host.
+So `src/api/url.ts` enforces the rule (`src/state/buildProfile.ts` decides which builds may).
+Production builds accept only `https://` there, and Android itself refuses cleartext in them,
+because `usesCleartextTraffic` is never switched on for production. The viewer address the server
 reports is accepted over `http://` only on the same host as the admin address. Preview
 builds with their one baked cleartext hostname are M2.
 
@@ -201,9 +222,9 @@ over-the-air update must never break a transfer half-way (ADR 0021).
   "scan a printed code".
 - OTA updates (`expo-updates`, code signing, the Qmember update endpoint) and the in-app APK
   updater (M2), plus preview and production build types.
-- CI: a Gradle build with the merged-manifest permission check, the network-security-config
-  check per build type, and the dependency allowlist over the Gradle tree (the one over
-  `package-lock.json` runs already).
+- CI: the network-security-config check per build type and the dependency allowlist over the
+  Gradle tree. (The dev APK build with the merged-manifest permission check runs in
+  `app-build.yml`; the allowlist over `package-lock.json` runs in `app.yml`.)
 
 ## Open points
 

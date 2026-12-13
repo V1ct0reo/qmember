@@ -1,0 +1,104 @@
+# Builds the installable M1 test APK (the "dev" build profile, ADR 0021 build types amended
+# 2026-12-13) for every pull request to main that touches the app, for every such push to
+# main, and on demand. Download it from the run's artifacts. It installs next to any other
+# build type (application ID io.github.v1ct0reo.qmember.dev) and runs without Metro.
+#
+# Signing: the release variant of the generated project signs with android/app/debug.keystore.
+# When the QMEMBER_DEV_KEYSTORE_B64 secret is available, that file is replaced with the
+# project's dev key, so each new APK installs over the previous one and keeps the pairing.
+# Pull requests from forks get no secrets; their APKs are signed with the public React Native
+# debug key and are named accordingly. The production signing key never comes near CI (M3).
+#
+# Also runs ADR 0021's authoritative permission check on the merged release manifest.
+# Not a required status check: it is slow and runs only when app/ changes.
+name: app-build
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/app-build.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/app-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_NO_TELEMETRY: '1'
+  QMEMBER_BUILD_PROFILE: dev
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  apk:
+    name: app-build (dev APK)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Dependency allowlist (ADR 0021)
+        run: npm run check:dependencies
+      - name: Install (lockfile only)
+        run: npm ci --no-audit --no-fund
+      - name: Generate the Android project (expo prebuild)
+        run: npx expo prebuild --platform android --no-install
+      - name: Install the dev signing key
+        env:
+          DEV_KEYSTORE_B64: ${{ secrets.QMEMBER_DEV_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$DEV_KEYSTORE_B64" ]; then
+            printf '%s' "$DEV_KEYSTORE_B64" | base64 -d > android/app/debug.keystore
+            echo "APK_SIGNING=devkey" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No dev signing key available (fork PR?); the APK uses the public React Native debug key."
+            echo "APK_SIGNING=publicdebugkey" >> "$GITHUB_ENV"
+          fi
+      - name: Build the release-mode APK
+        working-directory: app/android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Permission ceiling on the merged release manifest (ADR 0021, authoritative)
+        run: |
+          manifest=$(find android/app/build/intermediates -path '*release*' -name AndroidManifest.xml | grep -i merged | head -n 1)
+          if [ -z "$manifest" ]; then echo "merged release manifest not found"; exit 1; fi
+          echo "checking $manifest"
+          node scripts/check-permissions.mjs --manifest-only "$manifest"
+      - name: Name the APK and its checksum
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          short=$(printf '%s' "$SOURCE_SHA" | cut -c1-7)
+          mkdir -p ../dist
+          cp android/app/build/outputs/apk/release/app-release.apk "../dist/qmember-dev-${short}-${APK_SIGNING}.apk"
+          (cd ../dist && sha256sum ./*.apk > SHA256SUMS && cat SHA256SUMS)
+          echo "APK_NAME=qmember-dev-${short}-${APK_SIGNING}" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.APK_NAME }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error

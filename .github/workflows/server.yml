@@ -8,6 +8,7 @@ name: server
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -15,6 +16,7 @@ permissions:
 
 jobs:
   go:
+    name: server # the required status check on main
     runs-on: ubuntu-24.04
     defaults:
       run:
