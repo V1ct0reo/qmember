@@ -120,12 +120,12 @@ func TestAdminCLIWithRunningServer(t *testing.T) {
 	p.waitReady()
 	aa, va := p.addr("admin"), p.addr("viewer")
 
-	// Health lists exactly what is served, and pairing is served.
+	// Health lists exactly what is served: pairing, uploads, the list.
 	resp, b := httpGet(t, url(aa, "/api/v1/health"))
 	var health struct {
 		Features []string `json:"features"`
 	}
-	if resp.StatusCode != 200 || json.Unmarshal(b, &health) != nil || strings.Join(health.Features, ",") != "pairing" {
+	if resp.StatusCode != 200 || json.Unmarshal(b, &health) != nil || strings.Join(health.Features, ",") != "pairing,uploads,memories" {
 		t.Fatalf("health = %d %s", resp.StatusCode, b)
 	}
 
