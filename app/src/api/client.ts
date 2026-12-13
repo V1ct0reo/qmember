@@ -17,8 +17,13 @@ import {
   NotPairedError,
 } from './errors';
 import type {
+  Album,
+  AlbumList,
+  AlbumPatch,
   FinaliseRequest,
   Health,
+  Me,
+  Member,
   Memory,
   MemoryList,
   PairRequest,
@@ -66,6 +71,17 @@ export interface ApiClient {
   listMemories(): Promise<MemoryList>;
   /** §3.4, bearer auth. Safe to retry with the same body. */
   finalise(request: FinaliseRequest): Promise<FinaliseResult>;
+  /** Who this phone belongs to (feature `members`). */
+  me(): Promise<Me>;
+  /** Every active member, for sharing an album (feature `members`). */
+  listMembers(): Promise<Member[]>;
+  /** Albums the caller can see (feature `albums`). */
+  listAlbums(): Promise<AlbumList>;
+  createAlbum(title: string, description?: string): Promise<Album>;
+  getAlbum(id: string): Promise<Album>;
+  updateAlbum(id: string, patch: AlbumPatch): Promise<Album>;
+  addToAlbum(albumId: string, memoryId: string): Promise<Album>;
+  removeFromAlbum(albumId: string, memoryId: string): Promise<Album>;
 }
 
 export function userAgentFor(appVersion: string): string {
@@ -140,7 +156,8 @@ function checkPair(status: number, data: unknown): PairResponse {
     data.token === '' ||
     !isObject(data.device) ||
     typeof data.device.id !== 'string' ||
-    typeof data.viewer_base_url !== 'string'
+    typeof data.viewer_base_url !== 'string' ||
+    (data.member !== undefined && !isMember(data.member))
   ) {
     throw invalid(status, 'pairing');
   }
@@ -160,6 +177,33 @@ function isMemory(value: unknown): value is Memory {
     isObject(value.paths) &&
     typeof value.paths.media === 'string'
   );
+}
+
+function isMember(value: unknown): value is Member {
+  return isObject(value) && typeof value.handle === 'string' && typeof value.display_name === 'string' && typeof value.role === 'string';
+}
+
+function isAlbum(value: unknown): value is Album {
+  return (
+    isObject(value) &&
+    typeof value.id === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.owner === 'string' &&
+    Array.isArray(value.shared_with) &&
+    value.shared_with.every((h) => typeof h === 'string') &&
+    Array.isArray(value.memory_ids) &&
+    value.memory_ids.every((m) => typeof m === 'string')
+  );
+}
+
+function checkAlbum(status: number, data: unknown): Album {
+  if (!isObject(data) || !isAlbum(data.group)) throw invalid(status, 'album');
+  return data.group;
+}
+
+/** Path segments from the server (IDs) are encoded, so an odd value can't change the route. */
+function seg(value: string): string {
+  return encodeURIComponent(value);
 }
 
 function checkMemoryList(status: number, data: unknown): MemoryList {
@@ -256,6 +300,61 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         throw invalid(status, 'finalise');
       }
       return { created: status === 201, memory: data.memory };
+    },
+
+    async me() {
+      const { status, data } = await request('GET', 'me', { auth: true, timeoutMs });
+      if (!isObject(data) || !isMember(data.member) || !isObject(data.device)) throw invalid(status, 'me');
+      return data as unknown as Me;
+    },
+
+    async listMembers() {
+      const { status, data } = await request('GET', 'members', { auth: true, timeoutMs });
+      if (!isObject(data) || !Array.isArray(data.members) || !data.members.every(isMember)) {
+        throw invalid(status, 'member list');
+      }
+      return data.members;
+    },
+
+    async listAlbums() {
+      const { status, data } = await request('GET', 'groups', { auth: true, timeoutMs });
+      if (!isObject(data) || !Array.isArray(data.groups) || !data.groups.every(isAlbum)) {
+        throw invalid(status, 'album list');
+      }
+      return { count: data.groups.length, groups: data.groups };
+    },
+
+    async createAlbum(title, description) {
+      const body: { title: string; description?: string } = { title };
+      if (description) body.description = description;
+      const { status, data } = await request('POST', 'groups', { auth: true, body, timeoutMs });
+      return checkAlbum(status, data);
+    },
+
+    async getAlbum(id) {
+      const { status, data } = await request('GET', `groups/${seg(id)}`, { auth: true, timeoutMs });
+      return checkAlbum(status, data);
+    },
+
+    async updateAlbum(id, patch) {
+      const { status, data } = await request('PATCH', `groups/${seg(id)}`, { auth: true, body: patch, timeoutMs });
+      return checkAlbum(status, data);
+    },
+
+    async addToAlbum(albumId, memoryId) {
+      const { status, data } = await request('PUT', `groups/${seg(albumId)}/memories/${seg(memoryId)}`, {
+        auth: true,
+        timeoutMs,
+      });
+      return checkAlbum(status, data);
+    },
+
+    async removeFromAlbum(albumId, memoryId) {
+      const { status, data } = await request('DELETE', `groups/${seg(albumId)}/memories/${seg(memoryId)}`, {
+        auth: true,
+        timeoutMs,
+      });
+      return checkAlbum(status, data);
     },
   };
 }

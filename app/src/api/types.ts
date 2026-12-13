@@ -15,6 +15,9 @@ export type Feature = Extensible<
   | 'memories'
   // Reserved for later milestones:
   | 'groups'
+  | 'invites'
+  | 'members'
+  | 'albums'
   | 'memory_edit'
   | 'qr'
   | 'shares'
@@ -39,6 +42,8 @@ export type ErrorCode = Extensible<
   | 'invalid_metadata'
   | 'unauthenticated'
   | 'pairing_code_invalid'
+  | 'invite_invalid'
+  | 'forbidden'
   | 'not_found'
   | 'upload_not_found'
   | 'method_not_allowed'
@@ -85,10 +90,16 @@ export interface Health {
   };
 }
 
-/** §3.2 `POST /api/v1/devices/pair` request (no auth; the code is the credential). */
+/**
+ * §3.2 `POST /api/v1/devices/pair` request (no auth; the code or invite is the credential).
+ * Exactly one of `code` (the typed 8-character code) and `invite` (the `qmi_…` token from an
+ * invite link) is sent (ADR 0023 §2).
+ */
 export interface PairRequest {
   /** As typed. The server normalises it like a slug. */
-  code: string;
+  code?: string;
+  /** `qmi_` + 43 base64url characters, from an invite link. Never logged. */
+  invite?: string;
   /** Label for the admin's device list, at most 64 characters. */
   device_name?: string;
 }
@@ -99,12 +110,55 @@ export interface Device {
   paired_at: string;
 }
 
+export type MemberRole = Extensible<'owner' | 'member'>;
+
+/** A person (ADR 0023 §3). The handle is immutable; the display name may change. */
+export interface Member {
+  handle: string;
+  display_name: string;
+  role: MemberRole;
+}
+
 /** §3.2 `201` response. */
 export interface PairResponse {
   /** `qmd_` + 43 base64url characters. Opaque to the app. Shown once. */
   token: string;
   device: Device;
   viewer_base_url: string;
+  /** From M1b (feature `members`); absent from older servers. */
+  member?: Member;
+}
+
+/** `GET /api/v1/me`. */
+export interface Me {
+  member: Member;
+  device: Device;
+}
+
+/** An album: a group with an owner and the members it is shared with (ADR 0023 §5). */
+export interface Album {
+  id: string;
+  slug: string;
+  title: string;
+  description?: string;
+  /** The creator's handle. */
+  owner: string;
+  shared_with: string[];
+  created_at: string;
+  /** Memory IDs in display order. */
+  memory_ids: string[];
+  link_state: LinkState;
+}
+
+export interface AlbumList {
+  count: number;
+  groups: Album[];
+}
+
+export interface AlbumPatch {
+  title?: string;
+  description?: string;
+  shared_with?: string[];
 }
 
 /** §3.3 `Upload-Metadata` keys for tus creation. Sent by the native upload module. */
@@ -167,9 +221,11 @@ export interface Memory {
   sha256: string;
   original_filename?: string;
   ingested_at: string;
-  /** `"owner"` for every v1 upload. */
+  /** The uploader's handle (ADR 0023 §3); `"owner"` for uploads before members existed. */
   uploaded_by: string;
-  /** Group ULIDs. Always `[]` in M1. */
+  /** Other members who uploaded the same bytes (ADR 0023 §6). */
+  also_uploaded_by?: string[];
+  /** IDs of the albums this memory is in, as far as the caller can see them. */
   groups: string[];
   link_state: LinkState;
   /** Always `null` until backups exist (M3). Local deletion is offered only when set. */

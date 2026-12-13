@@ -1,5 +1,51 @@
 # Qmember — Status
 
+## 2026-12-14 — M1b steps 1–3: native uploads, members and invites, shared albums
+
+Built on a Windows machine (WSL for the server, an Android 16 emulator for the app).
+**Family members can be invited now**: per-member visibility is on every `/api/v1` route.
+
+**Owner decisions (2026-12-13):**
+- OQ #28: plain HTTP to host names only for the private suffixes `.local`, `.lan`,
+  `.home.arpa`, `.internal` and `.netbird.cloud`; any other name needs HTTPS.
+- OQ #27: `golang.org/x/exp` accepted.
+- `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` added to the app's permission ceiling.
+- Testing: functionality against the API; the emulator only for layout and screenshots
+  (`docs/DEVELOPMENT.md`, "How to test").
+
+**Merged:**
+- PR #4, server: members and invites (`qmi_` tokens, `/invite/<token>` landing page with the
+  app link and a QR code on the admin page, `qmember admin invite|members`), per-member
+  visibility, `/me`, `/members`, the album API on `/api/v1/groups`, `also_uploaded_by`.
+- PR #5, app step 1: the native upload module (Kotlin, own tus client, user-initiated job on
+  Android 14+, WorkManager below), recording (camera app for video, expo-audio for audio), the
+  upload screens.
+- This PR, app steps 2–3: invite links (`qmember-dev://join`, the Join screen, pasting the
+  landing page's address), the private-host rule in the app and again in the upload module,
+  the member's name, and albums: create, rename, share, add your own uploads, take out.
+
+**Checked on the emulator:** record, upload and play; a 151 MB upload that survived the network
+going away and a SIGKILL of the process; joining from the invite page in Chrome; a used invite
+refused; a member sees only their own uploads and the albums shared with them; the same file
+from two members.
+
+**Not checked:** the WorkManager path (Android 10–13); a real phone.
+
+### Next actions
+
+1. **Owner:** install the dev APK from this PR's CI run (or the next `main` build), run the
+   server on the home machine (`server/README.md`), set `admin_base_url` to its NetBird or
+   LAN address, and invite one family member with `qmember admin invite <handle>`.
+2. **An API test client** (`docs/DEVELOPMENT.md`): a CLI that does what the app does against
+   a dev server, so scenarios run as scripts.
+3. **CI:** run the upload module's JVM tests in `app-build.yml`, after the Gradle build, as
+   a step with `working-directory: app/android` running
+   `./gradlew --no-daemon :qmember-upload:testDebugUnitTest`. It isn't in yet because the
+   GitHub login on the Windows machine lacks the `workflow` scope needed to push workflow
+   files (`gh auth refresh -s workflow` adds it).
+4. **M1b step 4:** thumbnails, editing title, note and date, and sorting and grouping the
+   library.
+
 ## 2026-12-13 (night) — Owner direction: family testing first; development moves to another machine
 
 The owner wants to try uploading, organising, browsing and viewing in the app with the family

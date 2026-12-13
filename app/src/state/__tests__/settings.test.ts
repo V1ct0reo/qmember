@@ -1,6 +1,6 @@
 import { createSettingsStore, type KeyValueStore, type Pairing } from '../settings';
 
-const A = 'http://dev.example.invalid:8781';
+const A = 'http://dev.example.internal:8781';
 const B = 'https://admin.example.invalid';
 const TOKEN = 'qmd_TESTTOKENtesttokenTESTTOKENtesttokenTESTTOK';
 
@@ -34,7 +34,7 @@ describe('settings: the token belongs to one server (api.md §2.4)', () => {
 
     expect(await settings.tokenFor(A)).toBe(TOKEN);
     expect(await settings.tokenFor(B)).toBeNull();
-    expect(await settings.tokenFor('http://dev.example.invalid:8780')).toBeNull();
+    expect(await settings.tokenFor('http://dev.example.internal:8780')).toBeNull();
   });
 
   test('switching to another server forgets the pairing', async () => {

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 
-import { formatPairingCode, normalisePairingCode } from '../api';
+import { formatPairingCode, normalisePairingCode, parseInviteLink } from '../api';
 import { describeError } from '../errorText';
 import type { ScreenProps } from '../navigation';
-import { useAppState } from '../state/AppState';
+import { APP_SCHEME, URL_POLICY, useAppState } from '../state/AppState';
 import { Body, Button, ErrorText, Field, Heading, Muted, Screen } from '../ui';
 
 const DEFAULT_DEVICE_NAME = 'Android device';
@@ -15,8 +15,44 @@ export function PairScreen({ navigation }: ScreenProps<'Pair'>) {
   const [deviceName, setDeviceName] = useState(DEFAULT_DEVICE_NAME);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [link, setLink] = useState('');
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   const normalised = normalisePairingCode(code);
+
+  function useInviteLink() {
+    setLinkError(null);
+    if (parseInviteLink(link, APP_SCHEME, URL_POLICY) === null) {
+      setLinkError(
+        'That is not an invite link this app can use. Copy the whole link. Plain http:// works only for an address on your home network or NetBird.',
+      );
+      return;
+    }
+    const value = link.trim();
+    setLink('');
+    navigation.navigate('Join', { link: value });
+  }
+
+  const inviteSection = (
+    <>
+      <Heading>Or use an invite link</Heading>
+      <Body>Paste the invite link you were sent. It sets the server address and pairs this phone in one step.</Body>
+      <Field
+        label="Invite link"
+        value={link}
+        onChangeText={setLink}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="off"
+        importantForAutofill="no"
+        keyboardType="url"
+        placeholder="http://…/invite/qmi_…"
+        onSubmitEditing={useInviteLink}
+      />
+      <Button title="Continue" kind="secondary" onPress={useInviteLink} disabled={link.trim() === ''} />
+      {linkError !== null && <ErrorText>{linkError}</ErrorText>}
+    </>
+  );
 
   async function pair() {
     setError(null);
@@ -47,8 +83,9 @@ export function PairScreen({ navigation }: ScreenProps<'Pair'>) {
     return (
       <Screen>
         <Heading>Pair this phone</Heading>
-        <Body>Set the server address first.</Body>
+        <Body>Set the server address first, or use an invite link.</Body>
         <Button title="Server address" onPress={() => navigation.replace('Server')} />
+        {inviteSection}
       </Screen>
     );
   }
@@ -85,6 +122,7 @@ export function PairScreen({ navigation }: ScreenProps<'Pair'>) {
           new device entry; the admin can revoke the old one.
         </Muted>
       )}
+      {inviteSection}
     </Screen>
   );
 }

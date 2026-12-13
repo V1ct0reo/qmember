@@ -192,16 +192,17 @@ one up).
 as the owner.
 
 **Acceptance criteria:**
-- [ ] An invite link opened on a phone without the app explains what to install. Opened with
+- [x] An invite link opened on a phone without the app explains what to install. Opened with
       the app, it pairs without anything to type. Used a second time, or after its expiry, it
-      fails.
-- [ ] Visibility × route matrix test: for two members and the owner, every `/api/v1` route
+      fails. (2026-12-14: server tests, and on the emulator.)
+- [x] Visibility × route matrix test: for two members and the owner, every `/api/v1` route
       that names or lists a memory returns only what ADR 0023 §4 allows. A memory a member
-      may not see is a 404.
-- [ ] Revoking a member revokes all their phones on the next request.
-- [ ] Cleartext rule tests in the app: private and overlay IP literals are accepted, and
+      may not see is a 404. (`TestVisibilityMatrix`, PR #4.)
+- [x] Revoking a member revokes all their phones on the next request.
+      (`TestRevokeMemberKillsDevices`, PR #4.)
+- [x] Cleartext rule tests in the app: private and overlay IP literals are accepted, and
       public IP addresses over `http://` are refused, also in an invite link. Host names
-      behave as OQ #28 decides.
+      behave as OQ #28 decides. (`url.test.ts`, `invite.test.ts`, `OriginsTest.kt`.)
 - [ ] The owner and at least one family member have used it for real and written down
       what to change. That list drives the next round.
 

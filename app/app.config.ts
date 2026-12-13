@@ -97,6 +97,10 @@ const config: ExpoConfig = {
   slug: 'qmember',
   version: '0.1.0',
   platforms: ['android'],
+  // Invite links open the app (ADR 0023 §2): `<scheme>://join?server=…&invite=…`. The server's
+  // `invite_app_scheme` must match; its default is `qmember-dev`. The app handles only `join`
+  // and always asks before joining (src/screens/JoinScreen.tsx).
+  scheme: IS_DEV_PROFILE ? 'qmember-dev' : 'qmember',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
   android: {

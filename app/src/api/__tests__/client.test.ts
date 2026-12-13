@@ -67,7 +67,7 @@ describe('success', () => {
 
     expect(result).toEqual(health);
     expect(f.calls).toHaveLength(1);
-    expect(f.calls[0].url).toBe('http://dev.example.invalid:8781/api/v1/health');
+    expect(f.calls[0].url).toBe('http://dev.example.internal:8781/api/v1/health');
     expect(f.calls[0].init.method).toBe('GET');
     expect(header(f.calls[0], 'Authorization')).toBeUndefined();
     expect(header(f.calls[0], 'Accept')).toBe('application/json');
@@ -81,7 +81,7 @@ describe('success', () => {
     });
     const result = await client(f.impl).health();
     expect(result.features).toContain('teleport');
-    expect(result.viewer_base_url).toBe('http://dev.example.invalid:8780');
+    expect(result.viewer_base_url).toBe('http://dev.example.internal:8780');
   });
 
   test('pair: POST JSON body with Content-Type, no Authorization, returns the token', async () => {

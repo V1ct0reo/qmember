@@ -26,6 +26,15 @@ export function describeError(error: unknown): string {
     return 'The server answered in a way this app does not understand (API v1).';
   }
   if (error instanceof ApiError) {
+    if (error.code === 'invite_invalid') {
+      return 'This invite link no longer works: it was already used, has expired or was withdrawn. Ask for a new one.';
+    }
+    if (error.code === 'forbidden') {
+      return 'Only the album’s owner can do that.';
+    }
+    if (error.status === 404) {
+      return 'That is not (or no longer) available to you.';
+    }
     switch (appActionFor(error)) {
       case 'repair':
         return 'This phone is no longer paired with the server. Pair it again.';

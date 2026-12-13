@@ -85,6 +85,9 @@ const ACTION_BY_CODE: Record<string, AppAction> = {
   invalid_metadata: 'permanent',
   unauthenticated: 'repair',
   pairing_code_invalid: 'retype_code',
+  // An invite link that was used, expired or revoked: ask for a new one (ADR 0023 §2).
+  invite_invalid: 'permanent',
+  forbidden: 'permanent',
   not_found: 'permanent',
   upload_not_found: 'restart_upload',
   method_not_allowed: 'permanent',

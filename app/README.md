@@ -5,10 +5,12 @@ React Native and Expo (TypeScript), as decided in
 nothing with the Go server except the HTTP contract in
 [`docs/architecture/api.md`](../docs/architecture/api.md).
 
-**Status: M1b step 1.** The app connects to a server, pairs with a typed code, lists the
-archive's memories and plays one. It records video (with the phone's camera app) and audio,
-picks existing files, and uploads them through the native upload module: resumable, in the
-background, Wi-Fi by default with a per-item mobile-data override.
+**Status: M1b steps 1–3.** The app connects to a server and pairs with a typed code or an
+invite link, lists the memories this member can see and plays one. It records video (with
+the phone's camera app) and audio, picks existing files, and uploads them through the native
+upload module: resumable, in the background, Wi-Fi by default with a per-item mobile-data
+override. Members create albums, share them with other members and put their own uploads in
+(ADR 0023).
 
 Expo SDK 58 (React Native 0.88). There is no EAS project, no `expo-updates` (over-the-air
 updates arrive in M2), and no analytics, crash-reporting or telemetry SDK, ever (ADR 0013,
@@ -27,7 +29,9 @@ app/
 │   ├── api/                 typed /api/v1 client, written by hand from api.md, plus tests
 │   ├── state/               server address and pairing (expo-secure-store), app state
 │   ├── uploads/             queue labels, the upload form, the queue polling hook
-│   └── screens/             Library, Server, Pair, Player, Record, RecordAudio, UploadDetails, Uploads
+│   ├── albums/              who may do what with an album, names and sharing labels
+│   └── screens/             Library, Server, Pair, Join, Player, Record, RecordAudio,
+│                            UploadDetails, Uploads, Albums, Album, AlbumAdd
 ├── modules/qmember-upload/  local Expo module: the native upload queue (Kotlin) and its TS interface
 └── scripts/
     ├── check-permissions.mjs   enforces the ADR 0021 permission ceiling
@@ -113,21 +117,26 @@ installs from the browser or file manager once).
    lets the phone reach it; over the network, set the bundler address in React Native's dev
    menu.
 4. **Server address.** In the app, open **Server** and enter the admin plane's base URL, for
-   example `http://dev.example.invalid:8781`: the dev box's NetBird name or address, or a LAN
+   example `http://100.64.12.34:8781`: the dev box's NetBird name or address, or a LAN
    address if the admin plane is bound to one. Prefer NetBird: WireGuard encrypts the plain
    HTTP, while over the bare LAN the device token travels unencrypted. **Check connection**
    calls `GET /api/v1/health` and shows the server's version next to the app's.
 5. **Pairing.** Create a pairing code on the server's admin page and type it into **Pair**
-   (ADR 0015). The device token is stored with `expo-secure-store` (Android Keystore) and is
-   only ever sent to that one server. Changing the server address forgets the pairing.
+   (ADR 0015), or open an invite link (below). The device token is stored with
+   `expo-secure-store` (Android Keystore) and is only ever sent to that one server. Changing
+   the server address forgets the pairing.
 6. **Library and playback.** The library is the full list from `GET /api/v1/memories`.
    Playback goes through the viewer plane (`viewer_base_url` + `paths.media`, no token), the
    same path a printed QR code uses (api.md §3.7).
 
 ### Plain HTTP
 
-Only debug builds and the dev profile may use `http://`, and only to the one configured host
-(api.md §1.2, ADR 0021). Android can't pin a host the user types in at runtime: the generated
+Only debug builds and the dev profile may use `http://`, only to the one configured host
+(api.md §1.2, ADR 0021), and only when that host is private (ADR 0023 §7, OQ #28):
+`localhost`, an IP literal in 127/8, 10/8, 172.16/12, 192.168/16, 100.64/10 (NetBird), `::1`
+or fc00::/7, or a name ending in `.local`, `.lan`, `.home.arpa`, `.internal` or
+`.netbird.cloud`. Any other name needs `https://`. The upload module checks the same rule
+again before it sends the token (`Origins.kt`). Android can't pin a host the user types in at runtime: the generated
 debug manifest, and the dev profile's `usesCleartextTraffic`, allow cleartext for every host.
 So `src/api/url.ts` enforces the rule (`src/state/buildProfile.ts` decides which builds may).
 Production builds accept only `https://` there, and Android itself refuses cleartext in them,
@@ -139,12 +148,17 @@ builds with their one baked cleartext hostname are M2.
 
 The app uses React Navigation's native stack, configured in code (`src/App.tsx`):
 
-- **No deep-link surface.** Expo Router needs a URL scheme and makes every screen a route
-  that other apps and web pages can open with parameters. This app holds the camera, the
-  microphone and a device token, and it has no use for incoming links. Scanning a printed
-  code (ADR 0020 §6) happens inside the app. Without a linking configuration, nothing outside
-  the app can open a screen.
-- **Fewer moving parts.** Five screens don't need file-based routing or its build-time route
+- **One incoming link, nothing else.** Expo Router makes every screen a route that other
+  apps and web pages can open with parameters. This app holds the camera, the microphone and
+  a device token. The only link it answers is an invite (ADR 0023 §2):
+  `qmember-dev://join?server=<admin address>&invite=qmi_…` (`qmember://` in production; the
+  server's `invite_app_scheme` must match). `src/App.tsx` hands such a link to the **Join**
+  screen and ignores every other URL. Join shows the server address and does nothing until
+  the user taps Join; the address goes through the same plain-HTTP rule as a typed one. The
+  landing page's own address (`http://<admin address>/invite/qmi_…`) can also be pasted on
+  the Pair screen. There is no linking configuration, so no other screen can be opened from
+  outside. Scanning a printed code (ADR 0020 §6) happens inside the app.
+- **Fewer moving parts.** A dozen screens don't need file-based routing or its build-time route
   generation. Expo Router is built on React Navigation anyway, so moving to it later would
   be a small step.
 
@@ -243,7 +257,8 @@ over-the-air update must never break a transfer half-way (ADR 0021).
     Storage Access Framework for audio, both with a persistable read grant), video recording
     through the camera app into Movies/Qmember, and moving an `expo-audio` recording into
     Recordings/Qmember.
-- **Tests:** `android/src/test/…/UploadEngineTest.kt` runs the engine and the tus client
+- **Tests:** `TusApiTest.kt` checks that a stopped run and a stalled socket write both end
+  the PATCH; `OriginsTest.kt` checks the plain-HTTP rule; `UploadEngineTest.kt` runs the engine and the tus client
   against a fake server (MockWebServer): resume after a dropped connection and after a
   process kill, a vanished upload, Wi-Fi only, 401, 507, unreachable, 413, unsupported
   media, the hash mismatch retry, a missing file, a finalise retry, cancellation, and an
@@ -275,6 +290,11 @@ For the emulator,
 - Local-copy deletion gated on `backed_up_at`. The server reports `null` until M3.
 - The shared ADR 0003 slug test vectors (one JSON fixture for both test suites) and
   "scan a printed code".
+- Albums: deleting one, ordering memories by hand, the album's own page and printing (M2,
+  api.md §3.10). Editing a memory's title or date after upload.
+- A self-hosted NetBird domain for plain HTTP. Only `*.netbird.cloud` counts as private; a
+  different overlay domain needs the app's and the server's suffix lists changed together
+  (OQ #28).
 - OTA updates (`expo-updates`, code signing, the Qmember update endpoint) and the in-app APK
   updater (M2), plus preview and production build types.
 - CI: the network-security-config check per build type and the dependency allowlist over the

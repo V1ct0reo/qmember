@@ -61,6 +61,21 @@ None of this needs root. Go, the JDK and the Android SDK can live in the home di
    ```
    Set an admin password with `qmember admin set-password`, then pair from the admin page.
 
+## How to test (owner direction, 2026-12-13)
+
+- **Functionality is tested against the API, not through the phone.** Server tests, the
+  app's Jest suite, the upload module's JVM tests and `scripts/contract-test.sh` carry the
+  behaviour. Planned next: a small API test client (a CLI that pairs, uploads with tus,
+  finalises, and calls the member and album routes exactly as the app does), so a scenario
+  like "the owner shares an album, a member sees it, a third member doesn't" runs as a script
+  against a dev server.
+- **The emulator or a phone is for layout and screenshots.** Use it to check that a screen
+  renders and to capture it, not to walk through every flow. A dedicated UI pass comes later.
+- **On Windows** the server runs as a Linux build in WSL (it fsyncs directories), and the app
+  builds from a short path (`app/README.md`, "Building on Windows"). The emulator reaches the
+  host as `10.0.2.2`; for invite links, set `admin_base_url = "http://10.0.2.2:8781"` in the
+  dev data root's `config/config.toml`.
+
 ## Moving the work between machines
 
 - **Git carries everything.** Push branches by name (`git push -u origin <branch>`), never
