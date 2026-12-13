@@ -1,0 +1,257 @@
+// Typed client for the admin plane's /api/v1 (docs/architecture/api.md §2, §3).
+//
+// - Every request goes to `baseUrl` (the configured server origin) and nowhere else, so the
+//   device token can only ever reach that server (api.md §2.4). Viewer URLs are built in
+//   url.ts and are fetched by the players, never through this client.
+// - `Authorization: Bearer` is sent only on endpoints that need it: never on health or pair.
+// - Errors become ApiError (with the §2.2 shape when the server sent it), NetworkError
+//   (unreachable or timed out: a queued state) or InvalidResponseError. See errors.ts.
+// - Nothing here logs. No token, pairing code, slug or hostname may end up in a log (ADR 0021).
+//
+// The tus upload endpoints (§3.3) are not here: the native upload module speaks tus.
+
+import {
+  ApiError,
+  InvalidResponseError,
+  NetworkError,
+  NotPairedError,
+} from './errors';
+import type {
+  FinaliseRequest,
+  Health,
+  Memory,
+  MemoryList,
+  PairRequest,
+  PairResponse,
+} from './types';
+
+export const API_PREFIX = '/api/v1';
+
+/** Default timeout for ordinary calls. */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
+/** api.md §3.4: the app MUST use a read timeout of at least 10 minutes for finalise. */
+export const FINALISE_TIMEOUT_MS = 10 * 60_000;
+
+export interface ApiClientOptions {
+  /** The server origin, as returned by `parseServerAddress` (no trailing slash). */
+  baseUrl: string;
+  /** Returns the device token for `baseUrl`, or null when this phone isn't paired with it. */
+  getToken?: () => Promise<string | null>;
+  /** Injected for tests. Defaults to the global fetch. */
+  fetchImpl?: typeof fetch;
+  /** api.md §2.1: `qmember-app/<versionName> (android; api v1)`. See `userAgentFor`. */
+  userAgent?: string;
+  timeoutMs?: number;
+  /** Never set below FINALISE_TIMEOUT_MS outside tests. */
+  finaliseTimeoutMs?: number;
+}
+
+export interface FinaliseResult {
+  /** True for 201 (a new memory), false for 200 (the archive already had these bytes). */
+  created: boolean;
+  memory: Memory;
+}
+
+export interface ApiClient {
+  readonly baseUrl: string;
+  /** §3.1, no auth. */
+  health(): Promise<Health>;
+  /** §3.2, no auth. Send the code as typed or normalised; never log it. */
+  pair(request: PairRequest): Promise<PairResponse>;
+  /** §3.5, bearer auth. Every memory, removed ones included. */
+  listMemories(): Promise<MemoryList>;
+  /** §3.4, bearer auth. Safe to retry with the same body. */
+  finalise(request: FinaliseRequest): Promise<FinaliseResult>;
+}
+
+export function userAgentFor(appVersion: string): string {
+  return `qmember-app/${appVersion} (android; api v1)`;
+}
+
+interface RequestOptions {
+  auth: boolean;
+  body?: unknown;
+  timeoutMs: number;
+}
+
+interface RawResponse {
+  status: number;
+  data: unknown;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseRetryAfter(value: string | null): number | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  return /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : null;
+}
+
+/** §2.2. Falls back to a code-less ApiError when the body isn't the JSON error shape. */
+function toApiError(status: number, bodyText: string, retryAfter: string | null): ApiError {
+  let code: string | null = null;
+  let message = `HTTP ${status}`;
+  let details: Record<string, unknown> = {};
+  try {
+    const body: unknown = JSON.parse(bodyText);
+    if (isObject(body) && isObject(body.error) && typeof body.error.code === 'string') {
+      code = body.error.code;
+      if (typeof body.error.message === 'string') message = body.error.message;
+      if (isObject(body.error.details)) details = body.error.details;
+    }
+  } catch {
+    // Not JSON, e.g. a text/plain answer from a proxy. Act on the status code.
+  }
+  return new ApiError(status, code, message, details, parseRetryAfter(retryAfter));
+}
+
+function invalid(status: number, what: string): InvalidResponseError {
+  return new InvalidResponseError(status, `The server's ${what} response does not match API v1.`);
+}
+
+function checkHealth(status: number, data: unknown): Health {
+  if (
+    !isObject(data) ||
+    typeof data.api_version !== 'string' ||
+    typeof data.server_version !== 'string' ||
+    typeof data.viewer_base_url !== 'string' ||
+    !Array.isArray(data.features) ||
+    !data.features.every((f) => typeof f === 'string') ||
+    !isObject(data.uploads) ||
+    typeof data.uploads.accepting !== 'boolean' ||
+    typeof data.uploads.max_upload_bytes !== 'number' ||
+    typeof data.uploads.available_bytes !== 'number'
+  ) {
+    throw invalid(status, 'health');
+  }
+  return data as unknown as Health;
+}
+
+function checkPair(status: number, data: unknown): PairResponse {
+  if (
+    !isObject(data) ||
+    typeof data.token !== 'string' ||
+    data.token === '' ||
+    !isObject(data.device) ||
+    typeof data.device.id !== 'string' ||
+    typeof data.viewer_base_url !== 'string'
+  ) {
+    throw invalid(status, 'pairing');
+  }
+  return data as unknown as PairResponse;
+}
+
+function isMemory(value: unknown): value is Memory {
+  return (
+    isObject(value) &&
+    typeof value.id === 'string' &&
+    typeof value.slug === 'string' &&
+    typeof value.kind === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.sha256 === 'string' &&
+    isObject(value.link_state) &&
+    typeof value.link_state.state === 'string' &&
+    isObject(value.paths) &&
+    typeof value.paths.media === 'string'
+  );
+}
+
+function checkMemoryList(status: number, data: unknown): MemoryList {
+  if (!isObject(data) || !Array.isArray(data.memories) || !data.memories.every(isMemory)) {
+    throw invalid(status, 'memory list');
+  }
+  return data as unknown as MemoryList;
+}
+
+export function createApiClient(options: ApiClientOptions): ApiClient {
+  const baseUrl = options.baseUrl.replace(/\/+$/, '');
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const finaliseTimeoutMs = options.finaliseTimeoutMs ?? FINALISE_TIMEOUT_MS;
+
+  async function request(method: string, path: string, opts: RequestOptions): Promise<RawResponse> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (options.userAgent) headers['User-Agent'] = options.userAgent;
+    if (opts.auth) {
+      const token = options.getToken ? await options.getToken() : null;
+      if (!token) throw new NotPairedError();
+      headers.Authorization = `Bearer ${token}`;
+    }
+    let body: string | undefined;
+    if (opts.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(opts.body);
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), opts.timeoutMs);
+    try {
+      let response: Response;
+      let text: string;
+      try {
+        response = await fetchImpl(`${baseUrl}${API_PREFIX}/${path}`, {
+          method,
+          headers,
+          body,
+          signal: controller.signal,
+          credentials: 'omit',
+          // No /api/v1 endpoint redirects. Refusing redirects keeps the token on this origin.
+          redirect: 'error',
+        });
+        text = await response.text();
+      } catch {
+        throw new NetworkError(controller.signal.aborted ? 'timeout' : 'unreachable');
+      }
+      if (!response.ok) {
+        throw toApiError(response.status, text, response.headers.get('Retry-After'));
+      }
+      let data: unknown;
+      try {
+        data = text === '' ? undefined : JSON.parse(text);
+      } catch {
+        throw new InvalidResponseError(response.status, 'The server sent a response that is not JSON.');
+      }
+      return { status: response.status, data };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    baseUrl,
+
+    async health() {
+      const { status, data } = await request('GET', 'health', { auth: false, timeoutMs });
+      return checkHealth(status, data);
+    },
+
+    async pair(pairRequest) {
+      const { status, data } = await request('POST', 'devices/pair', {
+        auth: false,
+        body: pairRequest,
+        timeoutMs,
+      });
+      return checkPair(status, data);
+    },
+
+    async listMemories() {
+      const { status, data } = await request('GET', 'memories', { auth: true, timeoutMs });
+      return checkMemoryList(status, data);
+    },
+
+    async finalise(finaliseRequest) {
+      const { status, data } = await request('POST', 'memories', {
+        auth: true,
+        body: finaliseRequest,
+        timeoutMs: finaliseTimeoutMs,
+      });
+      if (!isObject(data) || !isMemory(data.memory)) {
+        throw invalid(status, 'finalise');
+      }
+      return { created: status === 201, memory: data.memory };
+    },
+  };
+}

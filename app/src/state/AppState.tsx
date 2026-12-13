@@ -1,0 +1,158 @@
+import Constants from 'expo-constants';
+import * as SecureStore from 'expo-secure-store';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+
+import {
+  createApiClient,
+  userAgentFor,
+  type ApiClient,
+  type Health,
+  type Memory,
+  type PairResponse,
+  type UrlPolicy,
+} from '../api';
+import { createSettingsStore, type Pairing } from './settings';
+
+/** Plain http:// only in development builds (api.md §1.2, ADR 0021). */
+export const URL_POLICY: UrlPolicy = { allowCleartext: __DEV__ };
+
+export const APP_VERSION: string = Constants.expoConfig?.version ?? '0.0.0';
+
+const settings = createSettingsStore(SecureStore);
+
+/** The pairing without its token: the token never goes into React state or the UI. */
+export type PairingInfo = Omit<Pairing, 'token'>;
+
+function withoutToken(pairing: Pairing | null): PairingInfo | null {
+  if (pairing === null) return null;
+  const { token: _token, ...info } = pairing;
+  return info;
+}
+
+export function makeClient(origin: string): ApiClient {
+  return createApiClient({
+    baseUrl: origin,
+    getToken: () => settings.tokenFor(origin),
+    userAgent: userAgentFor(APP_VERSION),
+  });
+}
+
+interface AppStateValue {
+  loading: boolean;
+  serverOrigin: string | null;
+  /** Set only when the pairing belongs to `serverOrigin`. */
+  pairing: PairingInfo | null;
+  health: Health | null;
+  viewerBaseUrl: string | null;
+  /** The local mirror of GET /api/v1/memories, replaced as a whole on every refresh. */
+  memories: Memory[];
+  client: ApiClient | null;
+  setServer(origin: string, health: Health): Promise<{ forgotPairing: boolean }>;
+  completePairing(response: PairResponse, deviceName: string): Promise<void>;
+  forgetPairing(): Promise<void>;
+  /** Health and the full memory list. Throws the client's errors. */
+  refresh(): Promise<void>;
+}
+
+const AppStateContext = createContext<AppStateValue | null>(null);
+
+export function AppStateProvider({ children }: { children: ReactNode }) {
+  const [loading, setLoading] = useState(true);
+  const [serverOrigin, setServerOrigin] = useState<string | null>(null);
+  const [pairing, setPairing] = useState<PairingInfo | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [viewerBaseUrl, setViewerBaseUrl] = useState<string | null>(null);
+  const [memories, setMemories] = useState<Memory[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const origin = await settings.loadServer();
+        const stored = await settings.loadPairing();
+        if (cancelled) return;
+        setServerOrigin(origin);
+        setPairing(stored !== null && stored.origin === origin ? withoutToken(stored) : null);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const client = useMemo(() => (serverOrigin ? makeClient(serverOrigin) : null), [serverOrigin]);
+
+  const setServer = useCallback(async (origin: string, newHealth: Health) => {
+    const forgotPairing = await settings.saveServer(origin);
+    const stored = await settings.loadPairing();
+    setServerOrigin(origin);
+    setPairing(stored !== null && stored.origin === origin ? withoutToken(stored) : null);
+    setHealth(newHealth);
+    setViewerBaseUrl(newHealth.viewer_base_url);
+    if (forgotPairing) setMemories([]);
+    return { forgotPairing };
+  }, []);
+
+  const completePairing = useCallback(
+    async (response: PairResponse, deviceName: string) => {
+      if (serverOrigin === null) throw new Error('No server configured.');
+      const record: Pairing = {
+        origin: serverOrigin,
+        token: response.token,
+        deviceId: response.device.id,
+        deviceName: response.device.name || deviceName,
+        pairedAt: response.device.paired_at,
+      };
+      await settings.savePairing(record);
+      setPairing(withoutToken(record));
+      setViewerBaseUrl(response.viewer_base_url);
+    },
+    [serverOrigin],
+  );
+
+  const forgetPairing = useCallback(async () => {
+    await settings.clearPairing();
+    setPairing(null);
+    setMemories([]);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (client === null) return;
+    const newHealth = await client.health();
+    setHealth(newHealth);
+    setViewerBaseUrl(newHealth.viewer_base_url);
+    if (pairing !== null) {
+      const list = await client.listMemories();
+      // Full-list sync (ADR 0013, kept by ADR 0021): replace the mirror, keyed by id.
+      setMemories(list.memories);
+    }
+  }, [client, pairing]);
+
+  const value = useMemo<AppStateValue>(
+    () => ({
+      loading,
+      serverOrigin,
+      pairing,
+      health,
+      viewerBaseUrl,
+      memories,
+      client,
+      setServer,
+      completePairing,
+      forgetPairing,
+      refresh,
+    }),
+    [loading, serverOrigin, pairing, health, viewerBaseUrl, memories, client, setServer, completePairing, forgetPairing, refresh],
+  );
+
+  return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
+}
+
+export function useAppState(): AppStateValue {
+  const value = useContext(AppStateContext);
+  if (value === null) throw new Error('useAppState must be used inside AppStateProvider');
+  return value;
+}
