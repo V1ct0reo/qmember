@@ -76,25 +76,30 @@ jobs:
             echo "::warning::No dev signing key available (fork PR?); the APK uses the public React Native debug key."
             echo "APK_SIGNING=publicdebugkey" >> "$GITHUB_ENV"
           fi
-      - name: Probe the Gradle plugin portal (diagnostics)
-        run: |
-          for u in \
-            https://plugins.gradle.org/m2/org/gradle/toolchains/foojay-resolver-convention/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin/1.0.0/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin-1.0.0.pom \
-            https://plugins.gradle.org/m2/org/gradle/toolchains/foojay-resolver/1.0.0/foojay-resolver-1.0.0.module; do
-            curl -sS -o /dev/null -w "%{http_code} %{url_effective}\n" -L "$u" || true
-          done
-          ls ~/.gradle 2>/dev/null && cat ~/.gradle/gradle.properties ~/.gradle/init.d/* 2>/dev/null | sed 's/\(password\|token\)=.*/\1=***/I' || true
+      # Gradle fetches its plugins and Android dependencies on every run (no cache on purpose:
+      # one more action to pin and trust). Twice a fresh runner could not resolve a settings
+      # plugin from the Gradle plugin portal, so a failure that looks like a download problem
+      # gets one more attempt; anything else (a compile error) fails at once.
       - name: Build the release-mode APK
         working-directory: app/android
         env:
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
         run: |
-          if ! ./gradlew --no-daemon --stacktrace :app:assembleRelease > "$RUNNER_TEMP/gradle.log" 2>&1; then
-            grep -n -i -E 'foojay|status code|could not|caused by|what went wrong|refused|timed out|handshake|certificate' "$RUNNER_TEMP/gradle.log" | head -80
-            tail -40 "$RUNNER_TEMP/gradle.log"
+          log="$RUNNER_TEMP/gradle.log"
+          for attempt in 1 2; do
+            if ./gradlew --no-daemon --stacktrace :app:assembleRelease > "$log" 2>&1; then
+              tail -15 "$log"
+              exit 0
+            fi
+            grep -n -i -E 'what went wrong|caused by|could not|was not found|status code|refused|timed out|handshake|certificate' "$log" | head -60 || true
+            if [ "$attempt" -eq 1 ] && grep -q -i -E 'was not found in any of the following sources|could not resolve|could not (get|head) |connection reset|timed out|remote host terminated|status code 5[0-9][0-9]' "$log"; then
+              echo "::warning::Gradle failed on what looks like a download problem; one more attempt in 60 s."
+              sleep 60
+              continue
+            fi
+            tail -40 "$log"
             exit 1
-          fi
-          tail -15 "$RUNNER_TEMP/gradle.log"
+          done
       - name: Permission ceiling on the merged release manifest (ADR 0021, authoritative)
         run: |
           manifest=$(find android/app/build/intermediates -path '*release*' -name AndroidManifest.xml | grep -i merged | head -n 1)
