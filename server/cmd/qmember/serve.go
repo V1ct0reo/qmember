@@ -24,8 +24,8 @@ import (
 )
 
 // serveFeatures are the api.md §2.5 features this build actually serves.
-// pairing, uploads and memories join when their endpoints exist.
-var serveFeatures = []string{}
+// uploads and memories join when their endpoints exist.
+var serveFeatures = []string{"pairing"}
 
 type boundListener struct {
 	plane string
@@ -165,13 +165,18 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		if err := index.WriteCSV(root); err != nil {
 			log.Warn("INDEX.csv not rewritten at start", "err", err)
 		}
-		adminHandler = admin.New(admin.Options{
+		adminHandler, err = admin.New(admin.Options{
 			Root:       root,
 			Config:     cfg,
+			Index:      ix,
 			ViewerPort: viewerPort(cfg.ViewerListen, listeners),
 			Features:   serveFeatures,
 			Log:        log,
 		})
+		if err != nil {
+			closeAll()
+			return fail("%v", err)
+		}
 	}
 	if runViewer {
 		loc, closeLoc, err := viewerLocator(ctx, root, *viewerOnly, log)
@@ -227,7 +232,9 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 }
 
 // openAdminIndex opens the index read-write. A missing database is rebuilt
-// from the sidecars (ADR 0022 §1: copy the data root, start, done).
+// from the sidecars (ADR 0022 §1: copy the data root, start, done). The admin
+// subcommands open it the same way, so running one of them first never
+// leaves the server an empty memories table.
 func openAdminIndex(ctx context.Context, root *dataroot.Root, log *slog.Logger) (*index.Index, error) {
 	_, statErr := os.Stat(root.Abs(dataroot.DBFile))
 	if errors.Is(statErr, os.ErrNotExist) {

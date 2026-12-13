@@ -71,9 +71,11 @@ func CheckNewPassword(pw string) error {
 
 // HashPassword returns the PHC string of pw under DefaultParams with a fresh
 // random salt: $argon2id$v=19$m=65536,t=3,p=2$<salt>$<key>.
-func HashPassword(pw string) (string, error) { return hashPassword(pw, DefaultParams) }
+func HashPassword(pw string) (string, error) { return HashPasswordParams(pw, DefaultParams) }
 
-func hashPassword(pw string, p Params) (string, error) {
+// HashPasswordParams is HashPassword with other parameters. Production code
+// uses HashPassword; tests use cheap parameters to stay fast.
+func HashPasswordParams(pw string, p Params) (string, error) {
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err

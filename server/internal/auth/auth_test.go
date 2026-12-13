@@ -367,7 +367,7 @@ func TestSessions(t *testing.T) {
 	if ok, _ := s.CheckSession(ctx, a, t0, pol); ok {
 		t.Fatal("logged-out session accepted")
 	}
-	phc, _ := hashPassword("a new password!", cheap)
+	phc, _ := HashPasswordParams("a new password!", cheap)
 	if err := s.SetPassword(ctx, phc, t0); err != nil {
 		t.Fatal(err)
 	}

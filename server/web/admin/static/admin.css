@@ -1,0 +1,93 @@
+/* The admin UI's only stylesheet. No inline styles exist (CSP style-src 'self'). */
+:root {
+  --bg: #faf8f4;
+  --fg: #26231f;
+  --muted: #6b645a;
+  --accent: #7a4b1e;
+  --line: #ddd6ca;
+  --warn-bg: #fbf0d9;
+  --danger: #a3271b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1a17;
+    --fg: #ece7df;
+    --muted: #a69e92;
+    --accent: #e0b07a;
+    --line: #3a362f;
+    --warn-bg: #3a3020;
+    --danger: #f08a7e;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: .6rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.brand { font-weight: 600; }
+.logout { margin: 0; }
+.warn {
+  margin: 0;
+  padding: .6rem 1rem;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--line);
+  font-size: .9rem;
+}
+main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+h1 { font-size: 1.5rem; margin: 0 0 1rem; }
+h2 { font-size: 1.15rem; margin: 2rem 0 .75rem; }
+p { margin: 0 0 1rem; }
+a { color: var(--accent); }
+pre {
+  padding: .6rem .8rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow-x: auto;
+}
+.muted { color: var(--muted); }
+.error { color: var(--danger); }
+.code {
+  font: 600 2.25rem/1.2 ui-monospace, "DejaVu Sans Mono", monospace;
+  letter-spacing: .08em;
+  margin: .5rem 0 1rem;
+}
+.stack { display: flex; flex-direction: column; gap: .5rem; max-width: 22rem; }
+input[type=password] {
+  font: inherit;
+  padding: .5rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+}
+button {
+  font: inherit;
+  padding: .45rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--bg);
+  cursor: pointer;
+}
+button.quiet { background: transparent; color: var(--accent); }
+button.danger { background: transparent; border-color: var(--danger); color: var(--danger); padding: .2rem .7rem; }
+form { margin: 0; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+th, td { text-align: left; vertical-align: top; padding: .45rem .6rem; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; }
+.slug, .ua { font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: .85rem; }
+.ua { color: var(--muted); max-width: 16rem; overflow-wrap: anywhere; }
+.slug { white-space: nowrap; }
+tr.revoked td { color: var(--muted); }

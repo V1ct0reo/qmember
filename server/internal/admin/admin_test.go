@@ -1,15 +1,22 @@
 package admin
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/V1ct0reo/qmember/server/internal/auth"
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
+	"github.com/V1ct0reo/qmember/server/internal/index"
 )
 
 // ROADMAP M1 acceptance (ADR 0009): the admin listener refuses to start
@@ -45,13 +52,84 @@ func TestCheckListenFailsClosed(t *testing.T) {
 	}
 }
 
-func newServer(t *testing.T, cfg dataroot.Config) http.Handler {
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// env is an admin plane over a fresh data root and database, with a fake
+// clock and a captured log. The rate limits are generous unless a test sets
+// them.
+type env struct {
+	t     *testing.T
+	s     *server
+	h     http.Handler
+	ix    *index.Index
+	store *auth.Store
+	clock *fakeClock
+	logs  *syncBuffer
+}
+
+func newEnv(t *testing.T, cfg dataroot.Config, mutate ...func(*Options)) *env {
 	t.Helper()
 	r, err := dataroot.Init(filepath.Join(t.TempDir(), "data"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Root: r, Config: cfg, ViewerPort: 8780})
+	ix, err := index.Open(context.Background(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ix.Close() })
+	clock := &fakeClock{t: time.Date(2026, 12, 12, 15, 30, 0, 0, time.Local)}
+	logs := &syncBuffer{}
+	opts := Options{
+		Root: r, Config: cfg, Index: ix, ViewerPort: 8780,
+		Log: slog.New(slog.NewTextHandler(logs, nil)), Now: clock.Now,
+		PairBurst: 1000, LoginBurst: 1000,
+	}
+	for _, m := range mutate {
+		m(&opts)
+	}
+	s, err := newServer(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &env{t: t, s: s, h: s.handler(), ix: ix, store: auth.NewStore(ix.DB()), clock: clock, logs: logs}
+}
+
+func newServerHandler(t *testing.T, cfg dataroot.Config) http.Handler {
+	t.Helper()
+	return newEnv(t, cfg).h
 }
 
 func get(t *testing.T, h http.Handler, method, target, host string) *httptest.ResponseRecorder {
@@ -68,7 +146,7 @@ func get(t *testing.T, h http.Handler, method, target, host string) *httptest.Re
 func TestHealth(t *testing.T) {
 	cfg := dataroot.DefaultConfig()
 	cfg.MinFreeGB = 0
-	h := newServer(t, cfg)
+	h := newServerHandler(t, cfg)
 	rec := get(t, h, "GET", "/api/v1/health", "dev.example.invalid:8781")
 	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("health = %d %s", rec.Code, rec.Header().Get("Content-Type"))
@@ -88,7 +166,7 @@ func TestHealth(t *testing.T) {
 		t.Errorf("health = %+v", hb)
 	}
 	if hb.Features == nil || len(hb.Features) != 0 {
-		t.Errorf("features = %v: this build serves none of pairing/uploads/memories yet", hb.Features)
+		t.Errorf("features = %v: none were configured", hb.Features)
 	}
 	if !strings.Contains(rec.Body.String(), `"features":[]`) {
 		t.Error("features must be an empty array, not null")
@@ -107,7 +185,7 @@ func TestHealth(t *testing.T) {
 		t.Errorf("IPv6 viewer_base_url = %q", hb.ViewerBaseURL)
 	}
 	cfg.ViewerBaseURL = "https://example.invalid"
-	rec = get(t, newServer(t, cfg), "GET", "/api/v1/health", "dev.example.invalid:8781")
+	rec = get(t, newServerHandler(t, cfg), "GET", "/api/v1/health", "dev.example.invalid:8781")
 	json.Unmarshal(rec.Body.Bytes(), &hb)
 	if hb.ViewerBaseURL != "https://example.invalid" {
 		t.Errorf("configured viewer_base_url = %q", hb.ViewerBaseURL)
@@ -116,7 +194,7 @@ func TestHealth(t *testing.T) {
 	// The free-space reserve shows in available_bytes; above free space, nothing is accepted.
 	cfg = dataroot.DefaultConfig()
 	cfg.MinFreeGB = 1 << 30 // an exbibyte: never free
-	rec = get(t, newServer(t, cfg), "GET", "/api/v1/health", "")
+	rec = get(t, newServerHandler(t, cfg), "GET", "/api/v1/health", "")
 	json.Unmarshal(rec.Body.Bytes(), &hb)
 	if hb.Uploads.Accepting || hb.Uploads.AvailableBytes != 0 {
 		t.Errorf("full disk: uploads = %+v", hb.Uploads)
@@ -124,7 +202,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestAPIErrorsAndForeignRoutes(t *testing.T) {
-	h := newServer(t, dataroot.DefaultConfig())
+	h := newServerHandler(t, dataroot.DefaultConfig())
 	rec := get(t, h, "GET", "/api/v1/version", "")
 	var eb ErrorBody
 	if rec.Code != 404 || json.Unmarshal(rec.Body.Bytes(), &eb) != nil || eb.Error.Code != "not_found" || eb.Error.Message == "" {

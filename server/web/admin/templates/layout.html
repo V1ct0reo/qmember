@@ -1,0 +1,25 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>{{template "title" .}} · Qmember admin</title>
+<link rel="stylesheet" href="/admin/static/admin.css">
+</head>
+<body>
+<header class="bar">
+<span class="brand">Qmember admin</span>
+{{if .LoggedIn}}<form method="post" action="/admin/logout" class="logout">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button type="submit" class="quiet">Log out</button>
+</form>{{end}}
+</header>
+{{if .PlainHTTP}}<p class="warn">This connection is plain HTTP. Use it only on this machine or over the overlay network, which encrypts it. On a bare LAN the password and the session cookie travel unencrypted.</p>{{end}}
+<main>
+{{template "content" .}}
+</main>
+</body>
+</html>
+{{end}}

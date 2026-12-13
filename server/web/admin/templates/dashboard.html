@@ -1,0 +1,70 @@
+{{define "title"}}Admin{{end}}
+{{define "content"}}
+<h1>Admin</h1>
+
+<section>
+<h2>Pair a phone</h2>
+{{if .NewCode}}
+<p>Type this code into the app's pairing screen:</p>
+<p class="code">{{.NewCode}}</p>
+<p class="muted">Valid until {{.NewCodeExpires}} (10 minutes), for one phone. Five wrong tries end it, and so does creating a new code. It is shown only now.</p>
+{{else if .Active}}
+<p>A pairing code is active until {{.Active.Expires}}, with {{.Active.AttemptsLeft}} of 5 tries left. It was shown once, when it was created. If you no longer have it, create a new one.</p>
+{{else}}
+<p>No pairing code is active.</p>
+{{end}}
+<form method="post" action="/admin/pairing-code">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button type="submit">{{if or .NewCode .Active}}Create a new pairing code{{else}}Create a pairing code{{end}}</button>
+</form>
+</section>
+
+<section>
+<h2>Devices</h2>
+{{if .Devices}}
+<div class="scroll">
+<table>
+<thead><tr><th>Name</th><th>Paired</th><th>Last seen</th><th>App</th><th>Access</th></tr></thead>
+<tbody>
+{{range .Devices}}
+<tr{{if .Revoked}} class="revoked"{{end}}>
+<td>{{.Name}}</td>
+<td>{{.PairedAt}}</td>
+<td>{{.LastSeen}}</td>
+<td class="ua">{{.UserAgent}}</td>
+<td>{{if .Revoked}}Revoked {{.RevokedAt}}{{else}}<form method="post" action="/admin/devices/{{.ID}}/revoke">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<button type="submit" class="danger">Revoke</button>
+</form>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p>No phone is paired yet.</p>
+{{end}}
+</section>
+
+<section>
+<h2>Memories</h2>
+{{if .Memories}}
+<div class="scroll">
+<table>
+<thead><tr><th>Memory</th><th>Slug</th><th>Viewer page</th></tr></thead>
+<tbody>
+{{range .Memories}}
+<tr{{if .Removed}} class="revoked"{{end}}>
+<td>{{.Heading}}{{if .Date}}<br><span class="muted">{{.Date}}</span>{{end}}</td>
+<td class="slug">{{.Slug}}</td>
+<td><a href="{{.PageURL}}" rel="noreferrer">Open</a>{{if .Removed}} (removed){{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p>The archive holds no memories yet.</p>
+{{end}}
+</section>
+{{end}}

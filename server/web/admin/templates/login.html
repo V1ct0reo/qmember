@@ -1,0 +1,18 @@
+{{define "title"}}Log in{{end}}
+{{define "content"}}
+<h1>Log in</h1>
+{{if .NoPassword}}
+<p>No admin password is set yet, so nobody can log in.</p>
+<p>On the server, run</p>
+<pre>qmember admin set-password --data &lt;data root&gt;</pre>
+<p>and reload this page.</p>
+{{else}}
+{{if .Message}}<p class="error" role="alert">{{.Message}}</p>{{end}}
+<form method="post" action="/admin/login" class="stack">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label for="password">Admin password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+<button type="submit">Log in</button>
+</form>
+{{end}}
+{{end}}
