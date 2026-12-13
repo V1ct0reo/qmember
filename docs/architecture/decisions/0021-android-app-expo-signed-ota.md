@@ -6,8 +6,9 @@ its product decisions.
 
 > **Amended 2026-12-13 by ADR 0023 §7 (plain HTTP).** The dev profile and debug builds accept
 > `http://` only to `localhost` and to IP literals in loopback, private (RFC 1918, `fc00::/7`)
-> and overlay (`100.64.0.0/10`, NetBird) ranges. A host name needs `https://`. The production
-> profile is unchanged: HTTPS only.
+> and overlay (`100.64.0.0/10`, NetBird) ranges. Whether host names, such as NetBird DNS
+> names, may use plain HTTP too is open (OPEN-QUESTIONS #28). The production profile is
+> unchanged: HTTPS only.
 
 ## Context
 

@@ -12,6 +12,7 @@ direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added*
 **Revised 2026-12-13:** **#25 decided** (ADR 0021 accepted); **#26 added and decided** (permanent names kept).
 **#27 added** (2026-12-13, M1 slice 2): one Go module outside ADR 0004's dependency list.
 **#12 decided** (2026-12-13): yes, invited family members (ADR 0023).
+**#28 added** (2026-12-13): plain HTTP to host names during family testing (ADR 0023 §7).
 
 **Answered so far:** #4 public · #13 Go server, independent app stack · #18 Apache-2.0 ·
 #19 date + random slug · #25 app stack (ADR 0021) · #26 names kept · #12 family members (ADR 0023). **Needed before M1 code:** no open question;
@@ -592,3 +593,28 @@ including upload IDs, into the server's log unfiltered.
 **Recommendation.** **(a)**.
 
 **Blocks.** Nothing. Merging `m1/api` does not wait for it.
+
+
+## 28. Plain HTTP to host names during family testing? (added 2026-12-13)
+
+**Question.** During M1b, the test app accepts `http://` to `localhost` and to private or
+overlay IP addresses: the LAN ranges, and NetBird's `100.64.0.0/10` (ADR 0023 §7). Should
+it also accept a **host name** over plain HTTP? Examples are a NetBird DNS name such as
+`<peer>.netbird.cloud`, a router's `.lan` name, or an mDNS `.local` name.
+
+**Why it matters.** Names are easier to type and survive address changes, and an invite
+link could carry one. But the app can't see which address a name resolves to before it
+connects. A name over plain HTTP could therefore point a phone at a server on the internet
+with nothing encrypted. That is the case the IP rule exists to stop.
+
+**Options.**
+- (a) IP addresses only: names need HTTPS.
+- (b) Names with a private suffix as well, from a fixed list: `.local`, `.lan`, `.home.arpa`,
+  `.internal`, and the NetBird DNS domain (`netbird.cloud` by default, or the one a
+  self-hosted NetBird uses).
+- (c) Any name, as M1 allows today.
+
+**Recommendation.** **(b)**: NetBird names work, and a link to an arbitrary internet host
+does not.
+
+**Blocks.** M1b step 2 (invites carry the server address). Not M1b step 1.
