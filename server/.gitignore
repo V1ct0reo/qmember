@@ -1,0 +1,8 @@
+# A data root created by running the dev command from inside server/
+# (`--data ./dev-data`, as api.md §1.2 writes it): development data, possibly
+# real family clips, never committed (ADR 0022 §5).
+/dev-data/
+/data/
+
+# Build output.
+/bin/

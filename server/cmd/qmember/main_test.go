@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -174,9 +175,28 @@ func httpGet(t *testing.T, url string, hdr ...string) (*http.Response, []byte) {
 
 var createdRe = regexp.MustCompile(`(?m)^(created|exists \(same SHA-256\)) (\d{8}-[0-9A-Z]{13})$`)
 
+// noReserve gives a data root a config with min_free_gb = 0, unless it has a
+// config already, so the import tests don't depend on how much disk the
+// machine (or a CI runner) has free. The guard itself is tested in
+// internal/dataroot and internal/ingest.
+func noReserve(t *testing.T, data string) {
+	t.Helper()
+	cfg := filepath.Join(data, "config", "config.toml")
+	if _, err := os.Stat(cfg); err == nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte("min_free_gb = 0\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // importClip runs `qmember import` in-process and returns the new slug.
 func importClip(t *testing.T, data, clip string, extra ...string) string {
 	t.Helper()
+	noReserve(t, data)
 	args := append([]string{"import", clip, "--data", data}, extra...)
 	out, errOut, code := runCLI(t, args...)
 	if code != 0 {
