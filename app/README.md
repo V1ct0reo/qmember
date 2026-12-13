@@ -20,6 +20,7 @@ app/
 ├── app.config.ts            app config: name, package, permission ceiling, plugins
 ├── dependency-allowlist.json  every direct dependency, with the reason it is there
 ├── index.ts                 entry point
+├── jest.contract.config.js  Jest config of the live contract test (see below)
 ├── src/
 │   ├── App.tsx              navigation (React Navigation native stack)
 │   ├── api/                 typed /api/v1 client, written by hand from api.md, plus tests
@@ -50,8 +51,27 @@ npm run check:dependencies  # ADR 0021 dependency allowlist, see below
 npx expo config --type public   # the resolved config, including android.permissions
 ```
 
-`.github/workflows/app.yml` runs all but the last on every push and pull request that touches
-`app/`, the dependency check first, before `npm ci`.
+`.github/workflows/app.yml` runs all but the last on every push and pull request, the
+dependency check first, before `npm ci`.
+
+### The contract test against a real server
+
+The unit tests in `src/api/__tests__/` check the client against `api.md` with a mocked
+`fetch`. `src/api/__tests__/contract.live.test.ts` checks it against a real qmember server:
+health, pairing, a tus upload in two parts (plain `fetch`, as the native module will speak
+tus), finalise and its idempotent retry, the list, playback with a `Range` request, and the
+error shape. `npm test` skips it (it runs only when `QMEMBER_CONTRACT_ADMIN_URL` is set). Run
+it from the repository root, after `npm ci` here, with Go and ffmpeg installed:
+
+```sh
+scripts/contract-test.sh
+```
+
+The script builds and starts the server on a temporary data root, mints a pairing code, makes
+a clip with ffmpeg, runs the file with `jest.contract.config.js`, and always stops the server.
+That config is the jest-expo preset without its setup files, because they replace `fetch` with
+Expo's native fetch, a stub under Jest; the client then uses Node's `fetch`. CI runs the script
+in `.github/workflows/contract.yml` (docs/ENGINEERING.md §2).
 
 ## Test APK from CI (the dev build profile)
 

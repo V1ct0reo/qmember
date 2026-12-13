@@ -40,6 +40,19 @@ GitHub Actions jobs (`.github/workflows/server.yml`, `.github/workflows/app.yml`
 separate dependency caches, triggered on every push and PR. There is no reason to couple their pipelines, and coupling them
 would mean an Android toolchain bump can block a server-only release.
 
+**One contract job joins them, and only for the contract.** Each side's tests check it against
+[`api.md`](architecture/api.md) alone, so both could agree with their own reading of it and
+still disagree with each other. A third workflow, `.github/workflows/contract.yml` (job
+`contract`, every push and PR), runs `scripts/contract-test.sh`: it builds the server, starts
+`qmember serve --plane=all` on a temporary data root on free `127.0.0.1` ports, pairs with a
+code from the admin CLI, and runs `app/src/api/__tests__/contract.live.test.ts`, the app's
+real, unchanged client, against it: health, pairing, a tus upload in two `PATCH`es with `HEAD`
+in between, finalise and its idempotent retry, the list, playback with a `Range` request on the
+viewer plane, and the §2.2 error shape. The script fails when any test is skipped, and the
+archive the upload made must pass `qmember verify`. Run it locally the same way (it needs Go,
+Node with `npm ci` done in `app/`, and ffmpeg). `server.yml` and `app.yml` stay independent; a
+contract failure means fixing whichever side deviates from `api.md`, or `api.md` itself.
+
 **What CI actually checks is not repeated here** — the full, binding list of non-negotiable
 tests (golden QR decode-and-route, uppercase-path routing, link-state × route matrix,
 ingest crash-ordering, ffprobe type-whitelist rejection, `reindex`-from-sidecars preserving
@@ -75,7 +88,7 @@ what actually protects the archive:
 | HTTP handlers (`server/internal/admin`, route wiring) | Integration tests via `httptest` against the **real mux**, not mocked routing. | The link-state × route matrix and the golden QR test both require exercising the actual routing table — a mocked handler test would pass while the real route was still wrong. |
 | Admin UI templates (`server/web/`) | Smoke-render only: each template renders without panicking, given representative data. No pixel/visual testing. | The admin UI has exactly one user. Visual regressions are caught by using it, not by a snapshot suite. |
 | Transcode pipeline | Tests run against the CI-pinned ffmpeg version; software x264 is the canonical verified path (QSV/VAAPI verified manually per ffmpeg major, since CI runners don't have the hardware). | Matches the architecture's own split between the automatically verifiable path and the one that needs real hardware. |
-| App: API client (`app/src/api/`), permission ceiling, dependency allowlist | Jest unit tests against the contract in `api.md` (mocked `fetch`), each guard with a negative test. | The client is the app's half of the one contract; the two checks are the ADR 0021 security invariants. |
+| App: API client (`app/src/api/`), permission ceiling, dependency allowlist | Jest unit tests against the contract in `api.md` (mocked `fetch`), each guard with a negative test; plus the live contract test against a real server (§2). | The client is the app's half of the one contract; the two checks are the ADR 0021 security invariants. |
 | App: native upload module (Kotlin), its queue state machine, the ADR 0008 resume test | Required, specific, not a coverage percentage: MockWebServer test for mid-PATCH disconnect resuming at the correct offset with a matching hash; migration tests for its queue database. | This is the one app-side behavior the architecture calls out by name as a required test. |
 | App: screens, instrumentation/UI tests | **None targeted.** | An emulator-based UI test suite is a maintenance tax without a team to keep it green; the app "holds no unique state" (ADR 0013) so a UI bug is an inconvenience, not a data-loss risk. Manual testing on a real device before each release is the check. |
 
