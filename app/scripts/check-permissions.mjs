@@ -46,15 +46,9 @@ const CEILING = new Map([
   ['android.permission.FOREGROUND_SERVICE_DATA_SYNC', 'upload on Android 10-13 (qmember-upload)'],
   ['android.permission.POST_NOTIFICATIONS', 'upload progress notification (qmember-upload)'],
   ['android.permission.REQUEST_INSTALL_PACKAGES', 'in-app APK updater (PackageInstaller)'],
+  ['android.permission.INTERNET', 'network access: the server, and Metro in development'],
+  ['android.permission.ACCESS_NETWORK_STATE', 'unmetered-by-default upload constraint (ADR 0016)'],
 ]);
-
-/**
- * Not in the ADR table, which lists native capabilities only, but required for any network
- * access (the server, and Metro in development). Reported as a gap in the ADR's table.
- */
-const BASELINE = new Map([['android.permission.INTERNET', 'network access (not in the ADR table)']]);
-
-const ALLOWED = new Map([...CEILING, ...BASELINE]);
 
 /** ADR 0021: "No storage permission at all, no MANAGE_EXTERNAL_STORAGE, no location, no contacts." */
 const MUST_BE_BLOCKED = [
@@ -223,9 +217,9 @@ function checkConfig() {
   const blocked = new Set((android.blockedPermissions ?? []).map(normalise));
 
   // 1. The config itself.
-  compareExact('app config android.permissions', declared, ALLOWED);
+  compareExact('app config android.permissions', declared, CEILING);
   for (const name of blocked) {
-    if (ALLOWED.has(name)) fail(`app config android.blockedPermissions blocks ${name}, which the ceiling needs`);
+    if (CEILING.has(name)) fail(`app config android.blockedPermissions blocks ${name}, which the ceiling needs`);
   }
   for (const name of MUST_BE_BLOCKED) {
     if (!blocked.has(name)) fail(`app config android.blockedPermissions must block ${name} (ADR 0021)`);
@@ -243,7 +237,7 @@ function checkConfig() {
         if (name && entry.$['tools:node'] !== 'remove') generated.add(name);
       }
     }
-    compareExact('generated AndroidManifest.xml', generated, ALLOWED);
+    compareExact('generated AndroidManifest.xml', generated, CEILING);
   }
 
   // 3. Library manifests that Gradle would merge.
@@ -252,7 +246,7 @@ function checkConfig() {
     for (const entry of manifestPermissions(xml)) {
       if (entry.removed) continue;
       const name = normalise(entry.name);
-      if (!ALLOWED.has(name) && !blocked.has(name)) {
+      if (!CEILING.has(name) && !blocked.has(name)) {
         fail(`${rel} declares ${name}: neither in the ceiling nor in android.blockedPermissions`);
       }
     }
@@ -279,7 +273,7 @@ function checkMergedManifest(path) {
     if (pkg !== null && name === `${pkg}${DYNAMIC_RECEIVER_SUFFIX}`) continue;
     actual.add(name);
   }
-  compareExact(`merged manifest ${path}`, actual, ALLOWED);
+  compareExact(`merged manifest ${path}`, actual, CEILING);
   if (actual.has('android.permission.SYSTEM_ALERT_WINDOW')) {
     fail('hint: SYSTEM_ALERT_WINDOW usually means this is a debug manifest; ADR 0021 checks the release build');
   }
@@ -299,7 +293,7 @@ function main() {
     const { declared, blocked, libraryCount } = checkConfig();
     console.log('Android permissions declared by the app config:');
     for (const name of [...declared].sort()) {
-      console.log(`  ${name}${ALLOWED.has(name) ? `  (${ALLOWED.get(name)})` : '  NOT ALLOWED'}`);
+      console.log(`  ${name}${CEILING.has(name) ? `  (${CEILING.get(name)})` : '  NOT IN THE CEILING'}`);
     }
     console.log(`Blocked (tools:node="remove"): ${blocked.size} permissions`);
     console.log(`Library manifests scanned: ${libraryCount}`);

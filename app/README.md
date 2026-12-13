@@ -102,7 +102,7 @@ The app uses React Navigation's native stack, configured in code (`src/App.tsx`)
 
 ## The permission ceiling (ADR 0021)
 
-`app.config.ts` declares exactly the permissions in ADR 0021's table, plus `INTERNET`. Its
+`app.config.ts` declares exactly the permissions in ADR 0021's table. Its
 `android.blockedPermissions` list strips everything else that Expo's template or a library
 would merge in. In particular, the app has no storage or media-library permission at all:
 the pickers grant access file by file.
@@ -114,7 +114,8 @@ the pickers grant access file by file.
 | `FOREGROUND_SERVICE_MICROPHONE` | long audio recordings |
 | `RUN_USER_INITIATED_JOBS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS` | resumable uploads (qmember-upload) |
 | `REQUEST_INSTALL_PACKAGES` | in-app APK updater |
-| `INTERNET` | network access. **Not in the ADR table**, see "Open points" |
+| `INTERNET` | network access: the server, and Metro in development |
+| `ACCESS_NETWORK_STATE` | the upload module's unmetered-by-default constraint (ADR 0016) |
 
 `npm run check:permissions` fails on any difference. It checks:
 
@@ -176,14 +177,9 @@ over-the-air update must never break a transfer half-way (ADR 0021).
 
 These are reported to the owner, not decided here:
 
-- **`INTERNET` is missing from ADR 0021's table.** The table lists native capabilities only,
-  and without `INTERNET` the app can't reach anything. The app declares it, and the check
-  allows it as a baseline outside the table.
-- **`ACCESS_NETWORK_STATE`, `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` are blocked, but the
-  upload module will need some of them.** WorkManager merges all three, and the
-  unmetered-by-default constraint (ADR 0016) needs `ACCESS_NETWORK_STATE`. Amend the table
-  before the upload module lands. Otherwise the block list strips them, and the module's
-  network constraints fail at runtime.
+- **`WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` are blocked.** WorkManager merges both. Whether
+  the upload module needs them is decided when it lands; until the ADR 0021 table lists them,
+  the block list strips them.
 - **`MODIFY_AUDIO_SETTINGS` is blocked.** `expo-audio` declares it. The playback path doesn't
   use it. `setAudioModeAsync`, which recording will call, changes the audio mode and the
   speakerphone, and those calls need it. Check on a device when recording is built.
