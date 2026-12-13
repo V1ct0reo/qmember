@@ -137,19 +137,23 @@ object UploadScheduler {
 
 /** Android 14+: the job that runs the queue. */
 class UploadJobService : JobService() {
-  private val stopped = AtomicBoolean(false)
+  /** One stop flag per run: a stopped run's thread may still be finishing when the next starts. */
+  private val runs = java.util.concurrent.ConcurrentHashMap<Int, AtomicBoolean>()
 
   override fun onStartJob(params: JobParameters): Boolean {
-    stopped.set(false)
+    val stopped = AtomicBoolean(false)
+    runs[params.jobId] = stopped
     if (Build.VERSION.SDK_INT >= 34 && params.isUserInitiatedJob) {
       setNotification(params, Notifier.ID, Notifier(this).build(), JOB_END_NOTIFICATION_POLICY_REMOVE)
     }
     Thread {
       val result = UploadRunner.runAll(this) { stopped.get() }
+      runs.remove(params.jobId, stopped)
       if (stopped.get()) return@Thread // onStopJob already asked for a reschedule.
       when (result) {
-        null, UploadEngine.Result.IDLE, UploadEngine.Result.UNAUTHORIZED -> jobFinished(params, false)
-        UploadEngine.Result.RETRY, UploadEngine.Result.STOPPED -> jobFinished(params, true)
+        UploadEngine.Result.IDLE, UploadEngine.Result.UNAUTHORIZED -> jobFinished(params, false)
+        // null: an earlier run is still winding down; try again shortly instead of dropping it.
+        null, UploadEngine.Result.RETRY, UploadEngine.Result.STOPPED -> jobFinished(params, true)
         UploadEngine.Result.WAIT_UNMETERED -> {
           jobFinished(params, false)
           UploadRunner.kick(this) // schedules again, waiting for an unmetered network
@@ -161,7 +165,7 @@ class UploadJobService : JobService() {
   }
 
   override fun onStopJob(params: JobParameters): Boolean {
-    stopped.set(true)
+    runs[params.jobId]?.set(true)
     return true
   }
 }
@@ -182,8 +186,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     val result = withContext(Dispatchers.IO) { UploadRunner.runAll(applicationContext) { isStopped } }
     Notifier(applicationContext).finished()
     return when (result) {
-      null, UploadEngine.Result.IDLE, UploadEngine.Result.UNAUTHORIZED -> Result.success()
-      UploadEngine.Result.RETRY, UploadEngine.Result.STOPPED -> Result.retry()
+      UploadEngine.Result.IDLE, UploadEngine.Result.UNAUTHORIZED -> Result.success()
+      null, UploadEngine.Result.RETRY, UploadEngine.Result.STOPPED -> Result.retry()
       UploadEngine.Result.WAIT_UNMETERED -> {
         UploadRunner.kick(applicationContext)
         Result.success()

@@ -67,7 +67,13 @@ class UploadEngine(
           markNotPaired(onChange)
           return Result.UNAUTHORIZED
         }
-        Outcome.STOPPED -> return Result.STOPPED
+        Outcome.STOPPED -> {
+          // Show it as queued, with its progress, until the next run picks it up.
+          store.get(item.id)?.takeIf { !it.isTerminal }?.let {
+            onChange(store.update(it.copy(state = UploadItem.WAITING, waitingReason = null)))
+          }
+          return Result.STOPPED
+        }
       }
     }
     return when {

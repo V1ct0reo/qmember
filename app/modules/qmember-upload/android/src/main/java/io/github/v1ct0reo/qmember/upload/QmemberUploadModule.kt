@@ -259,12 +259,23 @@ class QmemberUploadModule : Module() {
           val uri = recordingUri
           recordingUri = null
           if (uri == null) return@OnActivityResult promise.resolve(null)
-          val size = sizeOf(ctx, uri)
-          if (payload.resultCode != Activity.RESULT_OK || size == null || size == 0L) {
+          val recordedAt = Time.ofEpochMs(recordingStartedMs)
+          if (payload.resultCode != Activity.RESULT_OK) {
             ctx.contentResolver.delete(uri, null, null)
             return@OnActivityResult promise.resolve(null)
           }
-          promise.resolve(describe(ctx, uri, Time.ofEpochMs(recordingStartedMs)))
+          // The camera app writes through a file descriptor; MediaStore's size column may not
+          // be updated yet, so the file itself is measured.
+          if ((sizeOf(ctx, uri) ?: 0L) > 0L) {
+            return@OnActivityResult promise.resolve(describe(ctx, uri, recordedAt))
+          }
+          ctx.contentResolver.delete(uri, null, null)
+          // A camera app that ignored EXTRA_OUTPUT and saved the video itself.
+          val own = payload.data?.data
+          if (own != null && (sizeOf(ctx, own) ?: 0L) > 0L) {
+            return@OnActivityResult promise.resolve(describe(ctx, own, recordedAt))
+          }
+          promise.resolve(null)
         }
       }
     }
@@ -273,11 +284,10 @@ class QmemberUploadModule : Module() {
   private fun photoPickerAvailable(): Boolean =
     Build.VERSION.SDK_INT >= 33 || (Build.VERSION.SDK_INT >= 30 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2)
 
+  /** The file's real size, from its descriptor (MediaStore's column can lag behind). */
   private fun sizeOf(ctx: Context, uri: Uri): Long? =
     try {
-      ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-        if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
-      }
+      ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize.takeIf { s -> s >= 0 } }
     } catch (_: Exception) {
       null
     }
@@ -305,6 +315,7 @@ class QmemberUploadModule : Module() {
       }
     } catch (_: Exception) {
     }
+    if (size == null || size == 0L) size = sizeOf(ctx, uri)
     val recordedAt = knownRecordedAt ?: embeddedDate(ctx, uri)?.let { Time.ofEpochMs(it) } ?: modifiedMs?.let { Time.ofEpochMs(it) }
     return mapOf(
       "uri" to uri.toString(),

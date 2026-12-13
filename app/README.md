@@ -258,7 +258,10 @@ the full source path. Under a deep checkout they exceed Windows' 260-character l
 `ninja` fails with "mkdir … No such file or directory". Build from a copy of `app/` at a
 short path (for example `C:\qb\app`, kept in sync with `robocopy /MIR` excluding
 `node_modules` and `android`). A `subst` drive does not work: Node resolves it back to the
-long path, and Gradle then sees two roots. For the emulator,
+long path, and Gradle then sees two roots. Even at a short path some generated codegen
+paths stay long: with `LongPathsEnabled` set, replace the SDK's
+`cmake/3.22.1/bin/ninja.exe` (1.10.2) with ninja 1.12 or later, which supports long paths.
+For the emulator,
 `-PreactNativeArchitectures=x86_64` builds one ABI only. The server itself runs on Linux
 (it fsyncs directories); on Windows, run a Linux build in WSL.
 

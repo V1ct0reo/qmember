@@ -121,16 +121,42 @@ class TusApi(
       conn.setFixedLengthStreamingMode(count)
       val buffer = ByteArray(256 * 1024)
       var sent = 0L
-      conn.outputStream.use { out ->
-        while (sent < count) {
-          if (cancelled()) throw CancelledException()
-          val want = minOf(buffer.size.toLong(), count - sent).toInt()
-          val n = body.read(buffer, 0, want)
-          if (n < 0) throw IOException("the file ended early")
-          out.write(buffer, 0, n)
-          sent += n
-          onProgress(offset + sent)
+      // A socket write has no timeout, and a vanished network can leave it blocked for a long
+      // time. The watchdog closes the connection when the run is stopped or nothing has moved
+      // for the read timeout; the blocked write then fails, and the engine resumes with HEAD.
+      val lastMove = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+      val stoppedByWatchdog = java.util.concurrent.atomic.AtomicBoolean(false)
+      val done = java.util.concurrent.atomic.AtomicBoolean(false)
+      val watchdog = Thread {
+        while (!done.get()) {
+          try { Thread.sleep(500) } catch (_: InterruptedException) { break }
+          if (done.get()) break
+          if (cancelled() || System.currentTimeMillis() - lastMove.get() > readTimeoutMs) {
+            stoppedByWatchdog.set(true)
+            conn.disconnect()
+            break
+          }
         }
+      }.apply { isDaemon = true; name = "qmember-upload-watchdog"; start() }
+      try {
+        conn.outputStream.use { out ->
+          while (sent < count) {
+            if (cancelled()) throw CancelledException()
+            val want = minOf(buffer.size.toLong(), count - sent).toInt()
+            val n = body.read(buffer, 0, want)
+            if (n < 0) throw IOException("the file ended early")
+            out.write(buffer, 0, n)
+            sent += n
+            lastMove.set(System.currentTimeMillis())
+            onProgress(offset + sent)
+          }
+        }
+      } catch (e: IOException) {
+        if (stoppedByWatchdog.get() && cancelled()) throw CancelledException()
+        throw e
+      } finally {
+        done.set(true)
+        watchdog.interrupt()
       }
       val status = conn.responseCode
       if (status !in 200..299) throw errorOf(conn, status)
