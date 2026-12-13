@@ -144,6 +144,12 @@ design question is which interpreter, and how the downloaded code is authenticat
     (network security config). Used to test OTA in M2.
   - **Production:** production update certificate, production hostname, no cleartext.
     From M3.
+  - **Dev (added 2026-12-13, M1 only until preview exists):** the test APK CI builds for
+    every pull request (`app-build.yml`). Release-mode with the JS bundled, so it runs without
+    Metro; its own application ID (`….dev`) and name; signed with a dev key kept as a CI
+    secret, so new dev APKs install over old ones. No OTA. Its network policy is the debug
+    build's: cleartext allowed at the network layer, limited in JS to the one server address
+    the user entered. It exists so the owner can test on a phone without USB or Metro.
 - **The certificate is generated with a long validity** (`npx expo-updates
   codesigning:generate`, validity in years). An expired certificate makes installed APKs
   stop applying updates. Changing the key means a new certificate, a new runtime version

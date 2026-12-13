@@ -12,10 +12,13 @@ import {
   type PairResponse,
   type UrlPolicy,
 } from '../api';
+import { allowsCleartext, buildProfileOf } from './buildProfile';
 import { createSettingsStore, type Pairing } from './settings';
 
-/** Plain http:// only in development builds (api.md §1.2, ADR 0021). */
-export const URL_POLICY: UrlPolicy = { allowCleartext: __DEV__ };
+export const BUILD_PROFILE = buildProfileOf(Constants.expoConfig?.extra, __DEV__);
+
+/** Plain http:// only in debug and dev builds (api.md §1.2, ADR 0021). */
+export const URL_POLICY: UrlPolicy = { allowCleartext: allowsCleartext(BUILD_PROFILE) };
 
 export const APP_VERSION: string = Constants.expoConfig?.version ?? '0.0.0';
 

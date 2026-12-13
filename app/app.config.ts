@@ -76,15 +76,31 @@ const BLOCKED_PERMISSIONS: string[] = [
   'android.permission.RECEIVE_BOOT_COMPLETED',
 ];
 
+/**
+ * Build profile, read at prebuild and at Gradle build time (ADR 0021 "Build types", amended
+ * 2026-12-13). Unset or `production`: production settings. `dev`: the M1 test APK that CI
+ * builds for every pull request (.github/workflows/app-build.yml). It is release-mode with
+ * the JS bundled, so it runs without Metro. It has its own application ID and name, so it
+ * never replaces, or is replaced by, another build type. Plain HTTP is allowed at the
+ * network layer and limited in JS (src/api/url.ts) to the one server address the user
+ * entered, exactly as in debug builds.
+ */
+const PROFILE_ENV = process.env.QMEMBER_BUILD_PROFILE ?? 'production';
+if (PROFILE_ENV !== 'dev' && PROFILE_ENV !== 'production') {
+  throw new Error(`QMEMBER_BUILD_PROFILE must be "dev" or "production", not "${PROFILE_ENV}"`);
+}
+const IS_DEV_PROFILE = PROFILE_ENV === 'dev';
+
 const config: ExpoConfig = {
-  name: 'Qmember',
+  name: IS_DEV_PROFILE ? 'Qmember Dev' : 'Qmember',
   slug: 'qmember',
   version: '0.1.0',
   platforms: ['android'],
   orientation: 'portrait',
   userInterfaceStyle: 'light',
   android: {
-    package: 'io.github.v1ct0reo.qmember',
+    // OQ #26: the permanent application ID. The dev profile adds `.dev`.
+    package: IS_DEV_PROFILE ? 'io.github.v1ct0reo.qmember.dev' : 'io.github.v1ct0reo.qmember',
     versionCode: 1,
     permissions: PERMISSIONS,
     blockedPermissions: BLOCKED_PERMISSIONS,
@@ -93,11 +109,16 @@ const config: ExpoConfig = {
     allowBackup: false,
     predictiveBackGestureEnabled: false,
   },
+  // Read at runtime by src/state/buildProfile.ts.
+  extra: { buildProfile: PROFILE_ENV },
   plugins: [
-    // minSdk 29 (OQ #11, kept by ADR 0021). Cleartext is not switched on here: release builds
-    // keep Android's default (no cleartext); debug builds allow it via the generated debug
-    // manifest, and src/api/url.ts limits it to the one configured host.
-    ['expo-build-properties', { android: { minSdkVersion: 29 } }],
+    // minSdk 29 (OQ #11, kept by ADR 0021). Production keeps Android's default (no
+    // cleartext). Debug builds allow it via the generated debug manifest, the dev profile via
+    // usesCleartextTraffic; in both, src/api/url.ts limits it to the one configured host.
+    [
+      'expo-build-properties',
+      { android: { minSdkVersion: 29, ...(IS_DEV_PROFILE ? { usesCleartextTraffic: true } : {}) } },
+    ],
     'expo-secure-store',
     ['expo-video', { supportsBackgroundPlayback: false, supportsPictureInPicture: false }],
     // expo-audio's config plugin is deliberately not listed yet. Playback doesn't need it; it

@@ -1,19 +1,15 @@
 # App CI (ADR 0021): the dependency allowlist, install, typecheck, unit tests and the
-# permission ceiling check, on every push and pull request that touches app/. No Gradle build
-# yet; once CI builds the release APK, `npm run check:permissions -- <merged release
-# AndroidManifest.xml>` and a check of the Gradle dependency tree join this job.
+# permission ceiling check, on every pull request and every push to main. It runs even when
+# app/ is unchanged because it is a required status check, and a required check that never
+# reports blocks the merge. The APK build and the merged-manifest permission check live in
+# app-build.yml.
 # Actions are pinned by commit SHA so a moved tag cannot change what runs here.
 name: app
 
 on:
   push:
-    paths:
-      - 'app/**'
-      - '.github/workflows/app.yml'
+    branches: [main]
   pull_request:
-    paths:
-      - 'app/**'
-      - '.github/workflows/app.yml'
 
 permissions:
   contents: read
@@ -27,6 +23,7 @@ defaults:
 
 jobs:
   check:
+    name: app # the required status check on main
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
