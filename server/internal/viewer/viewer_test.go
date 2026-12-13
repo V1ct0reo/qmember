@@ -559,8 +559,16 @@ func TestRedactPath(t *testing.T) {
 		"/m/20261212-7Q2M9XHP4RT0M":       "/m/…",
 		"/M/20261212-7Q2M9XHP4RT0M/media": "/M/…/media",
 		"/s/TOKEN/original":               "/s/…/original",
+		"/g/x/y/z":                        "/g/…/…/…",
 		"/c":                              "/c",
+		"/":                               "/",
+		"":                                "/",
 		"/static/style.css":               "/static/style.css",
+		"/static/../robots.txt":           "/robots.txt",
+		"/api/v1/health":                  "/api/v1/health",
+		"/administration":                 "/administration",
+		"/x/" + strings.Repeat("a", 200):  "/x/" + strings.Repeat("a", 125) + "…",
+		"/x/" + strings.Repeat("é", 100):  "/x/" + strings.Repeat("é", 62) + "…",
 	}
 	for in, want := range cases {
 		if got := RedactPath(in); got != want {
@@ -569,21 +577,73 @@ func TestRedactPath(t *testing.T) {
 	}
 }
 
+// foldCode folds text the way slug.Normalise folds a code (case, hyphens,
+// spaces, O→0, I/L→1), so a logged look-alike of a slug is still found.
+func foldCode(s string) string {
+	s = strings.ToUpper(s)
+	s = strings.NewReplacer("-", "", " ", "", "O", "0", "I", "1", "L", "1").Replace(s)
+	return s
+}
+
+// api.md §2.7: the viewer never logs full slugs, whatever shape the path
+// has, and never the /c query.
 func TestAccessLogNeverHoldsSlugsOrCodes(t *testing.T) {
 	var buf bytes.Buffer
 	f := newFixture(t, func(o *Options) { o.Log = newTextLogger(&buf) })
-	f.do(t, "GET", "/m/"+slugA+"/media")
-	f.do(t, "GET", "/M/"+strings.ToLower(slugA))
-	f.do(t, "GET", "/c?code="+slugA)
-	f.do(t, "GET", "/m/20261212-7Q2M9XHP4RT0N")
-	logged := strings.ToUpper(buf.String())
-	for _, s := range []string{"7Q2M9XHP4RT0", "7Q2M9XHP4RT0N"} {
-		if strings.Contains(logged, s) {
-			t.Fatalf("log contains a slug:\n%s", buf.String())
-		}
+	lower, key := strings.ToLower(slugA), strings.ReplaceAll(slugA, "-", "")
+	lowerKey := strings.ToLower(key)
+	cases := []struct{ target, path string }{
+		{"/m/" + slugA + "/media", "/m/…/media"},
+		{"/M/" + lower, "/M/…"},
+		{"/m/" + key, "/m/…"},
+		{"/m/" + lowerKey + "/ORIGINAL", "/m/…/ORIGINAL"},
+		{"/m/2O26I2I2-7Q2M9XHP4RTOM", "/m/…"}, // look-alikes
+		{"/m/20261212-7Q2M9XHP4RT0N", "/m/…"}, // bad check character
+		{"/m/20261212%207Q2M9XHP4RT0M", "/m/…"},
+		{"/c?code=" + slugA, "/c"},
+		{"/c?code=" + lowerKey + "&x=" + slugA, "/c"},
+		// Paths that are not clean: the mux redirects them, the log redacts
+		// what was asked for.
+		{"//m/" + slugA + "/media", "/m/…/media"},
+		{"//M/" + lowerKey + "/MEDIA", "/M/…/MEDIA"},
+		{"/./m/" + slugA, "/m/…"},
+		{"/static/../m/" + slugA, "/m/…"},
+		{"/static/../M/" + lowerKey + "/media", "/M/…/media"},
+		{"/m/./" + slugA, "/m/…"},
+		{"/m//" + slugA, "/m/…"},
+		{"/m/" + slugA + "/./media", "/m/…/media"},
+		// A slug outside /m/, /g/ and /s/: masked wherever it appears.
+		{"/" + slugA, "/…"},
+		{"/" + lower, "/…"},
+		{"/" + key, "/…"},
+		{"/" + lowerKey + "/", "/…"},
+		{"/c/" + slugA, "/c/…"},
+		{"/api/v1/memories/" + slugA, "/api/v1/memories/…"},
+		{"/static/" + slugA, "/static/…"},
+		{"/" + slugA + ".mp4", "/…"},
+		{"/m" + slugA, "/…"},
+		{"/x/20261212_7Q2M9XHP4RT0M", "/x/…"},
+		{"/x/7q2m9xhp4rt0m", "/x/…"},
+		// After /m/, /g/ or /s/, every segment but a sub-route name.
+		{"/m/" + slugA + "/poster.jpg", "/m/…/poster.jpg"},
+		{"/m/" + slugA + "/" + slugA, "/m/…/…"},
+		{"/m/20261212/7Q2M9XHP4RT0M", "/m/…/…"},
+		{"/x/m/" + slugA, "/x/m/…"},
+		{"/g/" + slugA, "/g/…"},
+		{"/S/" + slugA + "/original", "/S/…/original"},
 	}
-	if !strings.Contains(buf.String(), "path=/m/…/media") {
-		t.Fatalf("log lacks the redacted path:\n%s", buf.String())
+	for _, c := range cases {
+		for _, method := range []string{"GET", "POST"} {
+			buf.Reset()
+			f.do(t, method, c.target)
+			line := buf.String()
+			if folded := foldCode(line); strings.Contains(folded, key) || strings.Contains(folded, "7Q2M9XHP4RT0") {
+				t.Errorf("%s %s: the log holds the slug:\n%s", method, c.target, line)
+			}
+			if !strings.Contains(line, " path="+c.path+" ") {
+				t.Errorf("%s %s: want path=%s in:\n%s", method, c.target, c.path, line)
+			}
+		}
 	}
 }
 

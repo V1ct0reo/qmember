@@ -3,8 +3,12 @@ package viewer
 import (
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/V1ct0reo/qmember/server/internal/slug"
 )
 
 // CSP for every viewer response (api.md §4.2): nothing inline, nothing
@@ -31,22 +35,73 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// RedactPath returns a viewer path safe to log: the code segment of /m/, /g/
-// and /s/ paths is elided, and the query string (which may carry a typed
-// code on /c) is never included (ADR 0007, api.md §2.7).
+// RedactPath returns a viewer path safe to log: never a full slug, nor the
+// random part of one (api.md §2.7, ADR 0007). It works on the cleaned path,
+// so //m/…, /./m/…, /static/../m/… and /m/./… are redacted like /m/…:
+//
+//   - every segment after an m, g or s segment (any case, wherever it
+//     appears) is elided, except the sub-route names media, original and
+//     poster.jpg;
+//   - any other segment that looks like a code is elided as well: one that
+//     slug.Normalise accepts (upper or lower case, with or without the
+//     hyphen, look-alikes), or one holding a run of 12 or more letters and
+//     digits with a digit among them, ignoring hyphens and spaces (a slug
+//     pasted into a wrong path, a slug with a suffix, a bare random part);
+//   - the query string (a typed code on /c) is never part of it.
 func RedactPath(p string) string {
-	segs := strings.SplitN(strings.TrimPrefix(p, "/"), "/", 3)
-	switch strings.ToLower(segs[0]) {
-	case "m", "g", "s":
-		if len(segs) >= 2 {
-			segs[1] = "…"
-		}
-		return "/" + strings.Join(segs, "/")
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
 	}
+	p = path.Clean(p)
+	segs := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	afterCodePrefix := false
+	for i, seg := range segs {
+		lower := strings.ToLower(seg)
+		if (afterCodePrefix && !subRoutes[lower]) || codeLike(seg) {
+			segs[i] = "…"
+		}
+		if lower == "m" || lower == "g" || lower == "s" {
+			afterCodePrefix = true
+		}
+	}
+	p = "/" + strings.Join(segs, "/")
 	if len(p) > 128 {
-		return p[:128] + "…"
+		cut := 128
+		for cut > 0 && !utf8.RuneStart(p[cut]) {
+			cut--
+		}
+		p = p[:cut] + "…"
 	}
 	return p
+}
+
+// subRoutes are the sub-route names under /m/{slug} (api.md §4.1); they are
+// kept in a redacted path.
+var subRoutes = map[string]bool{"media": true, "original": true, "poster.jpg": true}
+
+// codeLike reports whether a path segment may hold a slug or its random
+// part.
+func codeLike(seg string) bool {
+	if _, ok := slug.Normalise(seg); ok {
+		return true
+	}
+	run, digit := 0, false
+	for i := 0; i < len(seg); i++ {
+		switch c := seg[i]; {
+		case c == '-' || c == ' ':
+			continue // not part of a code (api.md §4.1 step 2)
+		case c >= '0' && c <= '9':
+			run, digit = run+1, true
+		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z':
+			run++
+		default:
+			run, digit = 0, false
+		}
+		if run >= slug.RandomLen && digit {
+			return true
+		}
+	}
+	return false
 }
 
 type statusRecorder struct {
