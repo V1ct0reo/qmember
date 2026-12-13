@@ -9,6 +9,8 @@ package viewer
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -82,6 +84,7 @@ func New(opts Options) (http.Handler, error) {
 
 	var h http.Handler = mux
 	h = v.normalise(h)
+	h = cleanNonGet(h)
 	h = securityHeaders(h)
 	h = accessLog(log, h)
 	return h, nil
@@ -147,6 +150,52 @@ func (v *viewer) normalise(next http.Handler) http.Handler {
 		r2.URL.RawPath = ""
 		next.ServeHTTP(w, r2)
 	})
+}
+
+// cleanNonGet cleans the path of a request whose method is neither GET nor
+// HEAD before anything routes it. ServeMux would answer an unclean path
+// (//api/v1/health, /m/./…) with a redirect to the clean one, for every
+// method; api.md §4 wants 405 for a path the viewer serves and 404 for one
+// it does not, whatever the method. With the path cleaned here, normalise
+// and the mux give exactly those answers. GET and HEAD keep the mux's
+// redirect to the clean path.
+func cleanNonGet(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if getOrHead(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		escaped := r.URL.EscapedPath()
+		clean := cleanPath(escaped)
+		if clean == escaped {
+			next.ServeHTTP(w, r)
+			return
+		}
+		p, err := url.PathUnescape(clean)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path, r2.URL.RawPath = p, clean
+		next.ServeHTTP(w, r2)
+	})
+}
+
+// cleanPath is net/http's cleanPath: path.Clean, with a leading slash, and a
+// trailing slash kept.
+func cleanPath(p string) string {
+	if p == "" {
+		return "/"
+	}
+	if p[0] != '/' {
+		p = "/" + p
+	}
+	np := path.Clean(p)
+	if p[len(p)-1] == '/' && np != "/" {
+		np += "/"
+	}
+	return np
 }
 
 // limited refuses slug lookups from a client that is over the miss limit,

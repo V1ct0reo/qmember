@@ -511,7 +511,13 @@ func TestMethodsAndForeignRoutes(t *testing.T) {
 		"/m/20261212-0000000000006", "/m/20261212-7Q2M9XHP4RT0N/media", "/m/hello", "/m/hello/original",
 		"/static/style.css", "/robots.txt",
 	}
-	for _, p := range served {
+	// Unclean paths are cleaned before routing, never redirected, for these
+	// methods: a served path still gets 405, without a lookup or a miss.
+	unclean := []string{
+		"//robots.txt", "/static/../robots.txt", "//c", "//m/" + slugA, "/m//" + slugA + "/media",
+		"/./m/" + slugA + "/original", "//m/20261212-0000000000006", "/x/../m/20261212-0000000000006/media",
+	}
+	for _, p := range append(served, unclean...) {
 		for _, m := range []string{"POST", "PUT", "DELETE", "PATCH", "OPTIONS"} {
 			resp := f.do(t, m, p)
 			b := body(t, resp)
@@ -535,6 +541,24 @@ func TestMethodsAndForeignRoutes(t *testing.T) {
 			b := body(t, resp)
 			if resp.StatusCode != http.StatusNotFound || resp.Header.Get("Allow") != "" {
 				t.Errorf("%s %s = %d Allow=%q, want a 404", m, p, resp.StatusCode, resp.Header.Get("Allow"))
+			}
+			if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") || strings.Contains(b, "<") {
+				t.Errorf("%s %s: want a plain 404 body, got %q", m, p, b)
+			}
+		}
+	}
+	// The same for unclean paths the viewer does not serve: a 404, never the
+	// mux's redirect to the clean path (STATUS.md's known gap of slice 1).
+	uncleanForeign := []string{
+		"//api/v1/health", "/./api/v1/health", "//admin/", "/static/../api/v1/uploads", "//healthz",
+		"/m/../api/v1/health", "//g/" + slugA, "//m/" + slugA + "/poster.jpg",
+	}
+	for _, p := range uncleanForeign {
+		for _, m := range []string{"POST", "PUT", "DELETE", "PATCH", "OPTIONS"} {
+			resp := f.do(t, m, p)
+			b := body(t, resp)
+			if resp.StatusCode != http.StatusNotFound || resp.Header.Get("Allow") != "" || resp.Header.Get("Location") != "" {
+				t.Errorf("%s %s = %d Allow=%q Location=%q, want a 404", m, p, resp.StatusCode, resp.Header.Get("Allow"), resp.Header.Get("Location"))
 			}
 			if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") || strings.Contains(b, "<") {
 				t.Errorf("%s %s: want a plain 404 body, got %q", m, p, b)
