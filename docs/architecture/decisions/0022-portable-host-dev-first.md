@@ -1,7 +1,8 @@
 # ADR 0022: Portable by construction — run from source on the dev box first, move to a NAS later
 
 **Status:** proposed (owner direction 2026-12-12; the NAS choice is OPEN-QUESTIONS #23, the
-private-network choice #24)
+private-network choice #24). Amended 2026-12-13 by the first M1 slice: the data root's
+location is `--data` only, and the dev command names the admin bind address (§1, §3, §5).
 
 ## Context
 
@@ -30,8 +31,9 @@ to a specific box.
 
 ### 1. The data root is the unit of portability
 
-- The data root's location is configuration (`--data <dir>` or `data_dir` in config), never
-  a compiled-in path. `/srv/qmember` remains the production default on a Linux host.
+- The data root's location is configuration (`--data <dir>`), never a compiled-in path.
+  It is not a key in `config/config.toml`: that file lives inside the data root, and a
+  `data_dir` key there would be an absolute path inside it (sidecar-schema.md §6). `/srv/qmember` remains the production default on a Linux host.
 - **Nothing inside the data root stores an absolute host path.** Sidecars, the label ledger,
   `INDEX.csv` and the SQLite index all use paths relative to the data root. CI asserts this
   on a generated archive, by grepping for the build machine's temp directory.
@@ -69,7 +71,7 @@ to a specific box.
 
 | Stage | How it runs | Planes |
 |---|---|---|
-| **Development (now, this Ubuntu box)** | `go run ./cmd/qmember serve --plane=all --data ./dev-data` from the source tree. No systemd, no Caddy, no domain, no TLS. | Both planes in one process on two ports: viewer **:8780**, admin **:8781** (8080–8082 and 8888 are taken here). |
+| **Development (now, this Ubuntu box)** | From `server/`: `go run ./cmd/qmember serve --plane=all --data ../dev-data --admin-listen <private address>:8781`. The admin plane fails closed without an explicit private address (ADR 0009). See `server/README.md`. No systemd, no Caddy, no domain, no TLS. | Both planes in one process on two ports: viewer **:8780**, admin **:8781** (8080–8082 and 8888 are taken here). |
 | **Linux host (systemd)** | Static binary + the two units of ADR 0009/0010. | Split into two processes, as specified. |
 | **NAS (container)** | A thin OCI image: the same static binary plus a pinned ffmpeg, two services in one Compose file, one bind-mounted data root, `/dev/dri` passed through for Quick Sync. | Split into two containers, same as the two units. |
 
@@ -100,8 +102,9 @@ to a specific box.
 
 ### 5. The dev box is not the archive
 
-- Development data is disposable by default: `./dev-data/` (git-ignored) inside the
-  checkout, or a path you choose. Real family memories may be uploaded to try things, but
+- Development data is disposable by default: `dev-data/` at the repository root
+  (git-ignored), or a path you choose. Expo's Metro bundler defaults to port 8081, which is
+  taken on this box; start it on another port (`app/README.md`). Real family memories may be uploaded to try things, but
   the dev box has **one disk, no redundancy and no offsite copy** until the backup milestone.
   `/healthz` says so (`storage_redundancy: false`, `last_offsite_backup: never`), and so does
   the admin UI banner.

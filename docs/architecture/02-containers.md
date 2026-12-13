@@ -22,7 +22,7 @@ graph TB
     end
 
     subgraph tailnet [Tailscale tailnet - ACL: owner devices only]
-        PHONE[Android app<br/>Kotlin + Compose]
+        PHONE[Android app<br/>Expo / React Native]
         LAPTOP[Owner laptop<br/>admin UI + browser upload page]
     end
 
@@ -220,8 +220,9 @@ every released schema version; transcode tests against CI-pinned ffmpeg (softwar
 canonical verified path; QSV verified manually per ffmpeg major); `ARCHIVE-README.txt`
 exists and names the current schema version; APK dependency-allowlist check (no telemetry
 SDKs). `govulncheck` + **secret scanning (gitleaks + push protection)** as required checks —
-public-repo discipline is mechanical, not willpower; no real domain, 100.x address, slug
-pattern, or token prefix can land in history. Release = raw linux/amd64+arm64 binaries +
+public-repo discipline is mechanical, not willpower; no real domain, real overlay address,
+real slug or real token can land in history (gitleaks has a rule per token prefix; generic
+RFC example addresses and the ADR 0003 test vectors are fine). Release = raw linux/amd64+arm64 binaries +
 `SHA256SUMS` + APK + mapping.txt (no container images — ADR 0010). The release ritual copies
 artifacts into `var/releases/`. Updates are **manual and deliberate** (`update.sh`,
 ADR 0012). The Android signing key is provably absent from CI.

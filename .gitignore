@@ -25,3 +25,6 @@ google-services.json
 node_modules/
 /app/android/
 /app/.expo/
+
+# Agent worktrees created inside the checkout (never part of the project).
+/.claude/worktrees/

@@ -34,9 +34,10 @@ decisions are settled. Implementation happens on separate short-lived branches c
 
 ## 2. CI
 
-**Two toolchains, two jobs.** The server is Go, the app is Kotlin/Gradle; they build,
-test, and lint independently in separate GitHub Actions jobs with separate dependency caches,
-triggered on every push and PR. There is no reason to couple their pipelines, and coupling them
+**Two toolchains, two jobs.** The server is Go, the app is Expo/React Native in TypeScript
+with one local Kotlin module (ADR 0021); they build, test, and lint independently in separate
+GitHub Actions jobs (`.github/workflows/server.yml`, `.github/workflows/app.yml`) with
+separate dependency caches, triggered on every push and PR. There is no reason to couple their pipelines, and coupling them
 would mean an Android toolchain bump can block a server-only release.
 
 **What CI actually checks is not repeated here** — the full, binding list of non-negotiable
@@ -51,7 +52,9 @@ required status check from the day its feature lands — the roadmap (`docs/ROAD
 sequences when each one first exists.
 
 **Lint:** `go vet` + `staticcheck` for the server (both cheap, both catch real bugs, neither
-needs configuration debates); `ktlint` + Android Lint for the app. No custom linter rules
+needs configuration debates), plus `govulncheck`. For the app, `tsc --noEmit` is the lint for
+now; Android Lint and `ktlint` join for the Kotlin module once CI builds an APK. The app job
+also runs the permission-ceiling check and the dependency allowlist (ADR 0021). No custom linter rules
 beyond what ships with these tools — inventing a house style is a maintenance cost with no
 payoff for a one-person repo.
 
@@ -72,8 +75,9 @@ what actually protects the archive:
 | HTTP handlers (`server/internal/admin`, route wiring) | Integration tests via `httptest` against the **real mux**, not mocked routing. | The link-state × route matrix and the golden QR test both require exercising the actual routing table — a mocked handler test would pass while the real route was still wrong. |
 | Admin UI templates (`server/web/`) | Smoke-render only: each template renders without panicking, given representative data. No pixel/visual testing. | The admin UI has exactly one user. Visual regressions are caught by using it, not by a snapshot suite. |
 | Transcode pipeline | Tests run against the CI-pinned ffmpeg version; software x264 is the canonical verified path (QSV/VAAPI verified manually per ffmpeg major, since CI runners don't have the hardware). | Matches the architecture's own split between the automatically verifiable path and the one that needs real hardware. |
-| Android: upload queue state machine, Room migrations, the ADR 0008 resume test | Required, specific, not a coverage percentage: MockWebServer test for mid-PATCH disconnect resuming at the correct offset with a matching hash; Room migration tests for every schema bump. | This is the one Android-side behavior the architecture calls out by name as a required test. |
-| Android: Compose UI, instrumentation/UI tests | **None targeted.** | An emulator-based UI test suite is a maintenance tax without a team to keep it green; the app "holds no unique state" (ADR 0013) so a UI bug is an inconvenience, not a data-loss risk. Manual testing on a real device before each release is the check. |
+| App: API client (`app/src/api/`), permission ceiling, dependency allowlist | Jest unit tests against the contract in `api.md` (mocked `fetch`), each guard with a negative test. | The client is the app's half of the one contract; the two checks are the ADR 0021 security invariants. |
+| App: native upload module (Kotlin), its queue state machine, the ADR 0008 resume test | Required, specific, not a coverage percentage: MockWebServer test for mid-PATCH disconnect resuming at the correct offset with a matching hash; migration tests for its queue database. | This is the one app-side behavior the architecture calls out by name as a required test. |
+| App: screens, instrumentation/UI tests | **None targeted.** | An emulator-based UI test suite is a maintenance tax without a team to keep it green; the app "holds no unique state" (ADR 0013) so a UI bug is an inconvenience, not a data-loss risk. Manual testing on a real device before each release is the check. |
 
 If a bug ships despite this policy, the fix is: add the specific regression test that would
 have caught it, not raise a global percentage target.
