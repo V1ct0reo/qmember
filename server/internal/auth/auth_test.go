@@ -148,18 +148,20 @@ func TestPairHappyPathAndSingleUse(t *testing.T) {
 		t.Fatalf("active = %+v", a)
 	}
 	// Typed with a hyphen and in lower case.
-	tok, dev, err := s.Pair(ctx, strings.ToLower(FormatPairingCode(code)), "Pixel 8", t0.Add(time.Minute))
+	tok, dev, err := s.Pair(ctx, strings.ToLower(FormatPairingCode(code)), "Pixel 8", "qmember-app/0.1.0 (android; api v1)", t0.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !WellFormedToken(tok) || !ulid.Valid(dev.ID) || dev.Name != "Pixel 8" || !dev.PairedAt.Equal(t0.Add(time.Minute)) {
 		t.Fatalf("pair = %+v", dev)
 	}
-	if got, ok, err := s.Authenticate(ctx, tok); err != nil || !ok || got.ID != dev.ID {
+	// The pairing request is the device's last request so far.
+	if got, ok, err := s.Authenticate(ctx, tok); err != nil || !ok || got.ID != dev.ID || got.LastSeenAt == nil ||
+		!got.LastSeenAt.Equal(t0.Add(time.Minute)) || got.LastUserAgent != "qmember-app/0.1.0 (android; api v1)" {
 		t.Fatalf("authenticate = %+v %v %v", got, ok, err)
 	}
 	// Single use.
-	if _, _, err := s.Pair(ctx, code, "again", t0.Add(2*time.Minute)); !errors.Is(err, ErrPairingCodeInvalid) {
+	if _, _, err := s.Pair(ctx, code, "again", "", t0.Add(2*time.Minute)); !errors.Is(err, ErrPairingCodeInvalid) {
 		t.Fatalf("second use: %v", err)
 	}
 	if a, _ := s.ActivePairingCode(ctx, t0); a != nil {
@@ -184,40 +186,40 @@ func TestPairFailures(t *testing.T) {
 	}
 
 	// No active code.
-	if _, _, err := s.Pair(ctx, "ABCDEFGH", "", t0); !errors.Is(err, ErrPairingCodeInvalid) {
+	if _, _, err := s.Pair(ctx, "ABCDEFGH", "", "", t0); !errors.Is(err, ErrPairingCodeInvalid) {
 		t.Fatalf("no code: %v", err)
 	}
 
 	// Expired: valid until exactly 10 minutes, not after.
 	code, _, _ := s.MintPairingCode(ctx, t0)
-	if _, _, err := s.Pair(ctx, code, "", t0.Add(10*time.Minute)); !errors.Is(err, ErrPairingCodeInvalid) {
+	if _, _, err := s.Pair(ctx, code, "", "", t0.Add(10*time.Minute)); !errors.Is(err, ErrPairingCodeInvalid) {
 		t.Fatalf("expired: %v", err)
 	}
 	code, _, _ = s.MintPairingCode(ctx, t0)
-	if _, _, err := s.Pair(ctx, code, "", t0.Add(10*time.Minute-time.Second)); err != nil {
+	if _, _, err := s.Pair(ctx, code, "", "", t0.Add(10*time.Minute-time.Second)); err != nil {
 		t.Fatalf("just before expiry: %v", err)
 	}
 
 	// Four wrong attempts, then the right code: paired.
 	code, _, _ = s.MintPairingCode(ctx, t0)
 	for i := 0; i < 4; i++ {
-		if _, _, err := s.Pair(ctx, wrongOf(code), "", t0); !errors.Is(err, ErrPairingCodeInvalid) {
+		if _, _, err := s.Pair(ctx, wrongOf(code), "", "", t0); !errors.Is(err, ErrPairingCodeInvalid) {
 			t.Fatalf("wrong #%d: %v", i+1, err)
 		}
 	}
 	if a, _ := s.ActivePairingCode(ctx, t0); a == nil || a.AttemptsLeft != 1 {
 		t.Fatalf("after 4 wrong: %+v", a)
 	}
-	if _, _, err := s.Pair(ctx, code, "", t0); err != nil {
+	if _, _, err := s.Pair(ctx, code, "", "", t0); err != nil {
 		t.Fatalf("right after 4 wrong: %v", err)
 	}
 
 	// Five wrong attempts exhaust the code: the right one no longer works.
 	code, _, _ = s.MintPairingCode(ctx, t0)
 	for i := 0; i < 5; i++ {
-		s.Pair(ctx, wrongOf(code), "", t0)
+		s.Pair(ctx, wrongOf(code), "", "", t0)
 	}
-	if _, _, err := s.Pair(ctx, code, "", t0); !errors.Is(err, ErrPairingCodeInvalid) {
+	if _, _, err := s.Pair(ctx, code, "", "", t0); !errors.Is(err, ErrPairingCodeInvalid) {
 		t.Fatalf("right after 5 wrong: %v", err)
 	}
 
@@ -225,7 +227,7 @@ func TestPairFailures(t *testing.T) {
 	code, _, _ = s.MintPairingCode(ctx, t0)
 	for _, bad := range []string{"", "ABC", "ABCD-EFGU", "ABCDEFGHJK", strings.Repeat("Z", 9)} {
 		for i := 0; i < 3; i++ {
-			if _, _, err := s.Pair(ctx, bad, "", t0); !errors.Is(err, ErrMalformedCode) {
+			if _, _, err := s.Pair(ctx, bad, "", "", t0); !errors.Is(err, ErrMalformedCode) {
 				t.Fatalf("malformed %q: %v", bad, err)
 			}
 		}
@@ -240,10 +242,10 @@ func TestPairFailures(t *testing.T) {
 	if code == old {
 		t.Skip("two equal random codes")
 	}
-	if _, _, err := s.Pair(ctx, old, "", t0); !errors.Is(err, ErrPairingCodeInvalid) {
+	if _, _, err := s.Pair(ctx, old, "", "", t0); !errors.Is(err, ErrPairingCodeInvalid) {
 		t.Fatalf("replaced code: %v", err)
 	}
-	if _, _, err := s.Pair(ctx, code, "", t0); err != nil {
+	if _, _, err := s.Pair(ctx, code, "", "", t0); err != nil {
 		t.Fatalf("new code after a wrong try with the old one: %v", err)
 	}
 }
@@ -260,7 +262,7 @@ func TestPairConcurrentSingleUse(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _, err := s.Pair(ctx, code, "racer", t0)
+			_, _, err := s.Pair(ctx, code, "racer", "", t0)
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -283,12 +285,12 @@ func TestRevoke(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
 	code, _, _ := s.MintPairingCode(ctx, t0)
-	tok, dev, err := s.Pair(ctx, code, "Pixel 8", t0)
+	tok, dev, err := s.Pair(ctx, code, "Pixel 8", "", t0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	code, _, _ = s.MintPairingCode(ctx, t0)
-	tok2, dev2, _ := s.Pair(ctx, code, "Tablet", t0.Add(time.Second))
+	tok2, dev2, _ := s.Pair(ctx, code, "Tablet", "", t0.Add(time.Second))
 	if found, err := s.Revoke(ctx, dev.ID, t0.Add(time.Hour)); !found || err != nil {
 		t.Fatalf("revoke: %v %v", found, err)
 	}

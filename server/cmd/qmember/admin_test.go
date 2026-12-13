@@ -224,7 +224,7 @@ func TestReindexPreservesAuth(t *testing.T) {
 	ix, store := openDB(t, data)
 	now := time.Now()
 	code, _, _ := store.MintPairingCode(ctx, now)
-	token, dev, err := store.Pair(ctx, code, "Pixel 8", now)
+	token, dev, err := store.Pair(ctx, code, "Pixel 8", "", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestReindexPreservesAuth(t *testing.T) {
 	if _, ok, _ := store.Authenticate(ctx, token); ok {
 		t.Error("a fresh database knows the device")
 	}
-	if _, _, err := store.Pair(ctx, pending, "x", now); err == nil {
+	if _, _, err := store.Pair(ctx, pending, "x", "", now); err == nil {
 		t.Error("a fresh database knows the pending code")
 	}
 }
