@@ -47,6 +47,10 @@ const (
 	AbsolutePath = "absolute_path"
 	// DuplicateSlug: two sidecars carry the same slug.
 	DuplicateSlug = "duplicate_slug"
+	// DuplicateSHA256: two sidecars carry the same SHA-256, i.e. the same
+	// bytes became two memories, which finalise's idempotency (ADR 0008)
+	// exists to prevent.
+	DuplicateSHA256 = "duplicate_sha256"
 )
 
 // Note categories: listed, but not failures.
@@ -102,6 +106,7 @@ type run struct {
 	root   *dataroot.Root
 	rep    *Report
 	slugs  map[string]string // slug key → directory
+	shas   map[string]string // sha256 → directory
 	rootAb []byte            // the data root's absolute path, as bytes
 }
 
@@ -119,7 +124,7 @@ func (v *run) note(cat, p, detail string) {
 // Run verifies the data root. An error means the walk itself failed (e.g.
 // media/ unreadable); problems in the archive are in the report.
 func Run(root *dataroot.Root) (*Report, error) {
-	v := &run{root: root, rep: &Report{}, slugs: map[string]string{}, rootAb: []byte(root.Dir())}
+	v := &run{root: root, rep: &Report{}, slugs: map[string]string{}, shas: map[string]string{}, rootAb: []byte(root.Dir())}
 	if err := v.media(); err != nil {
 		return nil, err
 	}
@@ -250,6 +255,11 @@ func (v *run) memory(dir string) error {
 		v.problem(DuplicateSlug, dir, "the same slug as %s", other)
 	} else {
 		v.slugs[slug.Key(m.Slug)] = dir
+	}
+	if other, dup := v.shas[m.SHA256]; dup {
+		v.problem(DuplicateSHA256, dir, "the same SHA-256 as %s: the same bytes are two memories", other)
+	} else {
+		v.shas[m.SHA256] = dir
 	}
 	v.original(m)
 	return nil

@@ -240,6 +240,7 @@ and checks every memory directory under `media/`. Problems:
 | `unreadable_sidecar` | `memory.json` that can't be read or validated. |
 | `absolute_path` | An absolute path in a sidecar, `INDEX.csv`, `config.toml` or the database (the data root holds relative paths only). |
 | `duplicate_slug` | Two sidecars with one slug. |
+| `duplicate_sha256` | Two sidecars with one SHA-256: the same bytes are two memories, which finalise's idempotency should have prevented (ADR 0008). |
 
 Files readers ignore (leftover `*.tmp`, stray files) are listed as notes, not problems. The
 output lists loud problems first, then the rest, the notes and a summary line. Exit 0: no
