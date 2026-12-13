@@ -147,7 +147,7 @@ willpower" (`02-containers.md` §2.10).
 - [x] Full-history scan of a fresh clone with the project config (the exact CI command): **no
       leaks** (gitleaks v8.21.2). The clone's only identities are the noreply address and the
       `Co-Authored-By` trailers.
-- [ ] Push named branches only (`git push origin main plan/review-round-1`), never `--all`
+- [ ] Push named branches only (`git push origin main <branch>`), never `--all`
       or `--mirror`. T3's local checkpoint refs (`refs/t3/*`) still point at pre-rewrite
       commits.
 

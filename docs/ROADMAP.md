@@ -41,19 +41,24 @@ Repo safety measures in place (ENGINEERING.md §4). Branches cleaned up; `master
 - [x] Document fixes from the review round applied (2026-10-31).
 - [x] `docs/ops/RESURRECTION.md` written (2026-10-31).
 - [x] OQ #25 answered (2026-12-13): ADR 0021 (app stack) accepted.
-- [ ] ADR 0022 (portability) reviewed and accepted, or revised.
+- [ ] ADR 0022 (portability) reviewed and accepted, or revised. Not blocking: M1 follows it
+      as proposed.
+- [x] The planning branch is merged into `main` (2026-12-13, a local fast-forward at the
+      owner's request; there is no GitHub repository yet). Implementation branches start
+      from there.
+
+**Moved to the first M1 branch** (the owner chose to merge before these were done). They are
+still the first commits there, ahead of any ingest code:
 - [ ] Sidecar schema v1 frozen as revised (slug format from ADR 0003). The freeze must
       precede the first ingest code.
 - [ ] `docs/architecture/api.md` drafted: the M1 endpoints (pairing, tus upload, finalise,
       memory list, media) as the one contract between server and app (ADR 0004).
-- [ ] The planning branch is merged into `main` as one PR. Implementation branches start
-      from there.
 
 **Gates for later milestones** (answer before that milestone starts, not now):
 - Before **M2**: #21 (printed unit, sealed vs frozen), #22 (entry types), #11 (minSdk; default 29).
 - Before **M3**: #1 domain, #2 CGNAT, #5 offsite target, #6 plain-file leg, #7/#9 NAS
-  hardware, #20 printing before the domain, #23 NAS, #24 overlay, the publishing checklist's
-  history rewrite (before the first push, whenever that is), `docs/ops/MIGRATION.md` and
+  hardware, #20 printing before the domain, #23 NAS, #24 overlay, the public GitHub repository set up per the
+  publishing checklist (the history rewrite is done), `docs/ops/MIGRATION.md` and
   `docs/ops/DRILL-LOG.md` written.
 - Before **real memories are trusted to it**: #17 (the second person), #16 (drill cadence).
 - Anytime: #3, #8, #12, #14 (time-sensitive: Google's Limited Distribution Account), #15.

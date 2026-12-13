@@ -7,18 +7,23 @@
 | #25 App stack | **Accepted:** React Native + Expo with offline-signed OTA from the Qmember server | ADR 0021 **accepted**; OPEN-QUESTIONS #25 |
 | History rewrite | **Done once, before any push.** Every commit on `main` and `plan/review-round-1` now carries the GitHub noreply address; home-directory paths replaced throughout; tip tree unchanged. Verified on a fresh clone: only noreply identities, no personal strings, gitleaks clean. Repo-local `user.email` set to the noreply address. All commit SHAs changed. | ENGINEERING.md §4 |
 
+**Merged into `main` locally** at the owner's request (2026-12-13), not through a PR: there is
+no GitHub repository yet. It was a fast-forward, so the commit IDs above stay valid. The API
+contract and the sidecar freeze move to the first M1 branch, ahead of any ingest code.
+
 No open question gates M1 code any more. Of 22 ADRs, 3 are accepted (0003, 0004 and 0021),
 0013 is superseded and 18 are proposed.
 
 ### Next actions
 
-1. Owner review of ADR 0022 (portability). #23 and #24 can wait until M3.
-2. Finish M0 on this branch: freeze sidecar schema v1 with the new slug; draft
-   `docs/architecture/api.md` (the M1 endpoints).
-3. Create the public GitHub repo with push protection and branch protection; push `main` and
-   `plan/review-round-1` by name; open **one PR** to `main`.
-4. M1 setup: install the Go toolchain and a JDK on the dev box. An Android emulator for app
-   testing can run on another machine on the private network.
+1. Owner review of ADR 0022 (portability), not blocking. #23 and #24 can wait until M3.
+2. First M1 branch: `docs/architecture/api.md` and the sidecar freeze first, then server
+   foundations and the app scaffold (ROADMAP M1). Go 1.27.5 and JDK 17 are installed in the
+   user's home on the dev box (no sudo needed).
+3. On the owner's go: create the public GitHub repo with push protection and branch
+   protection, and push `main` and the implementation branch by name.
+4. An Android emulator for app testing runs on another machine on the private network once
+   T3 can link to it (T3 Connect).
 
 ---
 
