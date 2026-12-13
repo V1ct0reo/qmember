@@ -24,16 +24,22 @@ import (
 // without building anything else.
 func TestMain(m *testing.M) {
 	if os.Getenv("QMEMBER_TEST_MAIN") == "1" {
-		os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+		os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
 }
 
-// runCLI runs a subcommand in-process.
+// runCLI runs a subcommand in-process, with empty standard input.
 func runCLI(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
+	return runCLIStdin(t, "", args...)
+}
+
+// runCLIStdin runs a subcommand in-process with the given standard input.
+func runCLIStdin(t *testing.T, stdin string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
 	var o, e bytes.Buffer
-	code = run(context.Background(), args, &o, &e)
+	code = run(context.Background(), args, strings.NewReader(stdin), &o, &e)
 	return o.String(), e.String(), code
 }
 
