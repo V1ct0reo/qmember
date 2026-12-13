@@ -77,8 +77,10 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return 2
 	}
 
-	// The viewer never writes to the data root; only the admin plane creates
-	// the layout and a default config.
+	// The viewer never writes to the data root, except SQLite's -wal/-shm
+	// files under db/ when it opens the index read-only (ADR 0009); with
+	// --viewer-only it opens no database and writes nothing. Only the admin
+	// plane creates the layout and a default config.
 	var root *dataroot.Root
 	if runAdmin {
 		root, err = dataroot.Init(*data)
