@@ -1,5 +1,6 @@
 import {
   ApiError,
+  DEFAULT_TIMEOUT_MS,
   FINALISE_TIMEOUT_MS,
   InvalidResponseError,
   NetworkError,
@@ -307,5 +308,70 @@ describe('network', () => {
 
     expect(error).toBeInstanceOf(NetworkError);
     expect((error as NetworkError).reason).toBe('timeout');
+  });
+});
+
+describe('timeouts (§3.4: finalise waits at least 10 minutes)', () => {
+  /** A fetch that answers after `delayMs`, or rejects as soon as its signal aborts. */
+  function slowFetch(delayMs: number, reply: Reply) {
+    return jest.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            resolve(new Response(JSON.stringify(reply.body), { status: reply.status }));
+          }, delayMs);
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new Error('aborted'));
+          });
+        }),
+    ) as unknown as typeof fetch;
+  }
+
+  const finaliseBody = { upload_id: 'u1', sha256: videoMemory.sha256 };
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('with the defaults, finalise arms a 10-minute timer and the other calls a 30 s one', async () => {
+    expect(FINALISE_TIMEOUT_MS).toBe(10 * 60 * 1000);
+    expect(DEFAULT_TIMEOUT_MS).toBe(30 * 1000);
+    const f = fakeFetch({ status: 200, body: health }, { status: 201, body: { memory: videoMemory } });
+    // No timeoutMs or finaliseTimeoutMs: this is the client exactly as the app builds it.
+    const c = createApiClient({ baseUrl: SERVER, getToken: async () => TOKEN, fetchImpl: f.impl });
+    const timers = jest.spyOn(globalThis, 'setTimeout');
+
+    await c.health();
+    const healthDelays = timers.mock.calls.map((call) => call[1]);
+    timers.mockClear();
+    await c.finalise(finaliseBody);
+    const finaliseDelays = timers.mock.calls.map((call) => call[1]);
+
+    expect(healthDelays).toEqual([DEFAULT_TIMEOUT_MS]);
+    expect(finaliseDelays).toEqual([FINALISE_TIMEOUT_MS]);
+  });
+
+  test('finalise outlives a delay that times out an ordinary call, and uses its own timeout', async () => {
+    // Ordinary calls give up after 20 ms, finalise after 2 s; the server answers after 100 ms.
+    const c = client(slowFetch(100, { status: 201, body: { memory: videoMemory } }), {
+      timeoutMs: 20,
+      finaliseTimeoutMs: 2_000,
+    });
+    await expect(c.finalise(finaliseBody)).resolves.toEqual({ created: true, memory: videoMemory });
+
+    const slowHealth = client(slowFetch(100, { status: 200, body: health }), { timeoutMs: 20, finaliseTimeoutMs: 2_000 });
+    const error = await caught(slowHealth.health());
+    expect(error).toBeInstanceOf(NetworkError);
+    expect((error as NetworkError).reason).toBe('timeout');
+
+    // And the other way round: a short finalise timeout aborts finalise, not the default one.
+    const short = client(slowFetch(100, { status: 201, body: { memory: videoMemory } }), {
+      timeoutMs: 2_000,
+      finaliseTimeoutMs: 20,
+    });
+    const finaliseError = await caught(short.finalise(finaliseBody));
+    expect(finaliseError).toBeInstanceOf(NetworkError);
+    expect((finaliseError as NetworkError).reason).toBe('timeout');
   });
 });
