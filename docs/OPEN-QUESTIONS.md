@@ -11,9 +11,10 @@ direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added*
 #7 and #9 now describe the eventual NAS, not the dev box (ADR 0022); **#23–#25 added**.
 **Revised 2026-12-13:** **#25 decided** (ADR 0021 accepted); **#26 added and decided** (permanent names kept).
 **#27 added** (2026-12-13, M1 slice 2): one Go module outside ADR 0004's dependency list.
+**#12 decided** (2026-12-13): yes, invited family members (ADR 0023).
 
 **Answered so far:** #4 public · #13 Go server, independent app stack · #18 Apache-2.0 ·
-#19 date + random slug · #25 app stack (ADR 0021) · #26 names kept. **Needed before M1 code:** no open question;
+#19 date + random slug · #25 app stack (ADR 0021) · #26 names kept · #12 family members (ADR 0023). **Needed before M1 code:** no open question;
 the remaining M0 items are documents (ROADMAP M0).
 Everything else gates later milestones; see each entry's "Blocks".
 
@@ -275,6 +276,11 @@ install anything, so market share is irrelevant.
 **Blocks.** App scaffolding (day one of app work, not before).
 
 ## 12. Is there a second uploader (e.g. spouse)?
+
+> **Decided 2026-12-13 (owner): yes, invited family members** (ADR 0023). Each member has a
+> handle, which goes into `uploaded_by`. A member sees their own uploads plus the albums
+> shared with them, and joins with an invite link. The owner manages members on the admin
+> page.
 
 **Question.** Will anyone besides you upload?
 

@@ -3,6 +3,11 @@
 **Status:** proposed (amended 2026-10-31: the app now carries a decode-only QR scanner for
 "Scan a printed code" — ADR 0020 §6; pairing itself stays a typed code)
 
+> **Amended 2026-12-13 by ADR 0023 (invite links).** The typed code stays, for the owner's
+> phones and as a fallback, and is now issued for a chosen member. Invited members pair with a
+> long, single-use invite token instead. It reaches them as a link, or as a QR code the server
+> renders, which they scan with the phone's camera app; the APK still gets no QR encoder.
+
 ## Context
 
 `backend-stack.md` §6 floated QR-based device pairing as "pleasingly on-theme".

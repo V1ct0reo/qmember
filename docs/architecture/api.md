@@ -46,9 +46,11 @@ specified.
 - The user enters **one server address** in the app's Settings: the admin plane's base URL,
   for example `http://dev.example.invalid:8781` (the dev box's NetBird DNS name or address,
   or a LAN address if the admin plane is bound to one). The app talks to that host only.
-- **Only debug builds may use plain HTTP, and only to that one configured host** (ADR 0021,
-  ADR 0022 §4). Preview builds (M2) allow cleartext to the one dev hostname baked into the
-  APK; production builds (M3) refuse cleartext entirely.
+- **Only debug builds and the dev profile may use plain HTTP, and only to that one configured
+  host** (ADR 0021, ADR 0022 §4). From M1b, that host must also be `localhost` or a private
+  or overlay IP literal; a host name then needs `https://` (ADR 0023 §7; not built yet).
+  Preview builds (M2) allow cleartext to the one dev hostname baked into the APK; production
+  builds (M3) refuse cleartext entirely.
 - Prefer the NetBird address. Over the overlay, WireGuard encrypts the plain HTTP. Over the
   bare LAN, the device token and the uploads travel unencrypted, which is acceptable only for
   disposable development data.
@@ -819,6 +821,11 @@ milestone that builds it.
 | `GET /api/v1/app/apk` | admin | M2 | In-app APK updater: version, SHA-256, size (ADR 0021) |
 | `/api/v1/app/updates/…` | admin | M2 | Signed OTA manifests and assets (Expo Updates protocol, ADR 0021). The exact paths are fixed with the OTA work; this namespace is reserved for them. |
 | `/api/v1/auth…`, session cookies on `/api/v1` | admin | M2 | Browser upload page `/admin/upload` (ADR 0007, ADR 0008) |
+| `GET /invite/{token}`; an `invite` field on `POST /api/v1/devices/pair`; `GET /api/v1/me` | admin | M1b | Invite links and members (ADR 0023 §2–§3) |
+| The groups paths above, used as albums with `owner` and `shared_with`; per-member visibility on every `/api/v1` route | admin | M1b | Albums and visibility (ADR 0023 §4–§5). `/g/{slug}` and printing stay in M2. |
+
+Editing (`PATCH /api/v1/memories/{id}`) and the groups paths move up to M1b as well (ADR 0023
+§9).
 
 **Removal is not in the device API, now or later.** Removing and restoring a memory, link
 state changes, bulk removal by group or print batch, and device revocation are admin-UI

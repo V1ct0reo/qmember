@@ -1,5 +1,63 @@
 # Qmember — Status
 
+## 2026-12-13 (night) — Owner direction: family testing first; development moves to another machine
+
+The owner wants to try uploading, organising, browsing and viewing in the app with the family
+soon, on the LAN or NetBird, without HTTPS and before any domain exists. Permanent URLs and
+printing can wait. Four answers, recorded in **ADR 0023 (accepted)**:
+
+| Question | Answer |
+|---|---|
+| How does a new phone get access? | An **invite link** (a QR code on the admin page) that sets up the app, plus a per-phone token as built. Not key pairs. |
+| What do family members see? | **Their own uploads plus albums shared with them.** The owner sees everything. |
+| First upload path | The **native background uploader** (ADR 0021), not a temporary foreground upload. |
+| Where does development continue? | **On another machine**, after this planning step is merged. |
+
+Also decided, from the owner's own suggestion: plain HTTP only to `localhost` and to private
+or overlay IP addresses (LAN ranges, NetBird's `100.64.0.0/10`). A host name needs HTTPS.
+
+**Docs:**
+- **ADR 0023:** members, invite links, visibility, albums (as groups), the same file from two
+  members, the cleartext rule, the order of work.
+- Amendment notes in ADRs 0007, 0015 and 0021.
+- OPEN-QUESTIONS #12 decided.
+- New ROADMAP phase **M1b, family testing**, between M1 and M2. It takes albums and editing
+  from M2 and adds acceptance criteria.
+- api.md reserves the M1b paths.
+- New `docs/DEVELOPMENT.md`: setting up a machine and moving the work between machines.
+
+This entry reaches `main` together with slice 2 (PR #3). Nothing of M1b is built yet. Until
+M1b step 3 (albums and visibility) is merged, every paired phone acts as the owner, so **don't
+invite family members before then**.
+
+### Next actions (on the new machine)
+
+1. **Set it up** with `docs/DEVELOPMENT.md`. Copy the dev keystore over an encrypted channel.
+   Test on a phone with wireless debugging, or on an emulator.
+2. **M1b step 1:** the native background upload module (Kotlin, tus, user-initiated job or
+   WorkManager) and recording.
+   - Its pull request adds `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` to the permission ceiling;
+     the owner approves them by merging it.
+   - First, run M1's "real thing": record on the phone, upload, play in a browser.
+3. **M1b steps 2–4:**
+   - members and invites;
+   - albums and visibility;
+   - browsing polish: thumbnails, editing title, note and date.
+
+   Each step is one branch, with `api.md` changes first.
+4. **Owner, not blocking:**
+   - OPEN-QUESTIONS #27 (`golang.org/x/exp`).
+   - The ADR 0007 cookie amendment.
+   - ADR 0022 review.
+   - Dependabot PR #2: the same `actions/checkout` pin the other workflows use.
+   - Four medium npm alerts in test and build tooling (`glob`, `minimatch`); none of it ships
+     in the APK.
+   - Deleting the local pre-rewrite history backup on the first dev box.
+
+The known gaps of the slice-2 entry below still apply.
+
+---
+
 ## 2026-12-13 (evening) — Public repository and CI; M1 slice 2: pairing, uploads, the list, verify
 
 **Public repository** `V1ct0reo/qmember`, created on the owner's go (ENGINEERING §4):

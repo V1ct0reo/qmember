@@ -4,6 +4,11 @@
 on the owner's delegation from 2026-12-12 (#13). Supersedes ADR 0013's technology choice and keeps
 its product decisions.
 
+> **Amended 2026-12-13 by ADR 0023 §7 (plain HTTP).** The dev profile and debug builds accept
+> `http://` only to `localhost` and to IP literals in loopback, private (RFC 1918, `fc00::/7`)
+> and overlay (`100.64.0.0/10`, NetBird) ranges. A host name needs `https://`. The production
+> profile is unchanged: HTTPS only.
+
 ## Context
 
 The owner's requirements for the app (OPEN-QUESTIONS #13, 2026-12-12):

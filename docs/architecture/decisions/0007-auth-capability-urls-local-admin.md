@@ -7,6 +7,12 @@ threat-vector list corrected; revised 2026-10-31: separate, revocable, optionall
 share links `/S/<token>` added under the same middleware — ADR 0020; `/c` typed-code route
 added to the scoped never-404 set)
 
+> **Amended 2026-12-13 by ADR 0023 (members).** Not only the owner's phones use the admin
+> plane any more. Invited family members' phones do too, each with its own device token.
+> Every `/api/v1` route therefore authorises per member: a member sees their own uploads plus
+> the albums shared with them, and the owner sees everything. The `/admin/` page stays
+> owner-only. Viewer capability URLs are unchanged.
+
 ## Context
 
 A family member in 2046 will not have an account, and an external IdP is a daemon that must

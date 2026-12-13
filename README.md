@@ -14,14 +14,23 @@ It is a personal/family project, not a product: one admin, a small circle of vie
 design that optimizes for **longevity and one-person maintainability** over features. See
 `docs/BRIEF.md` for the full brief.
 
-**Project status (2026-12-13): first implementation slice (M1, in progress).** The Go server
-runs from source: slug minting, crash-safe `qmember import`, the SQLite index, the viewer
-(`/m/<slug>` page with range-request playback) and the admin plane's health endpoint. The Expo
-app has its scaffold: server, pairing and library screens, a typed API client, and the
-permission and dependency checks. Pairing, uploads, recording and the first APK come next
-(`docs/ROADMAP.md` M1). Decided: Go server and an independent app stack (OQ #13), public repo (OQ #4), Apache-2.0
-(OQ #18), slugs with a readable date (OQ #19). ADRs 0003, 0004 and 0021 are `accepted`, 0013 is superseded by 0021,
-and the other 18 are `proposed`. Development runs from source on a modest Ubuntu box
+**Project status (2026-12-13): M1 in progress, server side done.** The Go server runs from
+source with slug minting, crash-safe ingest and the SQLite index. It serves the viewer
+(`/m/<slug>` with range-request playback) and the admin plane: admin page, pairing, tus
+uploads with finalise, the memory list, and `qmember verify`. The Expo app can check the
+server, pair, list and play. CI builds an installable test APK for every app pull request.
+Next comes the native upload module and recording, then M1b: family members invited by
+link, with shared albums (ADR 0023, `docs/ROADMAP.md`).
+
+Decided so far:
+- Go server and an independent app stack (OQ #13)
+- public repository (OQ #4)
+- Apache-2.0 (OQ #18)
+- slugs with a readable date (OQ #19)
+- invited family members (OQ #12)
+
+ADRs 0003, 0004, 0021 and 0023 are `accepted`, 0013 is superseded by 0021, and the other 18
+are `proposed`. Development runs from source on a modest Ubuntu box
 (`server/README.md`, `app/README.md`). Production
 hosting moves to a NAS later (ADR 0022). Open questions: [`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md);
 what's next: `STATUS.md`.
@@ -174,6 +183,7 @@ Qmember/
 | [`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md) | **The 22 owner decisions** (#18–#22 added 2026-10-31). Each with options and a recommendation. Answer these before touching code. |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Phased milestones from here to a QR code glued into a real album. |
 | [`docs/ENGINEERING.md`](docs/ENGINEERING.md) | GitHub workflow, CI, test-coverage policy, release/update process, versioning, migration policy. |
+| [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Setting up a development machine, and moving the work between machines. |
 | [`STATUS.md`](STATUS.md) | Status log: what exists today and the immediate next actions. |
 | [`explorations/`](explorations/) | 2026-10-31 review round: three independent model runs (state, portability, mobile UX + prototypes) and an interactive comparison (`explorations/compare/index.html`). Inputs; folded into the ADRs. |
 | **Architecture** | |
@@ -182,7 +192,7 @@ Qmember/
 | [`docs/architecture/03-key-flows.md`](docs/architecture/03-key-flows.md) | Sequence-level walkthroughs: upload, group+print, viewer playback, backup+restore, hardware migration, software update. |
 | [`docs/architecture/sidecar-schema.md`](docs/architecture/sidecar-schema.md) | The frozen JSON sidecar schema — the real system of record. |
 | [`docs/architecture/api.md`](docs/architecture/api.md) | The HTTP API v1: the one contract between server and app (draft for M1). |
-| [`docs/architecture/decisions/`](docs/architecture/decisions/) | 22 ADRs (0001–0022), each a decision with context and consequences; 0003, 0004 and 0021 accepted, 0013 superseded by 0021, the rest proposed. |
+| [`docs/architecture/decisions/`](docs/architecture/decisions/) | 23 ADRs (0001–0023), each a decision with context and consequences; 0003, 0004, 0021 and 0023 accepted, 0013 superseded by 0021, the rest proposed. |
 | **Research** (inputs, superseded by architecture where they conflict) | |
 | [`docs/research/existing-solutions.md`](docs/research/existing-solutions.md) | Why Immich/PhotoPrism/Nextcloud/SaaS were rejected. |
 | [`docs/research/backend-stack.md`](docs/research/backend-stack.md) | Server language/stack evaluation. |
