@@ -40,8 +40,8 @@ Repo safety measures in place (ENGINEERING.md §4). Branches cleaned up; `master
 - [x] OQ #4 and #18 answered; LICENSE, secret scanning, pre-commit hook in place.
 - [x] Document fixes from the review round applied (2026-10-31).
 - [x] `docs/ops/RESURRECTION.md` written (2026-10-31).
-- [ ] **OQ #25 answered**: the app stack (ADR 0021). Gates the first app commit.
-- [ ] ADR 0021 (app) and ADR 0022 (portability) reviewed and accepted, or revised.
+- [x] OQ #25 answered (2026-12-13): ADR 0021 (app stack) accepted.
+- [ ] ADR 0022 (portability) reviewed and accepted, or revised.
 - [ ] Sidecar schema v1 frozen as revised (slug format from ADR 0003). The freeze must
       precede the first ingest code.
 - [ ] `docs/architecture/api.md` drafted: the M1 endpoints (pairing, tus upload, finalise,

@@ -9,9 +9,11 @@ direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added*
 **Revised 2026-12-12** with the owner's first answers (`docs/FEEDBACK.md`): **#4, #13, #18 and
 #19 are decided**; #10 is superseded by the owner's "server from source + app first" direction;
 #7 and #9 now describe the eventual NAS, not the dev box (ADR 0022); **#23–#25 added**.
+**Revised 2026-12-13:** **#25 decided** (ADR 0021 accepted).
 
 **Answered so far:** #4 public · #13 Go server, independent app stack · #18 Apache-2.0 ·
-#19 date + random slug. **Needed before M1 code:** #25 (confirm the app stack, ADR 0021).
+#19 date + random slug · #25 app stack (ADR 0021). **Needed before M1 code:** no open question;
+the remaining M0 items are documents (ROADMAP M0).
 Everything else gates later milestones; see each entry's "Blocks".
 
 Each entry: the question, the options, the architect's recommendation, and what is blocked
@@ -504,6 +506,9 @@ also loses overlay management. The break-glass path covers this.
 uses NetBird as-is.
 
 ## 25. Confirm the app stack: React Native + Expo with signed, self-hosted OTA updates (added 2026-12-12)
+
+> **Decided 2026-12-13 (owner): (a) as ADR 0021** ("probably good enough"). ADR 0021 is
+> accepted. App scaffolding can start in M1.
 
 **Question.** Following #13, the architect chose the Android stack in **ADR 0021**: React Native
 + Expo (TypeScript), with over-the-air updates of the app's JavaScript served by **your own

@@ -16,8 +16,8 @@ design that optimizes for **longevity and one-person maintainability** over feat
 
 **Project status (2026-12-12): planning, first owner decisions recorded. No product code
 yet.** Decided: Go server and an independent app stack (OQ #13), public repo (OQ #4), Apache-2.0
-(OQ #18), slugs with a readable date (OQ #19). ADRs 0003 and 0004 are `accepted`, 0013 is superseded by 0021, and the
-other 19 are `proposed`. The next step is a development state: the server running from source on a
+(OQ #18), slugs with a readable date (OQ #19). ADRs 0003, 0004 and 0021 are `accepted`, 0013 is superseded by 0021,
+and the other 18 are `proposed`. The next step is a development state: the server running from source on a
 modest Ubuntu box, with an Android app that connects to it (`docs/ROADMAP.md` M1). Production
 hosting moves to a NAS later (ADR 0022). Open questions: [`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md);
 what's next: `STATUS.md`.
@@ -169,7 +169,7 @@ Qmember/
 | [`docs/architecture/02-containers.md`](docs/architecture/02-containers.md) | Containers/components: the qmember binary, data root, Caddy, Android app, backup plane, monitoring, CI/release plane, what's deliberately absent. |
 | [`docs/architecture/03-key-flows.md`](docs/architecture/03-key-flows.md) | Sequence-level walkthroughs: upload, group+print, viewer playback, backup+restore, hardware migration, software update. |
 | [`docs/architecture/sidecar-schema.md`](docs/architecture/sidecar-schema.md) | The frozen JSON sidecar schema — the real system of record. |
-| [`docs/architecture/decisions/`](docs/architecture/decisions/) | 22 ADRs (0001–0022), each a decision with context and consequences; 0003 and 0004 accepted, 0013 superseded by 0021, the rest proposed. |
+| [`docs/architecture/decisions/`](docs/architecture/decisions/) | 22 ADRs (0001–0022), each a decision with context and consequences; 0003, 0004 and 0021 accepted, 0013 superseded by 0021, the rest proposed. |
 | **Research** (inputs, superseded by architecture where they conflict) | |
 | [`docs/research/existing-solutions.md`](docs/research/existing-solutions.md) | Why Immich/PhotoPrism/Nextcloud/SaaS were rejected. |
 | [`docs/research/backend-stack.md`](docs/research/backend-stack.md) | Server language/stack evaluation. |

@@ -1,5 +1,27 @@
 # Qmember — Status
 
+## 2026-12-13 — App stack accepted; history rewritten for the public push
+
+| Item | Result | Where |
+|---|---|---|
+| #25 App stack | **Accepted:** React Native + Expo with offline-signed OTA from the Qmember server | ADR 0021 **accepted**; OPEN-QUESTIONS #25 |
+| History rewrite | **Done once, before any push.** Every commit on `main` and `plan/review-round-1` now carries the GitHub noreply address; home-directory paths replaced throughout; tip tree unchanged. Verified on a fresh clone: only noreply identities, no personal strings, gitleaks clean. Repo-local `user.email` set to the noreply address. All commit SHAs changed. | ENGINEERING.md §4 |
+
+No open question gates M1 code any more. Of 22 ADRs, 3 are accepted (0003, 0004 and 0021),
+0013 is superseded and 18 are proposed.
+
+### Next actions
+
+1. Owner review of ADR 0022 (portability). #23 and #24 can wait until M3.
+2. Finish M0 on this branch: freeze sidecar schema v1 with the new slug; draft
+   `docs/architecture/api.md` (the M1 endpoints).
+3. Create the public GitHub repo with push protection and branch protection; push `main` and
+   `plan/review-round-1` by name; open **one PR** to `main`.
+4. M1 setup: install the Go toolchain and a JDK on the dev box. An Android emulator for app
+   testing can run on another machine on the private network.
+
+---
+
 ## 2026-12-12 — First owner decisions; dev-first plan; repo ready to go public
 
 The owner answered the four questions that gated code and set the direction for hosting and
@@ -27,7 +49,7 @@ process (`docs/FEEDBACK.md`). All of it is on `plan/review-round-1`.
 | **Branch cleanup:** the three `docs/*-exploration` branches deleted (their content was byte-identical to `explorations/` here; their T3 worktrees removed). `master` renamed to `main`. | git |
 
 The 2026-10-31 entry below says "no commit has been made yet". That was out of date: the
-review round was committed as `1e0d3f0` and `5fade9f`.
+review round was committed as `bf76938` and `ee83f4c` (SHAs after the 2026-12-13 history rewrite).
 
 ### Next actions
 

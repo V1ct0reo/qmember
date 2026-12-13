@@ -1,7 +1,7 @@
 # ADR 0021: Android app — React Native + Expo, signed over-the-air updates from the Qmember server
 
-**Status:** proposed (architect's choice on the owner's delegation, 2026-12-12,
-OPEN-QUESTIONS #13; confirmation is #25). Supersedes ADR 0013's technology choice and keeps
+**Status:** accepted by the owner on 2026-12-13 (OPEN-QUESTIONS #25). It is the architect's choice
+on the owner's delegation from 2026-12-12 (#13). Supersedes ADR 0013's technology choice and keeps
 its product decisions.
 
 ## Context

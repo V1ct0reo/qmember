@@ -131,24 +131,31 @@ willpower" (`02-containers.md` §2.10).
 - [x] `.github/workflows/secret-scan.yml` scans the full history on every push and PR. The
       gitleaks image is pinned by digest, and checkout is pinned by commit SHA.
 - [x] `.gitignore` covers env files, keystores, PEM/P12 keys, dev data roots, build output.
-- [x] Full-history scan with the project config (the exact CI command): **no leaks** in all
-      17 commits (gitleaks v8.21.2). A privacy sweep
-      for names, home paths, LAN/overlay IPs and e-mail addresses found only local home-directory
-      paths in two exploration files, now replaced with `~`.
+- [x] A privacy sweep for names, home paths, LAN/overlay IPs and e-mail addresses (file
+      contents and commit messages) found only local home-directory paths in two exploration
+      files, now replaced with `~`.
 
-*Before the first push (owner decision needed):*
+*History rewrite (done 2026-12-13, owner-approved, before any push):*
 
-- [ ] **Commit author e-mail.** Every commit made locally so far (10 as of 2026-12-12, and
-      each new one adds to it) carries the owner's personal e-mail address, and
-      older commits still contain the home-directory paths. Both become public and
-      permanent on push. Recommended: rewrite the never-pushed history once
-      (`git filter-repo` with a mailmap to the GitHub noreply address, and the path
-      replacement), then set `user.email` to the noreply address for this repo.
-- [ ] Re-run the full-history scan after any rewrite.
+- [x] The never-pushed history of `main` and `plan/review-round-1` was rewritten once with
+      `git filter-repo`. The author and committer e-mail is now the GitHub noreply address,
+      and the home-directory paths are replaced in every commit. The tip tree is unchanged.
+      Commit SHAs before 2026-12-13 changed; older docs may cite the old ones.
+- [x] This repository's local `user.email` is the noreply address, so new commits don't
+      bring the personal address back. Never commit a `.mailmap`: it would publish the old
+      address.
+- [x] Full-history scan of a fresh clone with the project config (the exact CI command): **no
+      leaks** (gitleaks v8.21.2). The clone's only identities are the noreply address and the
+      `Co-Authored-By` trailers.
+- [ ] Push named branches only (`git push origin main plan/review-round-1`), never `--all`
+      or `--mirror`. T3's local checkpoint refs (`refs/t3/*`) still point at pre-rewrite
+      commits.
 
 *When creating the GitHub repository:*
 
 - [ ] GitHub **secret scanning + push protection** enabled (free for public repos).
+- [ ] GitHub account e-mail settings: **Keep my email addresses private** and **Block command
+      line pushes that expose my email** on, as a second guard against the personal address.
 - [ ] Branch protection on `main`: PR required, `secret-scan` required, no force-push, no
       direct pushes. More required checks (build, test, `govulncheck`) join as CI grows.
 - [ ] Dependabot alerts (and security updates) on, for Go modules, npm and GitHub Actions.

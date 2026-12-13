@@ -46,6 +46,11 @@ Must stay open source; no strong preference on details. Apache-2.0 is fine. LICE
 
 Keep a readable part: the date (year, month, day) followed by an auto-generated identifier that fits the character budget and leaves enough room for individual references. Not worried about the date leaking or making codes guessable, as long as the generated part tells nothing. Architect to design the length against how many memories one system holds and what is feasible to print. Result: YYYYMMDD- + 12 random Crockford base32 chars (60 bits) + 1 check char (ADR 0003, accepted).
 
+### Q25. Confirm the app stack: React Native + Expo with signed, self-hosted OTA updates (ADR 0021)?
+**Status:** answered · _updated 2026-12-13_
+
+(a) as ADR 0021: "the app stack is probably good enough". Also approved: rewrite the never-pushed history once (personal e-mail -> GitHub noreply address) before the first push.
+
 ## Annotations on documents
 
 _None yet._
