@@ -113,11 +113,14 @@ Correctness properties that are cheap now and expensive later are in from the fi
 page, transcoding, OTA update publishing, backups, Caddy/domain/TLS, systemd/container
 wrappers.
 
-**Progress (2026-12-13, branch `m1/foundations`):** server foundations and the app scaffold
-exist (STATUS.md). Ticked items have a test in `server/`; an independent review checked each
-for vacuous assertions, and the fsync-order, link-state and fail-closed tests were also shown to
-fail on a deliberate regression. Not built yet: pairing, tus upload + finalise, the memory list, the admin
-session page, `qmember verify`, and in the app recording, the native upload module and an APK.
+**Progress (2026-12-13):** the first slice (branch `m1/foundations`) built the server
+foundations and the app scaffold (STATUS.md). The second (branch `m1/api`) adds pairing, the
+admin session page, tus uploads with finalise, the memory list and `qmember verify`, and a
+contract test of the app's API client against a real server (`scripts/contract-test.sh`).
+Ticked items have a test in `server/`; an independent review checked the first slice's for
+vacuous assertions, and the fsync-order, link-state and fail-closed tests were also shown to
+fail on a deliberate regression. Not built yet: in the app, recording, the native upload module
+and an APK.
 
 **Acceptance criteria** (the first CI jobs, not just manual checks):
 - [x] Ingest crash-ordering test: a crash between rename and sidecar-write never yields a
@@ -128,7 +131,7 @@ session page, `qmember verify`, and in the app recording, the native upload modu
 - [x] Slug: ADR 0003 checksum vectors green; date derivation per precision; `/c`
       normalisation (Crockford look-alikes) green.
 - [x] ffprobe type-whitelist rejection test (an unidentifiable upload is rejected, not silently
-      accepted). Tested through `qmember import`; the tus finalise path reuses the same code.
+      accepted). Tested through `qmember import` and through tus finalise.
 - [x] **Cold-start test:** a data root containing only sidecars + media, copied to a different
       path, served by `serve --viewer-only` resolves a slug with the right bytes and link state
       (ADR 0009, ADR 0022 §1).

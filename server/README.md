@@ -310,6 +310,10 @@ prompt does not echo. On a busy machine, `go test -p 2 ./...` limits parallel bu
 
 Dependencies: `modernc.org/sqlite`, `github.com/BurntSushi/toml` (config),
 `golang.org/x/time` (rate limits), `golang.org/x/crypto` (Argon2id) and
-`github.com/tus/tusd/v2` (the tus protocol, used as a library with its file store), which
-brings `golang.org/x/exp` (its `slog`; the server forwards tusd's errors into its own log).
+`github.com/tus/tusd/v2` (the tus protocol, used as a library with its file store). One more
+is a direct requirement in `go.mod`: `golang.org/x/exp`, because tusd's `Config.Logger` has the
+type of its `slog` package, and the server imports it to pass tusd a logger that forwards
+tusd's errors into the server's own log (`internal/admin/uploads.go`). tusd needs that module
+anyway, so it adds no code to the build, but it is not on ADR 0004's list; the owner has yet
+to accept it.
 `vendor/` is not committed yet (see above).
