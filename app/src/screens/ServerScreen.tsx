@@ -44,7 +44,15 @@ export function ServerScreen({ navigation }: ScreenProps<'Server'>) {
   }
 
   async function save(origin: string, health: Health) {
-    const { forgotPairing } = await app.setServer(origin, health);
+    setError(null);
+    let forgotPairing: boolean;
+    try {
+      ({ forgotPairing } = await app.setServer(origin, health));
+    } catch (e) {
+      // Saving to secure storage failed: stay here and say so.
+      setError(describeError(e));
+      return;
+    }
     if (forgotPairing || app.pairing === null) {
       navigation.replace('Pair');
     } else {

@@ -74,6 +74,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setServerOrigin(origin);
         setPairing(stored !== null && stored.origin === origin ? withoutToken(stored) : null);
+      } catch {
+        // Secure storage could not be read (a Keystore error, say): start as "not configured"
+        // instead of leaving an unhandled rejection. Setting the server again writes fresh
+        // values.
+        if (cancelled) return;
+        setServerOrigin(null);
+        setPairing(null);
       } finally {
         if (!cancelled) setLoading(false);
       }
