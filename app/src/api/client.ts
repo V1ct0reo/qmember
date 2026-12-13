@@ -27,6 +27,9 @@ import type {
 
 export const API_PREFIX = '/api/v1';
 
+// Timeouts are enforced here with an AbortController. Expo's fetch runs on React Native's
+// OkHttp client, whose connect, read and write timeouts are 0 (none), so these are the only ones.
+
 /** Default timeout for ordinary calls. */
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -197,6 +200,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           headers,
           body,
           signal: controller.signal,
+          // Expo's native fetch supports both: no cookie jar, and a redirect fails the request.
           credentials: 'omit',
           // No /api/v1 endpoint redirects. Refusing redirects keeps the token on this origin.
           redirect: 'error',
