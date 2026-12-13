@@ -5,7 +5,9 @@ slug as identity, `/c`, share links; viewer/admin process split; print ledger; s
 every release; `RESURRECTION.md`); **re-sequenced 2026-12-12** after the owner's first
 decisions: a development state comes first (server from source on the existing Ubuntu box,
 an Android app connecting to it), and everything production-shaped moves to the milestone
-where the archive gets its permanent home (ADR 0022). Phases are ordered by dependency, not
+where the archive gets its permanent home (ADR 0022); **re-sequenced again 2026-12-13** on the
+owner's direction: family members try uploading, organising and browsing in the app (M1b)
+before anything is printed (ADR 0023). Phases are ordered by dependency, not
 by calendar month. A solo maintainer should read each phase's acceptance criteria as a
 literal go/no-go gate before starting the next.
 
@@ -18,6 +20,7 @@ not a second copy of them.
 |---|---|---|
 | M0 Decide | — | The decisions code depends on are written down |
 | **M1 Dev skeleton** | Ubuntu dev box, from source | Upload from the app → stored → plays in any browser on the LAN/overlay |
+| M1b Family testing | Ubuntu dev box, from source | Family members invited by link upload, organise into shared albums, browse and play: the app's user experience |
 | M2 Features in dev | Ubuntu dev box, from source | Groups, QR codes, print sheets, share links, scanner, signed OTA updates |
 | M3 Permanent home | NAS (OQ #23) | Production wrapper, domain + public viewer, releases, backups, **first real print** |
 | M4 Drills | NAS + scratch box | Every durability claim measured once |
@@ -107,7 +110,8 @@ Correctness properties that are cheap now and expensive later are in from the fi
   transfer job on Android 14+, WorkManager + `dataSync` service below) with progress and resume
   after a dropped connection or an app kill.
 - Library list (full-list sync) and playback of a memory from the server.
-- Debug builds may use cleartext HTTP to the one configured dev host; release builds can't.
+- Debug builds and the dev profile may use cleartext HTTP to the one configured host, and only
+  to a private or overlay IP address (ADR 0023 §7); release builds can't.
 
 **Explicitly out of scope for M1:** groups, QR codes, printing, share links, the browser upload
 page, transcoding, OTA update publishing, backups, Caddy/domain/TLS, systemd/container
@@ -150,13 +154,66 @@ server, the admin page's remove/restore action and `verify`'s cross-check of the
 
 ---
 
+## M1b — Family testing on the dev box: members, invites, shared albums
+
+**Goal:** the owner's direction of 2026-12-13 (ADR 0023). Family members join with an invite
+link, upload from their phones, organise memories into albums, and browse and play their
+own and shared memories. The point is to get a feel for the app's user experience and refine
+it. Everything runs on the LAN or NetBird with plain HTTP. There is still no domain and no
+printing, and slugs exist but the app doesn't show them.
+
+**Development moves** to another machine from here on (STATUS.md; `docs/DEVELOPMENT.md` sets
+one up).
+
+**Order** (ADR 0023 §9). Each step is a branch, with `api.md` changes first:
+1. Finish M1's app side: the native background upload module (Kotlin, tus; ADR 0021) and
+   recording. Its pull request adds `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` to the permission
+   ceiling for the owner's approval.
+2. **Members and invites:**
+   - Server: members (handle, display name), invite tokens (`qmi_`), the `/invite/<token>`
+     landing page, the invite QR code on the admin page (ADR 0014's encoder, server-side),
+     and pairing with an invite.
+   - App: the `qmember-dev://join` link handler, and the private-address cleartext rule (ADR
+     0023 §7).
+   - `uploaded_by` = the member's handle.
+3. **Albums and visibility:**
+   - `group.json` with `owner` and `shared_with`, and the album API.
+   - Per-member authorisation on every `/api/v1` route.
+   - `also_uploaded_by` for the same file from two members.
+   - App: create albums, share them, add your own uploads.
+4. **Browsing polish:**
+   - Thumbnails: a poster frame per video, made with ffmpeg.
+   - Editing title, note and date. A date change re-mints the slug, which is allowed because
+     nothing is printed yet.
+   - The library sorted and grouped by date, uploader and album.
+
+**Do not invite family members before step 3 is merged:** until then every paired phone acts
+as the owner.
+
+**Acceptance criteria:**
+- [ ] An invite link opened on a phone without the app explains what to install. Opened with
+      the app, it pairs without anything to type. Used a second time, or after its expiry, it
+      fails.
+- [ ] Visibility × route matrix test: for two members and the owner, every `/api/v1` route
+      that names or lists a memory returns only what ADR 0023 §4 allows. A memory a member
+      may not see is a 404.
+- [ ] Revoking a member revokes all their phones on the next request.
+- [ ] Cleartext rule tests in the app: private and overlay IP literals are accepted,
+      public addresses and host names over `http://` are refused, and so is an invite link
+      pointing at one.
+- [ ] The owner and at least one family member have used it for real and written down
+      what to change. That list drives the next round.
+
+---
+
 ## M2 — Features on the dev box: groups, QR codes, print sheets, share links, OTA
 
 **Goal:** everything the archive needs to produce printed codes, built and tested against the
 dev server. Fixtures use `example.invalid`; real labels are printed only in M3.
 
 **Server:**
-- Memory editing (`PATCH /api/v1/memories/{id}`, reserved in api.md §6): a date correction
+- (Albums, which are groups without printing, and editing title, note and date move to M1b,
+  ADR 0023.) Memory editing (`PATCH /api/v1/memories/{id}`, reserved in api.md §6): a date correction
   re-mints the slug until the first print, and is refused after it (ADR 0003 test).
 - Groups: `POST /api/v1/groups`, `group.json` sidecars, own dated slug, `/g/<slug>` route
   that re-evaluates each member's link state independently (never lists removed members) —

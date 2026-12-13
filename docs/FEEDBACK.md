@@ -24,12 +24,24 @@ Folded into ADR 0020 (proposed, owner direction 2026-10-31) and the amendments l
 - The server will first be hosted (at least for testing) on this Ubuntu machine, which is limited in resources and disk space. The whole homelab is planned to move to a proper NAS later, so portability of the system and its data is a real concern and should shape the architecture (ADR 0022).
 - Start with a development state: the server runs from source, and an Android app can connect to it. Refinement follows. CI, maybe CI/CD, production-like deployment with a clean install and update path, and data export/import come later.
 
+2026-12-13 — owner direction on testing with the family (given in chat after M1 slice 2; recorded in substance):
+
+- Phones should authenticate with a token or key exchange that is simple to set up: an invite link someone opens with the app, or a token they enter, that sets everything up for them.
+- On the LAN there will be no HTTPS at first, and nothing should fail because of that during development. Servers on a LAN or NetBird IP address with a port should be usable directly without HTTPS.
+- Permanent URLs, slugs and printed codes can come later; the final domain isn't known yet. The priority is to try uploading, organising, browsing and viewing in the app and refine the user experience.
+- Answers to the follow-up questions: invite link + per-phone token (not key pairs); members see their own uploads plus albums shared with them; the native background uploader comes first; development moves to another machine once this planning step is merged into main on GitHub. Recorded in ADR 0023.
+
 ## Answers to open questions
 
 ### Q4. GitHub repository visibility (server and app)
 **Status:** answered · _updated 2026-12-12_
 
 Public — this is a good project to start publishing with. Condition: secret cleansing and protection must actually be in place before the first push (not just planned). Implemented on plan/review-round-1: gitleaks config + pre-commit hook (fail-closed) + CI secret scan pinned by digest; full-history scan with the project config clean (17 commits); the hook verified to refuse a commit with a staged keystore. Remaining before the first push: the publishing checklist in ENGINEERING.md §4 (author email / history rewrite decision, GitHub push protection + branch protection when the repo is created).
+
+### Q12. Is there a second uploader (e.g. spouse)?
+**Status:** answered · _updated 2026-12-13_
+
+Yes: family members, invited with a link that sets up the app ("creating an invite link that somebody can open with the app or a token they can enter in the app"). Each member sees their own uploads plus the albums shared with them. Recorded in ADR 0023.
 
 ### Q13. Accept Go on the server (Kotlin stays on Android)?
 **Status:** answered · _updated 2026-12-12_
