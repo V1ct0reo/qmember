@@ -76,11 +76,25 @@ jobs:
             echo "::warning::No dev signing key available (fork PR?); the APK uses the public React Native debug key."
             echo "APK_SIGNING=publicdebugkey" >> "$GITHUB_ENV"
           fi
+      - name: Probe the Gradle plugin portal (diagnostics)
+        run: |
+          for u in \
+            https://plugins.gradle.org/m2/org/gradle/toolchains/foojay-resolver-convention/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin/1.0.0/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin-1.0.0.pom \
+            https://plugins.gradle.org/m2/org/gradle/toolchains/foojay-resolver/1.0.0/foojay-resolver-1.0.0.module; do
+            curl -sS -o /dev/null -w "%{http_code} %{url_effective}\n" -L "$u" || true
+          done
+          ls ~/.gradle 2>/dev/null && cat ~/.gradle/gradle.properties ~/.gradle/init.d/* 2>/dev/null | sed 's/\(password\|token\)=.*/\1=***/I' || true
       - name: Build the release-mode APK
         working-directory: app/android
         env:
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
-        run: ./gradlew --no-daemon :app:assembleRelease
+        run: |
+          if ! ./gradlew --no-daemon --stacktrace :app:assembleRelease > "$RUNNER_TEMP/gradle.log" 2>&1; then
+            grep -n -i -E 'foojay|status code|could not|caused by|what went wrong|refused|timed out|handshake|certificate' "$RUNNER_TEMP/gradle.log" | head -80
+            tail -40 "$RUNNER_TEMP/gradle.log"
+            exit 1
+          fi
+          tail -15 "$RUNNER_TEMP/gradle.log"
       - name: Permission ceiling on the merged release manifest (ADR 0021, authoritative)
         run: |
           manifest=$(find android/app/build/intermediates -path '*release*' -name AndroidManifest.xml | grep -i merged | head -n 1)
