@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
@@ -102,11 +103,18 @@ type Allowed struct {
 // Memory returns the allowed memory's sidecar, as read for this request.
 func (a Allowed) Memory() *sidecar.Memory { return a.m }
 
-// OriginalPath returns the host path of the original. The sidecar validated
-// that original_file is original.<ext> in the memory's own directory.
+var originalName = regexp.MustCompile(`^original\.[a-z0-9]{1,8}$`)
+
+// OriginalPath returns the host path of the original. It checks again what
+// the sidecar's validation promised, so no byte route can be pointed outside
+// the memory's own directory under media/: a clean relative path, below
+// media/, named original.<ext>, in a directory named by the memory's ID.
 func (a Allowed) OriginalPath() (string, error) {
 	p := a.m.OriginalFile
-	if err := dataroot.CheckRel(p); err != nil || !strings.HasPrefix(path.Base(p), "original.") {
+	if err := dataroot.CheckRel(p); err != nil ||
+		!strings.HasPrefix(p, dataroot.MediaDir+"/") ||
+		!originalName.MatchString(path.Base(p)) ||
+		a.m.ID == "" || path.Base(path.Dir(p)) != a.m.ID {
 		return "", fmt.Errorf("linkstate: refusing original_file %q", p)
 	}
 	return a.root.Abs(p), nil
