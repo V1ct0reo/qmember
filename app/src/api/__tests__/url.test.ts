@@ -13,6 +13,13 @@ function problemOf(fn: () => unknown): string {
   throw new Error('expected an error');
 }
 
+// jest-expo installs the same URL class the app gets on the phone (expo/src/winter/url, built
+// on whatwg-url-minimum), so these cases exercise the device's URL parser, not Node's.
+test('the URL class under test is the one Expo installs in the app runtime', () => {
+  const expoUrl = require('expo/src/winter/url') as { URL: typeof URL };
+  expect(globalThis.URL).toBe(expoUrl.URL);
+});
+
 describe('parseServerAddress', () => {
   test('development build: plain http to the configured host is accepted', () => {
     expect(parseServerAddress('http://dev.example.invalid:8781', DEV)).toBe('http://dev.example.invalid:8781');

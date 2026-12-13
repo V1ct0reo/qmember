@@ -184,8 +184,13 @@ These are reported to the owner, not decided here:
   unmetered-by-default constraint (ADR 0016) needs `ACCESS_NETWORK_STATE`. Amend the table
   before the upload module lands. Otherwise the block list strips them, and the module's
   network constraints fail at runtime.
-- **`MODIFY_AUDIO_SETTINGS` is blocked.** `expo-audio` declares it. Playback doesn't seem to
-  need it; check again when recording is built.
+- **`MODIFY_AUDIO_SETTINGS` is blocked.** `expo-audio` declares it. The playback path doesn't
+  use it. `setAudioModeAsync`, which recording will call, changes the audio mode and the
+  speakerphone, and those calls need it. Check on a device when recording is built.
+- **`ACCESS_LOCAL_NETWORK`.** React Native's debug manifest adds it. If a future Android
+  version requires it for LAN access, a release build talking to a LAN address would need it
+  too, which would be another gap in the table. The overlay (NetBird) is the preferred path
+  anyway.
 - **`expo` autolinks `@expo/dom-webview`,** a WebView module for DOM components. The app
   doesn't use it, and nothing loads remote content, but it ships in the APK. Excluding it
   from autolinking can be considered once builds are verified.
