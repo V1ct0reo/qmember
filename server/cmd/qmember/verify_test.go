@@ -19,9 +19,14 @@ func TestVerifyCLI(t *testing.T) {
 	sv := importClip(t, data, testmedia.Video(t, clips, "clip.mp4"), "--recorded-at", "2026-12-12T15:04:12+01:00")
 	sa := importClip(t, data, testmedia.AudioFLAC(t, clips, "tape.flac"), "--precision", "unknown")
 
+	// verify only reads: the tree is the same after each run.
+	before := listTree(t, data)
 	out, errOut, code := runCLI(t, "verify", "--data", data)
 	if code != 0 || !strings.Contains(out, "2 memories, 2 originals hashed") || !strings.Contains(out, "0 problems (0 loud)") {
 		t.Fatalf("sound archive: %d\n%s%s", code, out, errOut)
+	}
+	if after := listTree(t, data); strings.Join(after, "\n") != strings.Join(before, "\n") {
+		t.Fatalf("verify changed the data root:\n%v\n%v", before, after)
 	}
 
 	// A corrupted original (same size, one byte changed) and a sidecar whose
@@ -36,7 +41,7 @@ func TestVerifyCLI(t *testing.T) {
 	if err := os.Remove(filepath.Join(data, filepath.FromSlash(audio.OriginalFile))); err != nil {
 		t.Fatal(err)
 	}
-	before := listTree(t, data)
+	before = listTree(t, data)
 	out, errOut, code = runCLI(t, "verify", "--data", data)
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	if code != 1 || len(lines) < 3 ||
