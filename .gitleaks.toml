@@ -20,10 +20,20 @@ id = "qmember-update-signing-key"
 description = "OTA update signing private key file"
 path = '''(?i)(^|/)(private-key|update-signing.*)\.pem$'''
 
+# Device bearer tokens (api.md §2.4): `qmd_` + 43 base64url characters (32 random bytes).
+# 02-containers §2.10 expects every token prefix the system issues to be scanned for.
+[[rules]]
+id = "qmember-device-token"
+description = "Qmember device bearer token"
+regex = '''\bqmd_[A-Za-z0-9_-]{43}(?:[^A-Za-z0-9_-]|$)'''
+keywords = ["qmd_"]
+
 [allowlist]
-description = "Documentation placeholders and committed templates"
+description = "Documentation placeholders, committed templates and the made-up test token"
 regexes = [
   '''example\.invalid''',
+  # The app's test fixtures use this obviously fake token; real tokens are random.
+  '''qmd_TESTTOKEN''',
 ]
 # Templates with placeholder values are meant to be committed (see .gitignore).
 paths = [

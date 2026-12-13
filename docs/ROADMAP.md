@@ -81,8 +81,8 @@ Correctness properties that are cheap now and expensive later are in from the fi
 - tus-based upload with finalise: SHA-256 verify, ffprobe type-whitelist gate, fsync-ordered
   write → rename → sidecar (ADR 0005/0006/0008). Free-space guard (`min_free_gb`, ADR 0022 §5).
 - Slug minting (`YYYYMMDD-` + 60 random bits Crockford base32 + Luhn-mod-32 check char, with
-  the ADR 0003 test vectors); date derived from `recorded_at` at its precision; re-mint on date
-  correction until first print.
+  the ADR 0003 test vectors); date derived from `recorded_at` at its precision. Re-minting
+  on a date correction comes with date editing in M2 (api.md §6).
 - Link-state middleware in front of `/m/<slug>` (page + media + original routes), states
   `active`/`removed` (ADR 0007), link state read from the sidecar per request.
 - Server-rendered player page: native `<video>`/`<audio>`, range requests via
@@ -143,6 +143,8 @@ wrappers.
 dev server. Fixtures use `example.invalid`; real labels are printed only in M3.
 
 **Server:**
+- Memory editing (`PATCH /api/v1/memories/{id}`, reserved in api.md §6): a date correction
+  re-mints the slug until the first print, and is refused after it (ADR 0003 test).
 - Groups: `POST /api/v1/groups`, `group.json` sidecars, own dated slug, `/g/<slug>` route
   that re-evaluates each member's link state independently (never lists removed members) —
   `03-key-flows.md` §(b), (c).

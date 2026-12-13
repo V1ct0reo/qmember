@@ -37,8 +37,12 @@ specified.
 
 ### 1.2 Development (M1)
 
-- The server runs from source: `go run ./cmd/qmember serve --plane=all --data ./dev-data`
-  (ADR 0022 §3). No TLS, no Caddy, no domain.
+- The server runs from source. From `server/`: `go run ./cmd/qmember serve --plane=all
+  --data ../dev-data --admin-listen <private address>:8781` (ADR 0022 §3; the repository's
+  `/dev-data/` is git-ignored). No TLS, no Caddy, no domain. The admin plane needs an explicit
+  private bind address because it fails closed (ADR 0009): `127.0.0.1` for local-only use, the
+  dev box's NetBird or LAN address so a phone can reach it. `server/README.md` has the exact
+  commands.
 - The user enters **one server address** in the app's Settings: the admin plane's base URL,
   for example `http://dev.example.invalid:8781` (the dev box's NetBird DNS name or address,
   or a LAN address if the admin plane is bound to one). The app talks to that host only.
@@ -171,8 +175,9 @@ Network errors and timeouts are queued states: retry with backoff (ADR 0016).
   like `0.1.0-dev`. Informational: the app shows it next to its own version in Settings
   (ENGINEERING.md §4). The app MUST NOT switch behaviour on it.
 - `features`: a list of capability names. The app enables UI by **feature presence**, never
-  by comparing versions, and ignores names it doesn't know. M1 servers report
-  `["pairing", "uploads", "memories"]`. Names reserved for later milestones: `groups`,
+  by comparing versions, and ignores names it doesn't know. **A server lists only what it
+  actually serves.** A complete M1 server reports `["pairing", "uploads", "memories"]`; an
+  earlier development build reports fewer (the first slice reports `[]`). Names reserved for later milestones: `groups`,
   `memory_edit`, `qr`, `shares`, `app_updates`, `apk_updates`.
 
 ### 2.6 Compatibility rule
@@ -633,14 +638,15 @@ Not exposed: `schema`, `original_file`, `probed_container`, `derivative` and `pr
 ## 4. Viewer routes (HTML and bytes)
 
 The viewer plane is what printed codes and browsers reach. It is not called by API clients,
-except for playback (§3.7). Everything here is GET and HEAD; any other method gets 405 with
-`Allow: GET, HEAD`.
+except for playback (§3.7). Every route the viewer serves is GET and HEAD; any other method
+on a served route gets 405 with `Allow: GET, HEAD`. A path the viewer does not serve gets 404
+for every method (§4.8).
 
 ### 4.1 Normalisation before routing (ADR 0003; tested in CI)
 
 Go's `ServeMux` matches path literals byte for byte, so the server normalises **before** mux
-dispatch. For a path whose first segment is `m`, `g` or `s` in any case (`g` and `s` are
-reserved for M2):
+dispatch. For a path whose first segment is `m` or `g` in any case (`g` is reserved for
+M2; `/s/` share tokens are 25 characters and get their own rule in M2, ADR 0020 §5):
 
 1. Lowercase the first segment: `/M/…` becomes `/m/…`.
 2. Normalise the code segment: uppercase; remove `-` and spaces (also when percent-encoded);
@@ -737,7 +743,7 @@ filename="<canonical slug>.<ext>"` (e.g. `20261212-7Q2M9XHP4RT0M.mp4`). The clie
   max-age=86400`.
 - `GET /robots.txt`: `User-agent: *` and `Disallow: /`.
 - Any other path, including `/api/…`, `/admin/…` and `/healthz`, is a **genuine 404** with a
-  plain body. The friendly pages exist only under `/m/`, `/c` (and `/g/`, `/s/` from M2), so
+  plain body, for every HTTP method. The friendly pages exist only under `/m/`, `/c` (and `/g/`, `/s/` from M2), so
   that the negative exposure monitor keeps working (ADR 0007, ADR 0017).
 
 ---

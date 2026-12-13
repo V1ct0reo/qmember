@@ -3,6 +3,13 @@
 **Status:** proposed (kickoff architecture 2026-08-18, revised same date after the review
 pass)
 
+> **2026-12-13: for M1, [`api.md`](api.md) is authoritative where this file differs.** That
+> covers the free-space threshold (`min_free_gb`, ADR 0022 §5, not `max(20 GB, 10%)`), the
+> finalise step order (idempotency first) and response shape, `recorded_at` in the tus
+> metadata, 404/410 status codes behind the friendly pages, and `/c` redirecting to
+> `/m/<canonical slug>`. The app-side steps describe the superseded Kotlin design (ADR 0013);
+> ADR 0021 applies.
+
 Sequence-level walkthroughs of the six flows the system lives or dies by. Steps marked
 **[test]** are the ones CI or the release checklist must cover.
 
@@ -101,8 +108,8 @@ Owner (laptop, tailnet)              qmember admin plane
   |                                     |   - QR SVG from the ONE vendored encoder:
   |                                     |     HTTPS://<DOMAIN>/M/<SLUG> fully
   |                                     |     UPPERCASED -> alphanumeric mode,
-  |                                     |     version 3 @ EC-Q for hosts <=9 chars,
-  |                                     |     v4 for <=29 (ADR 0003 table) + 4-module
+  |                                     |     version 3 @ EC-Q for hosts <=14 chars,
+  |                                     |     v4 for <=34 (ADR 0003 table) + 4-module
   |                                     |     quiet zone [test: decode SVG, assert
   |                                     |     decoded URL ROUTES via the real mux;
   |                                     |     CI fixtures use example.invalid]
@@ -129,8 +136,8 @@ glued with album + page (`label.json` placement, ADR 0014).
 
 ```
 Viewer phone                Caddy                    qmember public listener
-  | camera decodes HTTPS://<DOMAIN>/M/7K3Q-...        |
-  | GET /M/7K3Q... --------->| TLS (cert via lego     |
+  | camera decodes HTTPS://<DOMAIN>/M/20261212-...    |
+  | GET /M/2026... --------->| TLS (cert via lego     |
   |                          | DNS-01), HSTS,         |
   |                          | no-referrer, noindex,  |
   |                          | CSP; proxy ----------->| normalise case + strip hyphens
@@ -166,7 +173,7 @@ Viewer phone                Caddy                    qmember public listener
   |   omits removed members (never lists them as "removed")
   | (2026-10-31) share link: GET /S/{token} -> same middleware: token valid +
   |   not expired/revoked AND target link_state active, evaluated per request
-  | (2026-10-31) typed code: GET /c?code=7K3Q-... -> normalise, checksum ->
+  | (2026-10-31) typed code: GET /c?code=20261212-... -> normalise, checksum ->
   |   303 /M/{slug} (or "looks mistyped" page) — same miss rate limit
 ```
 

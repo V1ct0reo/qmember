@@ -65,15 +65,29 @@ design question is which interpreter, and how the downloaded code is authenticat
 | Resumable multi-GB upload, survives app kill | **Local Expo module `qmember-upload` (Kotlin):** pinned `tus-java-client`; on Android 14+ a **user-initiated data transfer job** (started while the app is visible, shows a notification, exempt from normal job quotas and from the 6 h `dataSync` cap); on Android 10–13 WorkManager with a `dataSync` foreground service. Queue state and upload URLs in its own small database. | `RUN_USER_INITIATED_JOBS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS` |
 | Scan a printed code (ADR 0020 §6) | Barcode scanning of the camera module in use (on-device, no Play Services) | `CAMERA` |
 | Install a new APK (below) | `PackageInstaller` session in the same local module | `REQUEST_INSTALL_PACKAGES` |
+| Reach the server at all (added 2026-12-13) | every network call | `INTERNET` |
+| Wait for an unmetered network before uploading (ADR 0016; added 2026-12-13) | the upload module's job network constraint | `ACCESS_NETWORK_STATE` |
 
 - **This list is the ceiling.** `app.json` blocks every other permission the dependencies
   would add (`android.blockedPermissions`). CI compares the merged release manifest's
-  permission list against this table and fails on any difference. No storage permission at
+  permission list against this table and fails on any difference. (Debug builds add React
+  Native's development permissions, and every merged manifest carries androidx.core's
+  `<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; the check exempts exactly those.) No storage permission at
   all (pickers grant per-file access), no `MANAGE_EXTERNAL_STORAGE`, no location, no contacts.
 - The upload module is native on purpose. Uploads are the one thing that must keep working
   while the JS runtime is not running, and the one thing an OTA bundle must never be able to
   break half-way through a 7 GB transfer. Its queue lives in native storage, and JS only
   enqueues and observes.
+
+> **Amendment 2026-12-13 (first M1 slice, `app/`).** `INTERNET` and `ACCESS_NETWORK_STATE`
+> were missing from the table; both are normal install-time permissions the accepted design
+> already needs. Still open and decided when the native module lands, not before:
+> `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` (WorkManager merges them; needed for the Android
+> 10–13 path and resuming after a reboot) and `MODIFY_AUDIO_SETTINGS` (expo-audio's recording
+> mode). They stay blocked until then. The camera library choice ("decided at scaffold") moves
+> to the recording slice: it hinges on a full-resolution HEVC test on a real device. The
+> `expo` package autolinks `@expo/dom-webview` (a WebView for DOM components) that the app
+> doesn't use; the first Gradle build checks whether it can be excluded from the APK.
 
 ### Over-the-air updates (the owner's requirement)
 
