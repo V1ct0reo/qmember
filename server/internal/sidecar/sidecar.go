@@ -35,6 +35,23 @@ const (
 	KindAudio = "audio"
 )
 
+// contentTypes is the content_type column of the type whitelist
+// (sidecar-schema §1.2), per kind.
+var contentTypes = map[string]map[string]bool{
+	KindVideo: {"video/mp4": true, "video/webm": true, "video/ogg": true},
+	KindAudio: {"audio/mp4": true, "audio/webm": true, "audio/mpeg": true, "audio/wav": true, "audio/flac": true, "audio/ogg": true},
+}
+
+// WhitelistedType reports whether contentType is on the type whitelist for
+// kind (sidecar-schema §1.2). It is false for every kind but video and audio.
+func WhitelistedType(kind, contentType string) bool { return contentTypes[kind][contentType] }
+
+// Inline reports whether the original may be handed to a browser to play:
+// its kind is video or audio and its content_type is on that kind's
+// whitelist. Any other memory (a kind this version doesn't know) is offered
+// as a download only (sidecar-schema §4).
+func (m *Memory) Inline() bool { return WhitelistedType(m.Kind, m.ContentType) }
+
 // Link states (sidecar-schema §1.4). Any other value is treated as removed.
 const (
 	StateActive  = "active"
@@ -225,7 +242,8 @@ var (
 )
 
 // Validate checks the invariants every v1 reader relies on. It accepts
-// unknown values of extensible enums (kind, link_state.state, precision).
+// unknown values of extensible enums (kind, link_state.state, precision); a
+// video or audio memory must carry a whitelisted content_type.
 func (m *Memory) Validate() error {
 	fail := func(format string, a ...any) error {
 		return fmt.Errorf("sidecar %s: %s", m.ID, fmt.Sprintf(format, a...))
@@ -250,6 +268,11 @@ func (m *Memory) Validate() error {
 	}
 	if m.Kind == "" || m.ContentType == "" || m.ProbedContainer == "" {
 		return fail("kind, content_type and probed_container are required")
+	}
+	if (m.Kind == KindVideo || m.Kind == KindAudio) && !WhitelistedType(m.Kind, m.ContentType) {
+		// The probe only ever writes whitelisted types (sidecar-schema §1.2);
+		// anything else was not written by the type gate.
+		return fail("content_type %q is not on the %s whitelist", m.ContentType, m.Kind)
 	}
 	if m.SizeBytes < 0 {
 		return fail("size_bytes is negative")

@@ -167,9 +167,11 @@ func (v *viewer) denyBytes(w http.ResponseWriter, r *http.Request, d linkstate.D
 }
 
 type memoryData struct {
-	Heading     string
-	DateLine    string
-	Kind        string
+	Heading  string
+	DateLine string
+	// Player is "video" or "audio" for an inline-playable memory, else ""
+	// (the page then offers the download only).
+	Player      string
 	Note        string
 	People      string
 	Place       string
@@ -185,13 +187,14 @@ func (v *viewer) memoryPage(w http.ResponseWriter, r *http.Request, a linkstate.
 	date := DateText(m)
 	d := memoryData{
 		Heading:     m.Title,
-		Kind:        m.Kind,
 		Note:        m.Note,
 		People:      strings.Join(m.People, ", "),
 		Place:       m.Place,
 		Duration:    DurationText(m.DurationSeconds),
-		MediaURL:    "/m/" + m.Slug + "/media",
 		OriginalURL: "/m/" + m.Slug + "/original",
+	}
+	if m.Inline() {
+		d.Player, d.MediaURL = m.Kind, "/m/"+m.Slug+"/media"
 	}
 	if d.Heading == "" {
 		d.Heading = date
