@@ -7,8 +7,10 @@ import QmemberUpload, { isUploadModuleAvailable } from '../../modules/qmember-up
 import {
   createApiClient,
   userAgentFor,
+  type Album,
   type ApiClient,
   type Health,
+  type Member,
   type Memory,
   type PairResponse,
   type UrlPolicy,
@@ -22,6 +24,14 @@ export const BUILD_PROFILE = buildProfileOf(Constants.expoConfig?.extra, __DEV__
 export const URL_POLICY: UrlPolicy = { allowCleartext: allowsCleartext(BUILD_PROFILE) };
 
 export const APP_VERSION: string = Constants.expoConfig?.version ?? '0.0.0';
+
+/** The URL scheme of invite links: `qmember-dev` in the dev profile, `qmember` otherwise. */
+export const APP_SCHEME: string = schemeOf(Constants.expoConfig?.scheme);
+
+function schemeOf(value: string | string[] | undefined): string {
+  const first = Array.isArray(value) ? value[0] : value;
+  return first ?? 'qmember';
+}
 
 const settings = createSettingsStore(SecureStore);
 
@@ -51,10 +61,22 @@ interface AppStateValue {
   viewerBaseUrl: string | null;
   /** The local mirror of GET /api/v1/memories, replaced as a whole on every refresh. */
   memories: Memory[];
+  /** Who this phone belongs to (feature `members`); null before pairing or on older servers. */
+  member: Member | null;
+  /** Albums this member can see (feature `albums`), replaced on every refresh. */
+  albums: Album[];
+  /** The archive's active members (feature `members`), for names and sharing. */
+  members: Member[];
   client: ApiClient | null;
   setServer(origin: string, health: Health): Promise<{ forgotPairing: boolean }>;
-  completePairing(response: PairResponse, deviceName: string): Promise<void>;
+  /**
+   * Stores a pairing for `origin` (default: the configured server). The Join flow passes the
+   * origin it has just configured, before React state has caught up.
+   */
+  completePairing(response: PairResponse, deviceName: string, origin?: string): Promise<void>;
   forgetPairing(): Promise<void>;
+  /** Puts an album the server just returned into the local list (new or changed). */
+  applyAlbum(album: Album): void;
   /** Health and the full memory list. Throws the client's errors. */
   refresh(): Promise<void>;
 }
@@ -68,6 +90,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [health, setHealth] = useState<Health | null>(null);
   const [viewerBaseUrl, setViewerBaseUrl] = useState<string | null>(null);
   const [memories, setMemories] = useState<Memory[]>([]);
+  const [member, setMember] = useState<Member | null>(null);
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -127,15 +152,21 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setPairing(stored !== null && stored.origin === origin ? withoutToken(stored) : null);
     setHealth(newHealth);
     setViewerBaseUrl(newHealth.viewer_base_url);
-    if (forgotPairing) setMemories([]);
+    if (forgotPairing) {
+      setMemories([]);
+      setAlbums([]);
+      setMembers([]);
+      setMember(null);
+    }
     return { forgotPairing };
   }, []);
 
   const completePairing = useCallback(
-    async (response: PairResponse, deviceName: string) => {
-      if (serverOrigin === null) throw new Error('No server configured.');
+    async (response: PairResponse, deviceName: string, origin?: string) => {
+      const target = origin ?? serverOrigin;
+      if (target === null) throw new Error('No server configured.');
       const record: Pairing = {
-        origin: serverOrigin,
+        origin: target,
         token: response.token,
         deviceId: response.device.id,
         deviceName: response.device.name || deviceName,
@@ -144,6 +175,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       await settings.savePairing(record);
       setPairing(withoutToken(record));
       setViewerBaseUrl(response.viewer_base_url);
+      setMember(response.member ?? null);
+      setMemories([]);
+      setAlbums([]);
+      setMembers([]);
     },
     [serverOrigin],
   );
@@ -152,6 +187,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     await settings.clearPairing();
     setPairing(null);
     setMemories([]);
+    setAlbums([]);
+    setMembers([]);
+    setMember(null);
+  }, []);
+
+  const applyAlbum = useCallback((album: Album) => {
+    setAlbums((current) => {
+      const i = current.findIndex((a) => a.id === album.id);
+      if (i < 0) return [...current, album];
+      const next = current.slice();
+      next[i] = album;
+      return next;
+    });
   }, []);
 
   const refresh = useCallback(async () => {
@@ -163,6 +211,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const list = await client.listMemories();
       // Full-list sync (ADR 0013, kept by ADR 0021): replace the mirror, keyed by id.
       setMemories(list.memories);
+      // Feature presence, never versions (api.md §2.5).
+      if (newHealth.features.includes('members')) {
+        const [me, list] = await Promise.all([client.me(), client.listMembers()]);
+        setMember(me.member);
+        setMembers(list);
+      }
+      if (newHealth.features.includes('albums')) setAlbums((await client.listAlbums()).groups);
     }
   }, [client, pairing]);
 
@@ -174,13 +229,33 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       health,
       viewerBaseUrl,
       memories,
+      member,
+      albums,
+      members,
       client,
       setServer,
       completePairing,
       forgetPairing,
+      applyAlbum,
       refresh,
     }),
-    [loading, serverOrigin, pairing, health, viewerBaseUrl, memories, client, setServer, completePairing, forgetPairing, refresh],
+    [
+      loading,
+      serverOrigin,
+      pairing,
+      health,
+      viewerBaseUrl,
+      memories,
+      member,
+      albums,
+      members,
+      client,
+      setServer,
+      completePairing,
+      forgetPairing,
+      applyAlbum,
+      refresh,
+    ],
   );
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

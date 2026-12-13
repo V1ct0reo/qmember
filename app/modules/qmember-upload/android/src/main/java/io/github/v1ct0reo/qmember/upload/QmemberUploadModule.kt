@@ -58,6 +58,13 @@ class QmemberUploadModule : Module() {
       val store = ConfigStore(ctx)
       val previous = store.load()
       val next = config?.let { ServerConfig(it.serverOrigin.trimEnd('/'), it.deviceToken, it.userAgent) }
+      if (next != null && !Origins.allowed(next.origin)) {
+        // Never upload there; the queue pauses as "not paired" until a usable configuration.
+        store.save(null)
+        return@AsyncFunction promise.reject(
+          CodedException("ERR_CLEARTEXT_PUBLIC_HOST", "Plain http:// only to a private host (ADR 0023 §7)", null),
+        )
+      }
       store.save(next)
       if (previous?.origin != next?.origin) {
         // Upload URLs belong to the old server: start those uploads afresh on the new one.

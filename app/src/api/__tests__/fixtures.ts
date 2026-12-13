@@ -1,10 +1,10 @@
 // Response bodies copied from the examples in docs/architecture/api.md (§3.1, §3.2, §3.5).
-// Slugs are ADR 0003 test vectors, hosts are under example.invalid.
+// Slugs are ADR 0003 test vectors, hosts are under example.internal (a private suffix, so plain HTTP is allowed).
 
 import type { Health, Memory, MemoryList, PairResponse } from '../types';
 
-export const SERVER = 'http://dev.example.invalid:8781';
-export const VIEWER = 'http://dev.example.invalid:8780';
+export const SERVER = 'http://dev.example.internal:8781';
+export const VIEWER = 'http://dev.example.internal:8780';
 // A syntactically valid token (qmd_ + 43 base64url characters) made up for tests.
 export const TOKEN = 'qmd_TESTTOKENtesttokenTESTTOKENtesttokenTESTTOK';
 

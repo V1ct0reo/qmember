@@ -1,4 +1,4 @@
-import { ServerAddressError, ViewerUrlError, parseServerAddress, resolveViewerUrl } from '..';
+import { ServerAddressError, ViewerUrlError, isPrivateHost, parseServerAddress, resolveViewerUrl } from '..';
 
 const DEV = { allowCleartext: true };
 const RELEASE = { allowCleartext: false };
@@ -22,23 +22,23 @@ test('the URL class under test is the one Expo installs in the app runtime', () 
 
 describe('parseServerAddress', () => {
   test('development build: plain http to the configured host is accepted', () => {
-    expect(parseServerAddress('http://dev.example.invalid:8781', DEV)).toBe('http://dev.example.invalid:8781');
+    expect(parseServerAddress('http://dev.example.internal:8781', DEV)).toBe('http://dev.example.internal:8781');
   });
 
   test('release build: plain http is refused, https accepted', () => {
-    expect(problemOf(() => parseServerAddress('http://dev.example.invalid:8781', RELEASE))).toBe(
+    expect(problemOf(() => parseServerAddress('http://dev.example.internal:8781', RELEASE))).toBe(
       'cleartext_not_allowed',
     );
     expect(parseServerAddress('https://admin.example.invalid', RELEASE)).toBe('https://admin.example.invalid');
   });
 
   test('without a scheme: http in development builds, https otherwise', () => {
-    expect(parseServerAddress('dev.example.invalid:8781', DEV)).toBe('http://dev.example.invalid:8781');
+    expect(parseServerAddress('dev.example.internal:8781', DEV)).toBe('http://dev.example.internal:8781');
     expect(parseServerAddress('admin.example.invalid', RELEASE)).toBe('https://admin.example.invalid');
   });
 
   test('canonical origin: trimmed, host lowercased, trailing slash and default port dropped', () => {
-    expect(parseServerAddress('  HTTP://DEV.Example.Invalid:8781/  ', DEV)).toBe('http://dev.example.invalid:8781');
+    expect(parseServerAddress('  HTTP://DEV.Example.Internal:8781/  ', DEV)).toBe('http://dev.example.internal:8781');
     expect(parseServerAddress('https://admin.example.invalid:443/', RELEASE)).toBe('https://admin.example.invalid');
   });
 
@@ -51,23 +51,23 @@ describe('parseServerAddress', () => {
     ['   ', 'empty'],
     ['ftp://dev.example.invalid', 'unsupported_scheme'],
     ['http://user:secret@dev.example.invalid:8781', 'credentials_not_allowed'],
-    ['http://dev.example.invalid:8781/api/v1', 'path_not_allowed'],
-    ['http://dev.example.invalid:8781/?x=1', 'path_not_allowed'],
-    ['http://dev.example.invalid:8781/#frag', 'path_not_allowed'],
+    ['http://dev.example.internal:8781/api/v1', 'path_not_allowed'],
+    ['http://dev.example.internal:8781/?x=1', 'path_not_allowed'],
+    ['http://dev.example.internal:8781/#frag', 'path_not_allowed'],
     ['http://', 'invalid'],
-    ['http://dev.example.invalid:99999', 'invalid'],
+    ['http://dev.example.internal:99999', 'invalid'],
   ])('%j is refused (%s)', (input, problem) => {
     expect(problemOf(() => parseServerAddress(input, DEV))).toBe(problem);
   });
 });
 
 describe('resolveViewerUrl', () => {
-  const server = 'http://dev.example.invalid:8781';
+  const server = 'http://dev.example.internal:8781';
   const media = '/m/20261212-7Q2M9XHP4RT0M/media';
 
   test('development: cleartext viewer on the same host, other port (api.md §1.2)', () => {
-    expect(resolveViewerUrl('http://dev.example.invalid:8780', media, server, DEV)).toBe(
-      'http://dev.example.invalid:8780/m/20261212-7Q2M9XHP4RT0M/media',
+    expect(resolveViewerUrl('http://dev.example.internal:8780', media, server, DEV)).toBe(
+      'http://dev.example.internal:8780/m/20261212-7Q2M9XHP4RT0M/media',
     );
   });
 
@@ -111,7 +111,7 @@ describe('resolveViewerUrl', () => {
     ['/m/.\t./admin', 'invalid_path'],
     ['/m/x/media\n', 'invalid_path'],
   ])('path %j is refused', (path, problem) => {
-    expect(problemOf(() => resolveViewerUrl('http://dev.example.invalid:8780', path, server, DEV))).toBe(problem);
+    expect(problemOf(() => resolveViewerUrl('http://dev.example.internal:8780', path, server, DEV))).toBe(problem);
   });
 
   test.each([
@@ -136,5 +136,62 @@ describe('resolveViewerUrl', () => {
     expect(problemOf(() => resolveViewerUrl('not a url', media, server, DEV))).toBe('invalid');
     expect(problemOf(() => resolveViewerUrl('http://u:p@dev.example.invalid:8780', media, server, DEV))).toBe('invalid');
     expect(problemOf(() => resolveViewerUrl('javascript:alert(1)', media, server, DEV))).toBe('unsupported_scheme');
+  });
+});
+
+describe('plain http only to private hosts (ADR 0023 §7, OPEN-QUESTIONS #28 (b))', () => {
+  test.each([
+    'localhost',
+    '127.0.0.1',
+    '127.9.9.9',
+    '10.0.2.2',
+    '172.16.0.1',
+    '172.31.255.254',
+    '192.168.1.20',
+    '100.64.0.1',
+    '100.127.255.254',
+    '[::1]',
+    '[fd12:3456::1]',
+    '[fc00::1]',
+    'nas.local',
+    'box.lan',
+    'dev.home.arpa',
+    'dev.example.internal',
+    'odin.netbird.cloud',
+    'NAS.LOCAL',
+  ])('%s is private', (host) => {
+    expect(isPrivateHost(host)).toBe(true);
+  });
+
+  test.each([
+    '8.8.8.8',
+    '172.32.0.1',
+    '172.15.0.1',
+    '192.169.0.1',
+    '100.63.255.255',
+    '100.128.0.1',
+    '11.0.0.1',
+    '[2001:db8::1]',
+    '[fe80::1]',
+    'example.com',
+    'dev.example.invalid',
+    'local',
+    '.local',
+    'evil-local',
+    'netbird.cloud',
+    'mylan',
+    'internal',
+    '1.2.3',
+  ])('%s is not', (host) => {
+    expect(isPrivateHost(host)).toBe(false);
+  });
+
+  test('a typed public address over http is refused, over https accepted', () => {
+    expect(problemOf(() => parseServerAddress('http://8.8.8.8:8781', DEV))).toBe('cleartext_public_host');
+    expect(problemOf(() => parseServerAddress('http://dev.example.com:8781', DEV))).toBe('cleartext_public_host');
+    expect(problemOf(() => parseServerAddress('example.com:8781', DEV))).toBe('cleartext_public_host');
+    expect(parseServerAddress('https://dev.example.com:8781', DEV)).toBe('https://dev.example.com:8781');
+    expect(parseServerAddress('http://100.64.12.34:8781', DEV)).toBe('http://100.64.12.34:8781');
+    expect(parseServerAddress('http://[fd00::5]:8781', DEV)).toBe('http://[fd00::5]:8781');
   });
 });

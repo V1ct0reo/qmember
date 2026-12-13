@@ -61,7 +61,9 @@ export function LibraryScreen({ navigation }: ScreenProps<'Library'>) {
       <Screen>
         <Heading>Welcome</Heading>
         <Body>Connect this phone to your Qmember server to see and play the archive&apos;s memories.</Body>
-        <Button title="Set server address" onPress={() => navigation.navigate('Server')} />
+        <Body>Got an invite link? Open it on this phone, or paste it here instead.</Body>
+        <Button title="Paste an invite link" onPress={() => navigation.navigate('Pair')} />
+        <Button title="Set server address" kind="secondary" onPress={() => navigation.navigate('Server')} />
       </Screen>
     );
   }
@@ -70,7 +72,10 @@ export function LibraryScreen({ navigation }: ScreenProps<'Library'>) {
     return (
       <Screen>
         <Heading>Not paired</Heading>
-        <Body>This phone needs to be paired with the server before it can list or upload memories.</Body>
+        <Body>
+          This phone needs to be paired with the server before it can list or upload memories. If you got an invite
+          link, open it on this phone, or paste it on the next screen.
+        </Body>
         <Button title="Pair this phone" onPress={() => navigation.navigate('Pair')} />
         <Button title="Server address" kind="secondary" onPress={() => navigation.navigate('Server')} />
       </Screen>
@@ -92,7 +97,15 @@ export function LibraryScreen({ navigation }: ScreenProps<'Library'>) {
           {notice?.kind === 'error' && notice.repair && (
             <Button title="Pair again" onPress={() => navigation.navigate('Pair')} />
           )}
+          {app.member !== null && <Muted>Signed in as {app.member.display_name}</Muted>}
           <Button title="Add a memory" onPress={() => navigation.navigate('Record')} />
+          {app.health?.features.includes('albums') && (
+            <Button
+              title={app.albums.length > 0 ? `Albums (${app.albums.length})` : 'Albums'}
+              kind="secondary"
+              onPress={() => navigation.navigate('Albums')}
+            />
+          )}
           <Button title="Uploads" kind="secondary" onPress={() => navigation.navigate('Uploads')} />
         </View>
       }

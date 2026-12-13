@@ -84,11 +84,15 @@ export function ServerScreen({ navigation }: ScreenProps<'Server'>) {
     <Screen>
       <Heading>Server address</Heading>
       <Body>
-        The address of the Qmember server&apos;s admin plane, for example http://dev.example.invalid:8781. Prefer the
-        NetBird address: over the bare LAN, plain HTTP is not encrypted.
+        The address of the Qmember server&apos;s admin plane, for example http://100.64.12.34:8781 (NetBird) or
+        http://192.168.1.20:8781 (home network). Prefer the NetBird address: over the bare LAN, plain HTTP is not
+        encrypted.
       </Body>
       {URL_POLICY.allowCleartext ? (
-        <Muted>Development build: plain http:// is allowed, to this one host only.</Muted>
+        <Muted>
+          Test build: plain http:// is allowed to this one host, and only to a LAN or NetBird address or a name ending in
+          .local, .lan, .home.arpa, .internal or .netbird.cloud.
+        </Muted>
       ) : (
         <Muted>This build connects over https:// only.</Muted>
       )}
@@ -102,7 +106,7 @@ export function ServerScreen({ navigation }: ScreenProps<'Server'>) {
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"
-        placeholder="http://dev.example.invalid:8781"
+        placeholder="http://100.64.12.34:8781"
         onSubmitEditing={checkConnection}
       />
       <Button title="Check connection" onPress={checkConnection} busy={checking} />
