@@ -1,0 +1,49 @@
+# Cross-stack contract test (ENGINEERING.md §2): the app's API client (app/src/api) against a
+# real qmember server, on every pull request and every push to main. api.md is the one contract
+# between server/ and app/ (ADR 0004); server.yml and app.yml each check one side against it,
+# this job checks that the two sides agree. scripts/contract-test.sh does the work and runs the
+# same way locally.
+# Actions are pinned by full commit SHA (the same ones as server.yml and app.yml).
+name: contract
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  EXPO_NO_TELEMETRY: '1'
+
+jobs:
+  contract:
+    name: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install ffmpeg (the server's type gate, and the test clip)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # Before the install, as in app.yml: the check reads JSON only, so a denied package's
+      # install scripts never get to run.
+      - name: Dependency allowlist (ADR 0021)
+        working-directory: app
+        run: npm run check:dependencies
+      - name: Install the app's dependencies (lockfile only)
+        working-directory: app
+        run: npm ci --no-audit --no-fund
+      - name: Contract test
+        run: scripts/contract-test.sh
