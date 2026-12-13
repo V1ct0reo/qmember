@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["io.github.v1ct0reo.qmember.upload.QmemberUploadModule"]
+  }
+}

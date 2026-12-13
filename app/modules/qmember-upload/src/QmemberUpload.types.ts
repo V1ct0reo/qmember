@@ -1,0 +1,132 @@
+// The interface between the app's JavaScript and the native upload module (ADR 0021).
+//
+// The module is native on purpose: uploads must keep running while the JS runtime isn't, and
+// an over-the-air JS update must never be able to break a 7 GB transfer half-way. JS only
+// configures, enqueues and observes. The module owns the queue (its own small database), the
+// tus 1.0.0 client (api.md §3.3), finalise (api.md §3.4) and the pickers.
+//
+// Nothing here is implemented yet: every native function rejects with ERR_NOT_IMPLEMENTED.
+// This file is a deliberately self-contained copy of the few API types it needs, so the module
+// doesn't import app code.
+
+/** sidecar-schema §1.1, api.md §3.3 `recorded_at_precision`. */
+export type RecordedAtPrecision = 'exact' | 'day' | 'month' | 'year' | 'decade' | 'unknown';
+
+/**
+ * Which system picker to open. `video`: the Photo Picker (videos only). `audio`: the
+ * Storage Access Framework, restricted to audio types. Neither needs a storage permission.
+ */
+export type PickKind = 'video' | 'audio';
+
+export interface PickedFile {
+  /**
+   * A content:// URI. The module takes a persistable read permission on it, so a resumed
+   * upload can still read the file after the app was killed, and it never copies the file
+   * into the app's cache (ADR 0021).
+   */
+  uri: string;
+  displayName: string | null;
+  sizeBytes: number | null;
+  mimeType: string | null;
+  /**
+   * The file's embedded creation time if it has one, otherwise its modification time, as
+   * RFC 3339 with the phone's UTC offset (api.md §3.3). `null` if neither is known.
+   */
+  suggestedRecordedAt: string | null;
+}
+
+/**
+ * Where to upload, and with which credential. The module keeps its own copy (in native,
+ * Keystore-backed storage) because it must upload and finalise while JS isn't running.
+ * Passing `null` forgets it, e.g. after the server address changed or the user unpaired.
+ */
+export interface UploadServerConfig {
+  /** The admin plane origin, from the app's `parseServerAddress`. */
+  serverOrigin: string;
+  /** The device token (`qmd_…`). Never logged, never sent anywhere but `serverOrigin`. */
+  deviceToken: string;
+  /** api.md §2.1: `qmember-app/<versionName> (android; api v1)`. */
+  userAgent: string;
+}
+
+export interface EnqueueUploadRequest {
+  /** A URI from `pickFile`, or a file the app recorded. */
+  fileUri: string;
+  /** RFC 3339 with the phone's offset. `null` exactly when the precision is `unknown`. */
+  recordedAt: string | null;
+  recordedAtPrecision: RecordedAtPrecision;
+  /** Sent as the `filename` Upload-Metadata key; owner-only metadata on the server. */
+  filename?: string;
+  /** Kept in the native queue and sent with finalise. At most 200 characters. */
+  title?: string;
+  /** Kept in the native queue and sent with finalise. At most 4000 characters. */
+  note?: string;
+  /**
+   * ADR 0016: uploads wait for an unmetered network by default. `true` is the explicit
+   * per-item "upload now over mobile data" choice, made after showing the size.
+   */
+  allowMetered?: boolean;
+}
+
+/**
+ * - `hashing`: reading the file once to compute its SHA-256 before creating the upload.
+ * - `waiting`: queued; see `waitingReason`. Never an error (ADR 0009, ADR 0016).
+ * - `uploading`: tus PATCH in progress.
+ * - `finalising`: POST /api/v1/memories sent; can take minutes for a large file.
+ * - `uploaded`: the server answered 200 or 201. The local file is kept.
+ * - `failed`: permanent; see `failedReason`. The local file is kept.
+ * - `cancelled`: the user cancelled; the server upload was terminated.
+ */
+export type UploadState =
+  | 'hashing'
+  | 'waiting'
+  | 'uploading'
+  | 'finalising'
+  | 'uploaded'
+  | 'failed'
+  | 'cancelled';
+
+export type WaitingReason =
+  | 'unmetered_network'
+  | 'server_unreachable'
+  | 'server_out_of_space'
+  | 'server_busy'
+  | 'not_paired';
+
+export type FailedReason =
+  | 'unsupported_media'
+  | 'too_large'
+  | 'hash_mismatch'
+  | 'file_unavailable'
+  | 'rejected';
+
+export interface UploadStatus {
+  /** Local queue item ID (not the server's upload ID). */
+  id: string;
+  state: UploadState;
+  waitingReason: WaitingReason | null;
+  failedReason: FailedReason | null;
+  bytesSent: number;
+  bytesTotal: number;
+  allowMetered: boolean;
+  /** Known once hashing finished. */
+  sha256: string | null;
+  /** The memory's ULID once finalise succeeded; the app's key for it (api.md §3.6). */
+  memoryId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What the native module exposes. Progress events come later; for now JS polls. */
+export interface QmemberUploadModuleType {
+  configure(config: UploadServerConfig | null): Promise<void>;
+  /** Resolves `null` when the user closes the picker without choosing. */
+  pickFile(kind: PickKind): Promise<PickedFile | null>;
+  enqueueUpload(request: EnqueueUploadRequest): Promise<UploadStatus>;
+  getUploadStatus(id: string): Promise<UploadStatus | null>;
+  listUploads(): Promise<UploadStatus[]>;
+  /** Terminates the server-side upload (tus DELETE) and keeps the local file. */
+  cancelUpload(id: string): Promise<void>;
+  /** ADR 0016 per-item override, after the user confirmed the size. */
+  allowMeteredUpload(id: string): Promise<void>;
+}
