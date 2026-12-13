@@ -92,7 +92,8 @@ export function LibraryScreen({ navigation }: ScreenProps<'Library'>) {
           {notice?.kind === 'error' && notice.repair && (
             <Button title="Pair again" onPress={() => navigation.navigate('Pair')} />
           )}
-          <Button title="Record or upload" kind="secondary" onPress={() => navigation.navigate('Record')} />
+          <Button title="Add a memory" onPress={() => navigation.navigate('Record')} />
+          <Button title="Uploads" kind="secondary" onPress={() => navigation.navigate('Uploads')} />
         </View>
       }
       ListEmptyComponent={

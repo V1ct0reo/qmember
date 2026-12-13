@@ -63,12 +63,12 @@ design question is which interpreter, and how the downloaded code is authenticat
 
 | Need | Module | Android permission |
 |---|---|---|
-| Record video | `expo-camera` (video mode) or `react-native-vision-camera` if `expo-camera` can't do full-resolution HEVC; decided at scaffold | `CAMERA`, `RECORD_AUDIO` |
+| Record video | The phone's own camera app (`MediaStore.ACTION_VIDEO_CAPTURE`), writing straight into the shared Movies/Qmember folder; amended 2026-12-14, below. `expo-camera` or `react-native-vision-camera` stays the option for an in-app recorder. | `CAMERA`, `RECORD_AUDIO` |
 | Record audio | `expo-audio` (AAC/.m4a; its background-recording option adds the microphone foreground service for long recordings) | `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE` |
 | Pick existing videos/audio | System Photo Picker (videos) and Storage Access Framework (audio), **opened by the native upload module**, which takes a persistable URI permission so a resumed upload still has access after the app was killed. Not `expo-image-picker`, which copies every picked video into the app cache (a 7 GB clip would need 7 GB more). | **none** |
 | Store the device token | `expo-secure-store` (Android Keystore-backed) | none |
 | Play a memory | `expo-video` / `expo-audio` against `/m/<slug>/media` | none |
-| Resumable multi-GB upload, survives app kill | **Local Expo module `qmember-upload` (Kotlin):** pinned `tus-java-client`; on Android 14+ a **user-initiated data transfer job** (started while the app is visible, shows a notification, exempt from normal job quotas and from the 6 h `dataSync` cap); on Android 10–13 WorkManager with a `dataSync` foreground service. Queue state and upload URLs in its own small database. | `RUN_USER_INITIATED_JOBS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS` |
+| Resumable multi-GB upload, survives app kill and reboot | **Local Expo module `qmember-upload` (Kotlin):** its own small tus 1.0.0 client (amended 2026-12-14, below); on Android 14+ a **user-initiated data transfer job** (started while the app is visible, shows a notification, exempt from normal job quotas and from the 6 h `dataSync` cap); on Android 10–13 WorkManager with a `dataSync` foreground service. Queue state and upload URLs in its own small database. | `RUN_USER_INITIATED_JOBS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` |
 | Scan a printed code (ADR 0020 §6) | Barcode scanning of the camera module in use (on-device, no Play Services) | `CAMERA` |
 | Install a new APK (below) | `PackageInstaller` session in the same local module | `REQUEST_INSTALL_PACKAGES` |
 | Reach the server at all (added 2026-12-13) | every network call | `INTERNET` |
@@ -94,6 +94,30 @@ design question is which interpreter, and how the downloaded code is authenticat
 > to the recording slice: it hinges on a full-resolution HEVC test on a real device. The
 > `expo` package autolinks `@expo/dom-webview` (a WebView for DOM components) that the app
 > doesn't use; the first Gradle build checks whether it can be excluded from the APK.
+
+> **Amendment 2026-12-14 (M1b step 1, the native upload module).**
+> - **`WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` are in the ceiling**, approved by the owner on
+>   2026-12-14 (ADR 0023 §9). WorkManager (the Android 10–13 path) holds a wake lock while it
+>   runs; the Android 14+ job is persisted, which needs `RECEIVE_BOOT_COMPLETED`, so the queue
+>   continues after a reboot.
+> - **The tus client is the module's own** (`TusApi.kt`, about 200 lines over
+>   `HttpURLConnection`) instead of `tus-java-client`. The module needs exactly creation,
+>   `HEAD`, `PATCH` from an offset, termination and finalise, with its own handling of each
+>   status code (api.md §5) and a check that every upload URL stays on the configured origin,
+>   so the token never goes elsewhere. `tus-java-client` would add a dependency and still
+>   need that wrapping. Its JVM tests run against MockWebServer.
+> - **Video is recorded by the phone's own camera app** (`ACTION_VIDEO_CAPTURE`, output into
+>   a MediaStore entry in Movies/Qmember that the app owns). The full-resolution HEVC test that
+>   was to decide between `expo-camera` and `react-native-vision-camera` is thereby moot: the
+>   phone records exactly as its camera is set up, and the APK carries no camera library. The
+>   cost is leaving the app while recording. An in-app recorder can come later (with "scan a
+>   printed code", which needs a camera library anyway).
+> - **Audio** is recorded with `expo-audio` in the foreground, then moved by the module into
+>   Recordings/Qmember, so the local copy outlives the app's cache. Its config plugin is still
+>   not listed; background recording (screen off) needs it and `FOREGROUND_SERVICE_MICROPHONE`.
+>   Recording works without `MODIFY_AUDIO_SETTINGS`, which stays blocked.
+> - Recordings live in shared storage, which an app may write to without any storage
+>   permission since Android 10. Picked files are read through a persistable URI grant.
 
 ### Over-the-air updates (the owner's requirement)
 

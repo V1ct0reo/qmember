@@ -1,6 +1,5 @@
 export {
   default,
-  ERR_NOT_IMPLEMENTED,
   ERR_UPLOAD_MODULE_UNAVAILABLE,
   UploadModuleError,
   isUploadModuleAvailable,

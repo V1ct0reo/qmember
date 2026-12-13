@@ -5,7 +5,6 @@
 // configures, enqueues and observes. The module owns the queue (its own small database), the
 // tus 1.0.0 client (api.md §3.3), finalise (api.md §3.4) and the pickers.
 //
-// Nothing here is implemented yet: every native function rejects with ERR_NOT_IMPLEMENTED.
 // This file is a deliberately self-contained copy of the few API types it needs, so the module
 // doesn't import app code.
 
@@ -113,15 +112,29 @@ export interface UploadStatus {
   sha256: string | null;
   /** The memory's ULID once finalise succeeded; the app's key for it (api.md §3.6). */
   memoryId: string | null;
+  /** As enqueued, for the queue list. */
+  title: string | null;
+  filename: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-/** What the native module exposes. Progress events come later; for now JS polls. */
+/** What the native module exposes. JS polls `listUploads` for progress. */
 export interface QmemberUploadModuleType {
   configure(config: UploadServerConfig | null): Promise<void>;
   /** Resolves `null` when the user closes the picker without choosing. */
   pickFile(kind: PickKind): Promise<PickedFile | null>;
+  /**
+   * Records a video with the phone's own camera app, straight into the shared Movies/Qmember
+   * folder (the local copy). Needs the CAMERA permission granted first. Resolves `null` when
+   * the user backs out; `suggestedRecordedAt` is the moment recording was started.
+   */
+  recordVideo(): Promise<PickedFile | null>;
+  /**
+   * Moves an audio recording from the app's cache (expo-audio's `file://` URI) into the
+   * shared Recordings/Qmember folder, so the local copy outlives the cache.
+   */
+  importRecording(fileUri: string, recordedAt: string | null): Promise<PickedFile>;
   enqueueUpload(request: EnqueueUploadRequest): Promise<UploadStatus>;
   getUploadStatus(id: string): Promise<UploadStatus | null>;
   listUploads(): Promise<UploadStatus[]>;
@@ -129,4 +142,10 @@ export interface QmemberUploadModuleType {
   cancelUpload(id: string): Promise<void>;
   /** ADR 0016 per-item override, after the user confirmed the size. */
   allowMeteredUpload(id: string): Promise<void>;
+  /** Puts a failed item back in the queue, hashing the file again. */
+  retryUpload(id: string): Promise<void>;
+  /** Removes a finished (uploaded, failed or cancelled) item from the list. */
+  removeUpload(id: string): Promise<void>;
+  /** Asks the module to run the queue now (on app start; while visible on Android 14+). */
+  resume(): Promise<void>;
 }

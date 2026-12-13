@@ -1,21 +1,42 @@
-// Local Expo module (autolinked from app/modules/). Not built in M1's scaffold: it compiles
-// only as part of the generated Android project (`npx expo prebuild`, then Gradle).
-// tus-java-client (pinned) and WorkManager arrive with the upload implementation (ADR 0021).
+// Local Expo module (autolinked from app/modules/). It compiles only as part of the generated
+// Android project (`npx expo prebuild`, then Gradle). Unit tests:
+// `./gradlew :qmember-upload:testReleaseUnitTest` from app/android.
 plugins {
   id 'com.android.library'
   id 'expo-module-gradle-plugin'
 }
 
 group = 'io.github.v1ct0reo.qmember.upload'
-version = '0.1.0'
+version = '0.2.0'
 
 android {
   namespace "io.github.v1ct0reo.qmember.upload"
   defaultConfig {
-    versionCode 1
-    versionName "0.1.0"
+    versionCode 2
+    versionName "0.2.0"
   }
   lintOptions {
     abortOnError false
   }
+  testOptions {
+    unitTests.returnDefaultValues = true
+    unitTests.all {
+      // TusApi.setMethod: the desktop JVM's HttpURLConnection refuses PATCH (Android's doesn't).
+      jvmArgs '--add-opens', 'java.base/java.net=ALL-UNNAMED'
+    }
+  }
+}
+
+dependencies {
+  // Android 10 to 13: the upload runs as a WorkManager worker in a dataSync foreground
+  // service (ADR 0021). Android 14+ uses a user-initiated data transfer job instead, which
+  // needs no library. Pinned; merges WAKE_LOCK and RECEIVE_BOOT_COMPLETED (ADR 0023 §9).
+  implementation 'androidx.work:work-runtime:2.11.2'
+
+  // The tus client is the module's own (TusApi.kt, plain HttpURLConnection), not
+  // tus-java-client: see ADR 0021's amendment of 2026-12-14.
+  testImplementation 'junit:junit:4.13.2'
+  // The real org.json: android.jar only has stubs.
+  testImplementation 'org.json:json:20250517'
+  testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
 }
