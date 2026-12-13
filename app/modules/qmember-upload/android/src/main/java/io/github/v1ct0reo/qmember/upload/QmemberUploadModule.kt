@@ -106,17 +106,21 @@ class QmemberUploadModule : Module() {
       val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
         .putExtra(MediaStore.EXTRA_OUTPUT, uri)
         .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      if (intent.resolveActivity(ctx.packageManager) == null) {
-        ctx.contentResolver.delete(uri, null, null)
-        return@AsyncFunction promise.reject(CodedException("ERR_NO_CAMERA", "No camera app on this phone", null))
-      }
+      // Started directly: since Android 11, resolveActivity() can't see the camera app without
+      // a <queries> entry, and the start itself says whether there is one.
       recordingUri = uri
       recordingStartedMs = System.currentTimeMillis()
       pending = REQ_RECORD to promise
       try {
         activity.startActivityForResult(intent, REQ_RECORD)
+      } catch (e: android.content.ActivityNotFoundException) {
+        pending = null
+        recordingUri = null
+        ctx.contentResolver.delete(uri, null, null)
+        promise.reject(CodedException("ERR_NO_CAMERA", "No camera app on this phone", e))
       } catch (e: SecurityException) {
         pending = null
+        recordingUri = null
         ctx.contentResolver.delete(uri, null, null)
         promise.reject(CodedException("ERR_CAMERA_PERMISSION", "Camera permission is needed", e))
       }
