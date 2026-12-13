@@ -1,0 +1,26 @@
+{
+  "$comment": "ADR 0021: every direct dependency of package.json, with a one-line reason. scripts/check-dependencies.mjs fails on a dependency missing here, an entry that is no longer a dependency, and any analytics, crash-reporting or telemetry package anywhere in package-lock.json.",
+  "dependencies": {
+    "@react-navigation/native": "Navigation container and hooks (React Navigation, not Expo Router: see README)",
+    "@react-navigation/native-stack": "Native stack navigator for the app's screens",
+    "expo": "Expo SDK 58 runtime, CLI and config plugins (ADR 0021)",
+    "expo-audio": "Audio playback, and audio recording later (ADR 0021 capability table)",
+    "expo-build-properties": "Config plugin that sets minSdk 29 (OQ #11, kept by ADR 0021)",
+    "expo-constants": "Reads the app version from the config for the User-Agent and the Server screen",
+    "expo-secure-store": "Keystore-backed storage for the device token (ADR 0021 capability table)",
+    "expo-status-bar": "Status bar style",
+    "expo-video": "Video playback from the viewer plane (ADR 0021 capability table)",
+    "react": "React, required by React Native",
+    "react-native": "React Native 0.88, the app runtime (ADR 0021)",
+    "react-native-safe-area-context": "Safe-area insets, required by React Navigation",
+    "react-native-screens": "Native screen containers, required by the native stack"
+  },
+  "devDependencies": {
+    "@react-native/jest-preset": "React Native's Jest preset, required by jest-expo",
+    "@types/jest": "Jest type definitions for the tests",
+    "@types/react": "React type definitions",
+    "jest": "Test runner",
+    "jest-expo": "Expo's Jest preset, with mocks for the native modules",
+    "typescript": "Typecheck (npm run typecheck)"
+  }
+}
