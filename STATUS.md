@@ -13,12 +13,15 @@ printing can wait. Four answers, recorded in **ADR 0023 (accepted)**:
 | First upload path | The **native background uploader** (ADR 0021), not a temporary foreground upload. |
 | Where does development continue? | **On another machine**, after this planning step is merged. |
 
-Also decided, from the owner's own suggestion: plain HTTP only to `localhost` and to private
-or overlay IP addresses (LAN ranges, NetBird's `100.64.0.0/10`). A host name needs HTTPS.
+Also from the owner's own suggestion: plain HTTP only to `localhost` and to private or
+overlay IP addresses (LAN ranges, NetBird's `100.64.0.0/10`). Still open: whether host names
+may use plain HTTP too (**OPEN-QUESTIONS #28**). That covers a NetBird DNS name, a `.lan`
+name or a `.local` name.
 
 **Docs:**
 - **ADR 0023:** members, invite links, visibility, albums (as groups), the same file from two
   members, the cleartext rule, the order of work.
+- New open question **#28**: plain HTTP to host names.
 - Amendment notes in ADRs 0007, 0015 and 0021.
 - OPEN-QUESTIONS #12 decided.
 - New ROADMAP phase **M1b, family testing**, between M1 and M2. It takes albums and editing
@@ -46,6 +49,7 @@ invite family members before then**.
 
    Each step is one branch, with `api.md` changes first.
 4. **Owner, not blocking:**
+   - OPEN-QUESTIONS #28 (plain HTTP to host names). It is needed before M1b step 2.
    - OPEN-QUESTIONS #27 (`golang.org/x/exp`).
    - The ADR 0007 cookie amendment.
    - ADR 0022 review.

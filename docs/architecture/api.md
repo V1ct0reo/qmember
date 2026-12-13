@@ -47,8 +47,9 @@ specified.
   for example `http://dev.example.invalid:8781` (the dev box's NetBird DNS name or address,
   or a LAN address if the admin plane is bound to one). The app talks to that host only.
 - **Only debug builds and the dev profile may use plain HTTP, and only to that one configured
-  host** (ADR 0021, ADR 0022 §4). From M1b, that host must also be `localhost` or a private
-  or overlay IP literal; a host name then needs `https://` (ADR 0023 §7; not built yet).
+  host** (ADR 0021, ADR 0022 §4). From M1b, an IP address used over plain HTTP must be a
+  private or overlay one, or `localhost` (ADR 0023 §7; not built yet). Whether host names,
+  such as NetBird DNS names, still qualify is open (OPEN-QUESTIONS #28).
   Preview builds (M2) allow cleartext to the one dev hostname baked into the APK; production
   builds (M3) refuse cleartext entirely.
 - Prefer the NetBird address. Over the overlay, WireGuard encrypts the plain HTTP. Over the

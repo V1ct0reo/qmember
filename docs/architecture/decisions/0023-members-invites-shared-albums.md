@@ -1,8 +1,12 @@
 # ADR 0023: Members, invite links and shared albums for family testing
 
-**Status:** accepted 2026-12-13 for the direction: the owner's answers in §1–§4 and §7.
-The details marked *proposed* are settled in `api.md` by the branch that builds them,
-contract first.
+**Status:** accepted 2026-12-13 for the direction, which is the owner's:
+- the answers in §1–§4;
+- the first step of §9;
+- the private and overlay IP addresses in §7.
+
+Whether host names may use plain HTTP (§7) is open: OPEN-QUESTIONS #28. The details marked
+*proposed* are settled in `api.md` by the branch that builds them, contract first.
 
 ## Context
 
@@ -48,7 +52,11 @@ The owner invites a person from the admin page. A *proposed* shape:
   - The owner can revoke it while it is open. The admin page lists open invites by member and
     expiry, and shows the token once, at creation, never again.
   - `.gitleaks.toml` gets a `qmi_` rule like the `qmd_` one.
-- **The link** is `http://<admin-plane address>/invite/<token>`. It is a small page on the
+- **The link** is `http://<admin-plane address>/invite/<token>`. The address comes from the
+  configuration or from the `--admin-listen` address, never from the request's `Host`
+  header (*proposed*). An owner who opens `/admin/` via `127.0.0.1` would otherwise mint links
+  that send the invitee's phone to itself. The admin page refuses to make an invite whose
+  address is loopback. It is a small page on the
   admin plane, because the invitee's phone has to reach that plane for the API anyway. The
   page:
   - says who is invited;
@@ -135,6 +143,7 @@ Idempotency stays archive-wide: one memory per SHA-256 (ADR 0008).
 
 ### 7. Plain HTTP only to private addresses
 
+The owner suggested a LAN or NetBird address range where the server works without HTTPS.
 The dev build profile and debug builds accept `http://` only when the host is one of these:
 
 - `localhost`;
@@ -142,7 +151,13 @@ The dev build profile and debug builds accept `http://` only when the host is on
   or `fc00::/7`;
 - an IP literal in `100.64.0.0/10`, the range NetBird and other overlay networks use.
 
-A host name needs `https://`. The rule covers:
+**Host names are open** (OPEN-QUESTIONS #28): a NetBird DNS name, a router's `.lan` name or
+an mDNS `.local` name. An app can't see which address a name resolves to before it connects,
+so the choice is between refusing names over plain HTTP, allowing a short list of private
+name suffixes, and allowing any name as M1 does. Until the owner decides, M1's behaviour
+stands: any host the user types in.
+
+The rule covers:
 
 - the server address the user types;
 - the server address in an invite link;

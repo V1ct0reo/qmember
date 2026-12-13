@@ -111,7 +111,8 @@ Correctness properties that are cheap now and expensive later are in from the fi
   after a dropped connection or an app kill.
 - Library list (full-list sync) and playback of a memory from the server.
 - Debug builds and the dev profile may use cleartext HTTP to the one configured host, and only
-  to a private or overlay IP address (ADR 0023 §7); release builds can't.
+  to a private or overlay IP address; host names are open (ADR 0023 §7, OQ #28). Release
+  builds can't.
 
 **Explicitly out of scope for M1:** groups, QR codes, printing, share links, the browser upload
 page, transcoding, OTA update publishing, backups, Caddy/domain/TLS, systemd/container
@@ -198,9 +199,9 @@ as the owner.
       that names or lists a memory returns only what ADR 0023 §4 allows. A memory a member
       may not see is a 404.
 - [ ] Revoking a member revokes all their phones on the next request.
-- [ ] Cleartext rule tests in the app: private and overlay IP literals are accepted,
-      public addresses and host names over `http://` are refused, and so is an invite link
-      pointing at one.
+- [ ] Cleartext rule tests in the app: private and overlay IP literals are accepted, and
+      public IP addresses over `http://` are refused, also in an invite link. Host names
+      behave as OQ #28 decides.
 - [ ] The owner and at least one family member have used it for real and written down
       what to change. That list drives the next round.
 
