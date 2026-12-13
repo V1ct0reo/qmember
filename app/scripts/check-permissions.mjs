@@ -5,21 +5,30 @@
 // Usage (from app/):
 //   node scripts/check-permissions.mjs [path/to/merged/AndroidManifest.xml]
 //   node scripts/check-permissions.mjs --manifest-only path/to/merged/AndroidManifest.xml
+//   node scripts/check-permissions.mjs --config-only path/to/public-config.json
 //
 // Without --manifest-only it checks, without building anything:
-//   1. the resolved app config (`expo config --type introspect`): android.permissions is
-//      exactly the ceiling; blockedPermissions blocks nothing in the ceiling and does block
-//      the families ADR 0021 rules out (storage, media, location, contacts);
-//   2. the AndroidManifest.xml that `expo prebuild` would generate (the same introspection):
-//      its active <uses-permission> entries are exactly the ceiling;
+//   1. the declared app config (`expo config --type public`): android.permissions is exactly
+//      the ceiling; nothing is both declared and blocked; blockedPermissions blocks nothing in
+//      the ceiling and does block the families ADR 0021 rules out (storage, media, location,
+//      contacts). The public config is used on purpose: `--type introspect` has already
+//      dropped blocked entries from android.permissions, so a permission that is declared
+//      and also blocked would be invisible there.
+//   2. the AndroidManifest.xml that `expo prebuild` would generate (`expo config --type
+//      introspect`): its active <uses-permission> entries are exactly the ceiling. This is
+//      an APPROXIMATION: introspection runs the config plugins' manifest mods on Expo's
+//      template without generating the project, and it sees no library or Maven manifest.
 //   3. every Android library manifest in node_modules and modules/ (source manifests and the
 //      prebuilt .aar files Expo ships): each permission it declares is either in the ceiling
 //      or blocked, so Gradle's manifest merge can't add one silently.
 // With a path, it also checks:
 //   4. a merged manifest produced by Gradle (app/build/intermediates/merged_manifests/
 //      release/.../AndroidManifest.xml): its permissions are exactly the ceiling. This is the
-//      check ADR 0021 asks CI to run on the release build. Pass the RELEASE manifest; debug
-//      builds add SYSTEM_ALERT_WINDOW for React Native's dev tools.
+//      check ADR 0021 asks CI to run on the release build, and it is AUTHORITATIVE: checks 2
+//      and 3 only predict its result. Pass the RELEASE manifest; debug builds add
+//      SYSTEM_ALERT_WINDOW for React Native's dev tools.
+// --config-only runs check 1 alone on a saved `expo config --type public --json` output
+// (the tests use it on variants of app.config.ts).
 //
 // Maven dependencies of native modules (androidx, media3, later WorkManager) are only visible
 // to check 4.
@@ -178,7 +187,7 @@ function libraryManifests() {
   return found;
 }
 
-function loadIntrospectedConfig() {
+function loadExpoConfig(type) {
   const require = createRequire(join(APP_ROOT, 'package.json'));
   let cli;
   try {
@@ -187,7 +196,7 @@ function loadIntrospectedConfig() {
     console.error('check-permissions: expo is not installed. Run `npm ci` in app/ first.');
     process.exit(2);
   }
-  const result = spawnSync(process.execPath, [cli, 'config', '--type', 'introspect', '--json'], {
+  const result = spawnSync(process.execPath, [cli, 'config', '--type', type, '--json'], {
     cwd: APP_ROOT,
     encoding: 'utf8',
     env: { ...process.env, EXPO_NO_TELEMETRY: '1' },
@@ -195,10 +204,19 @@ function loadIntrospectedConfig() {
   });
   if (result.status !== 0) {
     console.error(result.stderr);
-    console.error('check-permissions: `expo config --type introspect` failed.');
+    console.error(`check-permissions: \`expo config --type ${type}\` failed.`);
     process.exit(2);
   }
   return JSON.parse(result.stdout);
+}
+
+function loadConfigFile(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    console.error(`check-permissions: cannot read ${path} (${error.message})`);
+    process.exit(2);
+  }
 }
 
 function compareExact(label, actual, allowed) {
@@ -210,13 +228,17 @@ function compareExact(label, actual, allowed) {
   }
 }
 
-function checkConfig() {
-  const config = loadIntrospectedConfig();
+/** Check 1: the declared config (`expo config --type public`), before any entry is dropped. */
+function checkDeclaredConfig(config) {
   const android = config.android ?? {};
   const declared = new Set((android.permissions ?? []).map(normalise));
   const blocked = new Set((android.blockedPermissions ?? []).map(normalise));
 
-  // 1. The config itself.
+  for (const name of declared) {
+    if (blocked.has(name)) {
+      fail(`app config declares ${name} in android.permissions and also blocks it in android.blockedPermissions`);
+    }
+  }
   compareExact('app config android.permissions', declared, CEILING);
   for (const name of blocked) {
     if (CEILING.has(name)) fail(`app config android.blockedPermissions blocks ${name}, which the ceiling needs`);
@@ -224,23 +246,31 @@ function checkConfig() {
   for (const name of MUST_BE_BLOCKED) {
     if (!blocked.has(name)) fail(`app config android.blockedPermissions must block ${name} (ADR 0021)`);
   }
+  return { declared, blocked };
+}
 
-  // 2. The manifest `expo prebuild` would write, after every config plugin ran.
-  const manifest = config._internal?.modResults?.android?.manifest?.manifest;
+/**
+ * Check 2: the manifest `expo prebuild` would write, after every config plugin ran. An
+ * approximation of the real build; the merged-manifest check (4) is authoritative.
+ */
+function checkGeneratedManifest(introspected) {
+  const manifest = introspected._internal?.modResults?.android?.manifest?.manifest;
   if (!manifest) {
     fail('expo config --type introspect returned no AndroidManifest.xml');
-  } else {
-    const generated = new Set();
-    for (const element of ['uses-permission', 'uses-permission-sdk-23', 'uses-permission-sdk-m']) {
-      for (const entry of manifest[element] ?? []) {
-        const name = entry.$?.['android:name'];
-        if (name && entry.$['tools:node'] !== 'remove') generated.add(name);
-      }
-    }
-    compareExact('generated AndroidManifest.xml', generated, CEILING);
+    return;
   }
+  const generated = new Set();
+  for (const element of ['uses-permission', 'uses-permission-sdk-23', 'uses-permission-sdk-m']) {
+    for (const entry of manifest[element] ?? []) {
+      const name = entry.$?.['android:name'];
+      if (name && entry.$['tools:node'] !== 'remove') generated.add(name);
+    }
+  }
+  compareExact('generated AndroidManifest.xml', generated, CEILING);
+}
 
-  // 3. Library manifests that Gradle would merge.
+/** Check 3: library manifests that Gradle would merge. Returns how many were scanned. */
+function checkLibraryManifests(blocked) {
   const libraries = libraryManifests();
   for (const { rel, xml } of libraries) {
     for (const entry of manifestPermissions(xml)) {
@@ -251,8 +281,17 @@ function checkConfig() {
       }
     }
   }
+  return libraries.length;
+}
 
-  return { config, declared, blocked, libraryCount: libraries.length };
+function printDeclared(declared, blocked) {
+  console.log('Android permissions declared by the app config:');
+  for (const name of [...declared].sort()) {
+    let note = CEILING.has(name) ? `  (${CEILING.get(name)})` : '  NOT IN THE CEILING';
+    if (blocked.has(name)) note += '  ALSO BLOCKED';
+    console.log(`  ${name}${note}`);
+  }
+  console.log(`Blocked (tools:node="remove"): ${blocked.size} permissions`);
 }
 
 function checkMergedManifest(path) {
@@ -280,27 +319,45 @@ function checkMergedManifest(path) {
   return actual;
 }
 
+const USAGE = [
+  'usage: node scripts/check-permissions.mjs [merged AndroidManifest.xml]',
+  '       node scripts/check-permissions.mjs --manifest-only <merged AndroidManifest.xml>',
+  '       node scripts/check-permissions.mjs --config-only <expo config --type public --json output>',
+].join('\n');
+
 function main() {
   const args = process.argv.slice(2);
   const manifestOnly = args.includes('--manifest-only');
+  const configOnly = args.includes('--config-only');
+  const help = args.includes('--help');
+  const unknown = args.filter((a) => a.startsWith('--') && !['--manifest-only', '--config-only', '--help'].includes(a));
   const paths = args.filter((a) => !a.startsWith('--'));
-  if (args.includes('--help') || paths.length > 1 || (manifestOnly && paths.length !== 1)) {
-    console.log('usage: node scripts/check-permissions.mjs [--manifest-only] [merged AndroidManifest.xml]');
-    process.exit(args.includes('--help') ? 0 : 2);
+  if (
+    help ||
+    unknown.length > 0 ||
+    paths.length > 1 ||
+    (manifestOnly && configOnly) ||
+    ((manifestOnly || configOnly) && paths.length !== 1)
+  ) {
+    console.log(USAGE);
+    process.exit(help ? 0 : 2);
   }
 
-  if (!manifestOnly) {
-    const { declared, blocked, libraryCount } = checkConfig();
-    console.log('Android permissions declared by the app config:');
-    for (const name of [...declared].sort()) {
-      console.log(`  ${name}${CEILING.has(name) ? `  (${CEILING.get(name)})` : '  NOT IN THE CEILING'}`);
+  if (configOnly) {
+    const { declared, blocked } = checkDeclaredConfig(loadConfigFile(resolve(paths[0])));
+    printDeclared(declared, blocked);
+  } else {
+    if (!manifestOnly) {
+      const { declared, blocked } = checkDeclaredConfig(loadExpoConfig('public'));
+      checkGeneratedManifest(loadExpoConfig('introspect'));
+      const libraryCount = checkLibraryManifests(blocked);
+      printDeclared(declared, blocked);
+      console.log(`Library manifests scanned: ${libraryCount}`);
     }
-    console.log(`Blocked (tools:node="remove"): ${blocked.size} permissions`);
-    console.log(`Library manifests scanned: ${libraryCount}`);
-  }
-  if (paths.length === 1) {
-    const actual = checkMergedManifest(resolve(paths[0]));
-    if (actual !== null) console.log(`Merged manifest permissions: ${[...actual].sort().join(', ')}`);
+    if (paths.length === 1) {
+      const actual = checkMergedManifest(resolve(paths[0]));
+      if (actual !== null) console.log(`Merged manifest permissions: ${[...actual].sort().join(', ')}`);
+    }
   }
 
   if (failures.length > 0) {
