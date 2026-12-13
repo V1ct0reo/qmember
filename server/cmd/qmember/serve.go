@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strconv"
 	"syscall"
@@ -23,9 +24,10 @@ import (
 	"github.com/V1ct0reo/qmember/server/internal/viewer"
 )
 
-// serveFeatures are the api.md §2.5 features this build actually serves.
-// uploads and memories join when their endpoints exist.
-var serveFeatures = []string{"pairing"}
+// serveFeatures are the api.md §2.5 features this build actually serves:
+// pairing (§3.2), tus uploads with finalise (§3.3, §3.4) and the memory list
+// (§3.5). A complete M1 server.
+var serveFeatures = []string{"pairing", "uploads", "memories"}
 
 type boundListener struct {
 	plane string
@@ -154,6 +156,11 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 	}()
 
+	// Background work of the admin plane (the sweep of expired uploads)
+	// ends with this function.
+	bgCtx, stopBackground := context.WithCancel(ctx)
+	defer stopBackground()
+
 	var adminHandler, viewerHandler http.Handler
 	if runAdmin {
 		ix, err := openAdminIndex(ctx, root, log)
@@ -165,6 +172,9 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		if err := index.WriteCSV(root); err != nil {
 			log.Warn("INDEX.csv not rewritten at start", "err", err)
 		}
+		if _, err := exec.LookPath("ffprobe"); err != nil {
+			log.Warn("ffprobe not found on PATH: finalise refuses every upload until it is installed (apt install ffmpeg)")
+		}
 		adminHandler, err = admin.New(admin.Options{
 			Root:       root,
 			Config:     cfg,
@@ -172,6 +182,7 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			ViewerPort: viewerPort(cfg.ViewerListen, listeners),
 			Features:   serveFeatures,
 			Log:        log,
+			Background: bgCtx,
 		})
 		if err != nil {
 			closeAll()
@@ -202,7 +213,9 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			Handler:           h,
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       2 * time.Minute,
-			// No WriteTimeout: media streams and (later) finalise run long.
+			// No WriteTimeout: media streams and finalise run long (api.md
+			// §3.4). tusd bounds its own requests with read and write
+			// deadlines, which the admin plane clears for every other request.
 			ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		}
 		log.Info("listening", "plane", l.plane, "addr", l.ln.Addr().String(), "version", version.Version)

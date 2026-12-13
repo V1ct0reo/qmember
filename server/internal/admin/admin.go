@@ -2,13 +2,16 @@
 // the HTML admin UI under /admin/ (session cookie, ADR 0007). Its routes
 // never overlap the viewer plane's; it serves no /m/ routes.
 //
-// Served so far: GET /api/v1/health, POST /api/v1/devices/pair, and the
-// admin UI (login, pairing code, devices, memory list). Routes that need a
-// device token are registered with handleDevice. Health advertises only the
-// features that are served, so an app never enables UI for the others.
+// Served: GET /api/v1/health, POST /api/v1/devices/pair, tus uploads on
+// /api/v1/uploads, finalise (POST /api/v1/memories), the memory list (GET
+// /api/v1/memories), and the admin UI (login, pairing code, devices, memory
+// list). Routes that need a device token are registered with handleDevice.
+// Health advertises the features the caller says are served, so an app
+// never enables UI for the others.
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -23,7 +26,10 @@ import (
 	"github.com/V1ct0reo/qmember/server/internal/auth"
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
 	"github.com/V1ct0reo/qmember/server/internal/index"
+	"github.com/V1ct0reo/qmember/server/internal/ingest"
+	"github.com/V1ct0reo/qmember/server/internal/uploads"
 	"github.com/V1ct0reo/qmember/server/internal/version"
+	"github.com/tus/tusd/v2/pkg/handler"
 )
 
 // Options configure the admin plane.
@@ -56,6 +62,15 @@ type Options struct {
 	// and 12 hours.
 	SessionIdle time.Duration
 	SessionMax  time.Duration
+
+	// Prober is finalise's ffprobe type gate (ADR 0006 §3). The zero value
+	// runs ffprobe from PATH.
+	Prober ingest.Prober
+	// Background, when set, runs the sweep of expired uploads every
+	// SweepEvery (default one hour) until it ends. Expired uploads are
+	// swept once when the plane is created in any case.
+	Background context.Context
+	SweepEvery time.Duration
 }
 
 type server struct {
@@ -68,9 +83,14 @@ type server struct {
 	session    auth.SessionPolicy
 	// kdf admits one Argon2id computation (64 MiB) at a time, so parallel
 	// logins cannot add up to an out-of-memory on a modest box (ADR 0007).
-	kdf   chan struct{}
-	pages *adminPages
-	mux   *http.ServeMux
+	kdf     chan struct{}
+	pages   *adminPages
+	mux     *http.ServeMux
+	uploads *uploads.Store
+	tus     *handler.UnroutedHandler
+	// ingest is shared by every finalise, so its per-sha256 lock
+	// serialises them (api.md §3.4).
+	ingest *ingest.Ingester
 }
 
 // New returns the admin plane's handler.
@@ -129,14 +149,30 @@ func newServer(opts Options) (*server, error) {
 	if s.log == nil {
 		s.log = slog.Default()
 	}
+	if s.uploads, err = uploads.New(opts.Root); err != nil {
+		return nil, err
+	}
+	s.uploads.Now, s.uploads.Log = s.now, s.log
+	if s.tus, err = s.newTus(); err != nil {
+		return nil, err
+	}
+	s.ingest = &ingest.Ingester{Root: opts.Root, Index: opts.Index, Prober: opts.Prober, Log: s.log}
+	s.sweepUploads(context.Background())
+	if opts.Background != nil {
+		every := opts.SweepEvery
+		if every <= 0 {
+			every = time.Hour
+		}
+		go s.sweepLoop(opts.Background, every)
+	}
 
 	mux := s.mux
 	mux.HandleFunc("GET /api/v1/health", s.health)
 	mux.HandleFunc("/api/v1/health", methodNotAllowed("GET, HEAD"))
 	mux.HandleFunc("POST /api/v1/devices/pair", s.pair)
 	mux.HandleFunc("/api/v1/devices/pair", methodNotAllowed("POST"))
-	// Authenticated device routes (uploads, finalise, the memory list) are
-	// registered with s.handleDevice.
+	s.routeUploads()
+	s.routeMemories()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "No such endpoint.", nil)
 	})
@@ -147,7 +183,20 @@ func newServer(opts Options) (*server, error) {
 	return s, nil
 }
 
-func (s *server) handler() http.Handler { return accessLog(s.log, s.mux) }
+func (s *server) handler() http.Handler { return accessLog(s.log, noWriteDeadline(s.mux)) }
+
+// noWriteDeadline clears a write deadline the connection may carry from an
+// earlier request. With no WriteTimeout, net/http never resets it, and tusd
+// sets one on every tus request (two minutes after the last byte read). A
+// finalise sent on the same keep-alive connection right after the last
+// PATCH, as the app's upload module does, must not inherit it: it may take
+// minutes (api.md §3.4). tusd sets its own again on tus requests.
+func noWriteDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+		next.ServeHTTP(w, r)
+	})
+}
 
 // handleDevice registers a route that needs a device bearer token
 // (api.md §2.4). The handler finds the device with DeviceFrom.
