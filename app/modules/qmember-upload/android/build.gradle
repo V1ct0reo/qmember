@@ -1,0 +1,21 @@
+// Local Expo module (autolinked from app/modules/). Not built in M1's scaffold: it compiles
+// only as part of the generated Android project (`npx expo prebuild`, then Gradle).
+// tus-java-client (pinned) and WorkManager arrive with the upload implementation (ADR 0021).
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'io.github.v1ct0reo.qmember.upload'
+version = '0.1.0'
+
+android {
+  namespace "io.github.v1ct0reo.qmember.upload"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}

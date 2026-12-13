@@ -1,0 +1,7 @@
+<!--
+  Declares nothing yet. The app's permission ceiling (ADR 0021) lives in app.config.ts and is
+  enforced by scripts/check-permissions.mjs, which also scans this file: any permission added
+  here must be in the ceiling, or the check fails.
+-->
+<manifest>
+</manifest>
