@@ -18,6 +18,7 @@ kept by ADR 0021).
 ```
 app/
 ├── app.config.ts            app config: name, package, permission ceiling, plugins
+├── dependency-allowlist.json  every direct dependency, with the reason it is there
 ├── index.ts                 entry point
 ├── src/
 │   ├── App.tsx              navigation (React Navigation native stack)
@@ -27,14 +28,15 @@ app/
 ├── modules/qmember-upload/  local Expo module: TypeScript interface + Kotlin stubs
 └── scripts/
     ├── check-permissions.mjs   enforces the ADR 0021 permission ceiling
-    └── fixtures/               merged-manifest fixtures for its tests
+    ├── check-dependencies.mjs  enforces the ADR 0021 dependency allowlist
+    └── fixtures/               merged-manifest fixtures for the permission check's tests
 ```
 
 ## Commands
 
 Telemetry stays off. Set `EXPO_NO_TELEMETRY=1` in your shell profile; CI sets it too. Use
-`npx expo install <package>` to add dependencies, so versions match the SDK, and commit
-`package-lock.json`.
+`npx expo install <package>` to add dependencies, so versions match the SDK, give each new
+direct dependency a line in `dependency-allowlist.json`, and commit `package-lock.json`.
 
 ```sh
 export EXPO_NO_TELEMETRY=1
@@ -42,11 +44,12 @@ npm ci                      # install exactly what package-lock.json says
 npm run typecheck           # tsc --noEmit
 npm test                    # Jest (jest-expo preset)
 npm run check:permissions   # ADR 0021 permission ceiling, see below
+npm run check:dependencies  # ADR 0021 dependency allowlist, see below
 npx expo config --type public   # the resolved config, including android.permissions
 ```
 
-`.github/workflows/app.yml` runs the first four on every push and pull request that touches
-`app/`.
+`.github/workflows/app.yml` runs all but the last on every push and pull request that touches
+`app/`, the dependency check first, before `npm ci`.
 
 ## How development will work
 
@@ -146,6 +149,28 @@ for React Native's dev tools, so check the release manifest.
 The ceiling is written down twice on purpose: in `app.config.ts` and in
 `scripts/check-permissions.mjs`. Changing it means amending the ADR and editing both files.
 
+## The dependency allowlist (ADR 0021)
+
+No analytics, crash-reporting or telemetry SDK, ever. `npm run check:dependencies` enforces
+that over `package-lock.json` and fails when:
+
+1. a direct dependency in `package.json` has no entry in `dependency-allowlist.json` under the
+   same field (`dependencies`, `devDependencies`), or an entry there is no longer a
+   dependency. Each entry is one line saying why the package is there;
+2. a lockfile entry is not a tarball from `https://registry.npmjs.org/` (git, `file:`, a link,
+   a bundled package, another registry), has no sha512 integrity hash, or its tarball belongs
+   to a different package than the entry names;
+3. any package name in the lockfile, direct or transitive (including the real name behind an
+   `npm:` alias), is on the denylist of analytics, crash-reporting and telemetry vendors in
+   `scripts/check-dependencies.mjs`: Sentry, Bugsnag, Firebase and Crashlytics, Amplitude,
+   Segment, Datadog, PostHog, Mixpanel, New Relic, App Center, RudderStack, OpenTelemetry,
+   `expo-insights` and similar. It matches scopes, whole words and distinctive strings, so
+   that `scrollbar` doesn't trip `rollbar` and `segmented-control` doesn't trip Segment.
+
+The check reads JSON only, so CI runs it before `npm ci`, and a denied package's install
+scripts never run. The Gradle dependency tree (Maven artifacts of native modules) is checked
+once CI builds the APK.
+
 ## The native upload module
 
 `modules/qmember-upload/` is a local Expo module, autolinked from `modules/`. Uploads are
@@ -175,8 +200,8 @@ over-the-air update must never break a transfer half-way (ADR 0021).
 - OTA updates (`expo-updates`, code signing, the Qmember update endpoint) and the in-app APK
   updater (M2), plus preview and production build types.
 - CI: a Gradle build with the merged-manifest permission check, the network-security-config
-  check per build type, and the dependency allowlist over `package-lock.json` and the Gradle
-  tree.
+  check per build type, and the dependency allowlist over the Gradle tree (the one over
+  `package-lock.json` runs already).
 
 ## Open points
 

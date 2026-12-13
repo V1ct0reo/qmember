@@ -1,6 +1,7 @@
-# App CI (ADR 0021): install, typecheck, unit tests and the permission ceiling check, on every
-# push and pull request that touches app/. No Gradle build yet; once CI builds the release
-# APK, `npm run check:permissions -- <merged release AndroidManifest.xml>` joins this job.
+# App CI (ADR 0021): the dependency allowlist, install, typecheck, unit tests and the
+# permission ceiling check, on every push and pull request that touches app/. No Gradle build
+# yet; once CI builds the release APK, `npm run check:permissions -- <merged release
+# AndroidManifest.xml>` and a check of the Gradle dependency tree join this job.
 # Actions are pinned by commit SHA so a moved tag cannot change what runs here.
 name: app
 
@@ -37,6 +38,10 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: app/package-lock.json
+      # Before the install: the check reads JSON only, so a denied package's install
+      # scripts never get to run.
+      - name: Dependency allowlist (ADR 0021)
+        run: npm run check:dependencies
       - name: Install (lockfile only)
         run: npm ci --no-audit --no-fund
       - name: Typecheck
