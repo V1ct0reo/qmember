@@ -1,0 +1,191 @@
+# Qmember Android app
+
+React Native and Expo (TypeScript), as decided in
+[ADR 0021](../docs/architecture/decisions/0021-android-app-expo-signed-ota.md). The app shares
+nothing with the Go server except the HTTP contract in
+[`docs/architecture/api.md`](../docs/architecture/api.md).
+
+**Status: M1 scaffold.** The app can connect to a server, pair with a typed code, list the
+archive's memories and play one. Recording and uploading are not built yet; they come with
+the native upload module.
+
+Expo SDK 58 (React Native 0.88). There is no EAS project, no `expo-updates` (over-the-air
+updates arrive in M2), and no analytics, crash-reporting or telemetry SDK, ever (ADR 0013,
+kept by ADR 0021).
+
+## Layout
+
+```
+app/
+├── app.config.ts            app config: name, package, permission ceiling, plugins
+├── index.ts                 entry point
+├── src/
+│   ├── App.tsx              navigation (React Navigation native stack)
+│   ├── api/                 typed /api/v1 client, written by hand from api.md, plus tests
+│   ├── state/               server address and pairing (expo-secure-store), app state
+│   └── screens/             Library, Server, Pair, Player, Record (placeholder)
+├── modules/qmember-upload/  local Expo module: TypeScript interface + Kotlin stubs
+└── scripts/
+    ├── check-permissions.mjs   enforces the ADR 0021 permission ceiling
+    └── fixtures/               merged-manifest fixtures for its tests
+```
+
+## Commands
+
+Telemetry stays off. Set `EXPO_NO_TELEMETRY=1` in your shell profile; CI sets it too. Use
+`npx expo install <package>` to add dependencies, so versions match the SDK, and commit
+`package-lock.json`.
+
+```sh
+export EXPO_NO_TELEMETRY=1
+npm ci                      # install exactly what package-lock.json says
+npm run typecheck           # tsc --noEmit
+npm test                    # Jest (jest-expo preset)
+npm run check:permissions   # ADR 0021 permission ceiling, see below
+npx expo config --type public   # the resolved config, including android.permissions
+```
+
+`.github/workflows/app.yml` runs the first four on every push and pull request that touches
+`app/`.
+
+## How development will work
+
+Nothing below has been run yet; the scaffold only has to typecheck and pass its tests.
+
+1. **Server.** Run it from source on the dev box (ADR 0022 §3):
+   `go run ./cmd/qmember serve --plane=all --data ./dev-data`. The admin plane (API) listens on
+   port 8781 and the viewer plane (playback, printed codes) on 8780.
+2. **Debug build.** Generate the Android project locally and build a debug APK:
+   `npx expo prebuild --platform android`, then Gradle `assembleDebug` (or
+   `npx expo run:android`). The generated `android/` folder is git-ignored and regenerated
+   whenever the config changes. Install the APK on a phone over USB or as a file. No Expo
+   cloud service is involved.
+3. **Metro.** `npm start` runs the Metro dev server, and the debug build loads its JavaScript
+   from there with live reload. Metro listens on port 8081 by default; if that port is taken,
+   start it with `npm start -- --port <port>`. Over USB, `adb reverse tcp:8081 tcp:<port>`
+   lets the phone reach it; over the network, set the bundler address in React Native's dev
+   menu.
+4. **Server address.** In the app, open **Server** and enter the admin plane's base URL, for
+   example `http://dev.example.invalid:8781`: the dev box's NetBird name or address, or a LAN
+   address if the admin plane is bound to one. Prefer NetBird: WireGuard encrypts the plain
+   HTTP, while over the bare LAN the device token travels unencrypted. **Check connection**
+   calls `GET /api/v1/health` and shows the server's version next to the app's.
+5. **Pairing.** Create a pairing code on the server's admin page and type it into **Pair**
+   (ADR 0015). The device token is stored with `expo-secure-store` (Android Keystore) and is
+   only ever sent to that one server. Changing the server address forgets the pairing.
+6. **Library and playback.** The library is the full list from `GET /api/v1/memories`.
+   Playback goes through the viewer plane (`viewer_base_url` + `paths.media`, no token), the
+   same path a printed QR code uses (api.md §3.7).
+
+### Plain HTTP
+
+Only debug builds may use `http://`, and only to the one configured host (api.md §1.2,
+ADR 0021). Android can't pin a host the user types in at runtime: the generated debug
+manifest allows cleartext for every host. So `src/api/url.ts` enforces the rule. Release
+builds accept only `https://` there, and Android itself refuses cleartext in them, because
+`usesCleartextTraffic` is never switched on for release. The viewer address the server
+reports is accepted over `http://` only on the same host as the admin address. Preview
+builds with their one baked cleartext hostname are M2.
+
+## Navigation: React Navigation, not Expo Router
+
+The app uses React Navigation's native stack, configured in code (`src/App.tsx`):
+
+- **No deep-link surface.** Expo Router needs a URL scheme and makes every screen a route
+  that other apps and web pages can open with parameters. This app holds the camera, the
+  microphone and a device token, and it has no use for incoming links. Scanning a printed
+  code (ADR 0020 §6) happens inside the app. Without a linking configuration, nothing outside
+  the app can open a screen.
+- **Fewer moving parts.** Five screens don't need file-based routing or its build-time route
+  generation. Expo Router is built on React Navigation anyway, so moving to it later would
+  be a small step.
+
+## The permission ceiling (ADR 0021)
+
+`app.config.ts` declares exactly the permissions in ADR 0021's table, plus `INTERNET`. Its
+`android.blockedPermissions` list strips everything else that Expo's template or a library
+would merge in. In particular, the app has no storage or media-library permission at all:
+the pickers grant access file by file.
+
+| Permission | Why |
+|---|---|
+| `CAMERA` | record video; scan a printed code |
+| `RECORD_AUDIO` | record video and audio |
+| `FOREGROUND_SERVICE_MICROPHONE` | long audio recordings |
+| `RUN_USER_INITIATED_JOBS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS` | resumable uploads (qmember-upload) |
+| `REQUEST_INSTALL_PACKAGES` | in-app APK updater |
+| `INTERNET` | network access. **Not in the ADR table**, see "Open points" |
+
+`npm run check:permissions` fails on any difference. It checks:
+
+1. the resolved config, via `expo config --type introspect`: the declared list is exactly
+   the ceiling; nothing in the ceiling is blocked; storage, media, location and contacts are
+   blocked;
+2. the `AndroidManifest.xml` that `expo prebuild` would generate, after every config plugin
+   ran;
+3. every Android library manifest in `node_modules/` and `modules/`, including the prebuilt
+   `.aar` files Expo ships: each permission is either in the ceiling or blocked.
+
+Given a path, it also checks a manifest that Gradle merged, which is the check ADR 0021 asks
+CI to run on the release build:
+
+```sh
+npm run check:permissions -- android/app/build/intermediates/merged_manifests/release/<task>/AndroidManifest.xml
+```
+
+Only this merged-manifest check sees permissions from Maven dependencies (androidx, media3,
+and later WorkManager). Debug builds add `SYSTEM_ALERT_WINDOW` and `ACCESS_LOCAL_NETWORK`
+for React Native's dev tools, so check the release manifest.
+
+The ceiling is written down twice on purpose: in `app.config.ts` and in
+`scripts/check-permissions.mjs`. Changing it means amending the ADR and editing both files.
+
+## The native upload module
+
+`modules/qmember-upload/` is a local Expo module, autolinked from `modules/`. Uploads are
+native on purpose: they must keep running while the JavaScript runtime isn't, and an
+over-the-air update must never break a transfer half-way (ADR 0021).
+
+- `src/QmemberUpload.types.ts` is the interface the app will call: `configure`, `pickFile`,
+  `enqueueUpload`, `getUploadStatus`, `listUploads`, `cancelUpload` and `allowMeteredUpload`.
+  The module will keep its own copy of the server address and device token, so it can upload
+  and finalise while JS isn't running.
+- `android/…/QmemberUploadModule.kt` has stubs that reject with `ERR_NOT_IMPLEMENTED`. They
+  have never been compiled, because nothing in M1 runs Gradle yet.
+- In Jest, or a build without the module, calls reject with `ERR_UPLOAD_MODULE_UNAVAILABLE`.
+
+## Not built yet
+
+- Recording video and audio. The camera library (`expo-camera` or
+  `react-native-vision-camera`, decided by full-resolution HEVC support) is still undecided.
+- The upload module itself: pickers with persistable URI permissions, hashing, the tus client
+  (`tus-java-client`), the user-initiated data transfer job and the WorkManager fallback,
+  finalise, the unmetered default with a per-item override (ADR 0016), and its JUnit and
+  MockWebServer tests.
+- A persistent library mirror. The list lives in memory and is fetched again on every visit.
+- Local-copy deletion gated on `backed_up_at`. The server reports `null` until M3.
+- The shared ADR 0003 slug test vectors (one JSON fixture for both test suites) and
+  "scan a printed code".
+- OTA updates (`expo-updates`, code signing, the Qmember update endpoint) and the in-app APK
+  updater (M2), plus preview and production build types.
+- CI: a Gradle build with the merged-manifest permission check, the network-security-config
+  check per build type, and the dependency allowlist over `package-lock.json` and the Gradle
+  tree.
+
+## Open points
+
+These are reported to the owner, not decided here:
+
+- **`INTERNET` is missing from ADR 0021's table.** The table lists native capabilities only,
+  and without `INTERNET` the app can't reach anything. The app declares it, and the check
+  allows it as a baseline outside the table.
+- **`ACCESS_NETWORK_STATE`, `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` are blocked, but the
+  upload module will need some of them.** WorkManager merges all three, and the
+  unmetered-by-default constraint (ADR 0016) needs `ACCESS_NETWORK_STATE`. Amend the table
+  before the upload module lands. Otherwise the block list strips them, and the module's
+  network constraints fail at runtime.
+- **`MODIFY_AUDIO_SETTINGS` is blocked.** `expo-audio` declares it. Playback doesn't seem to
+  need it; check again when recording is built.
+- **`expo` autolinks `@expo/dom-webview`,** a WebView module for DOM components. The app
+  doesn't use it, and nothing loads remote content, but it ships in the APK. Excluding it
+  from autolinking can be considered once builds are verified.
