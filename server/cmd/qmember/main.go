@@ -5,6 +5,8 @@
 //	qmember serve --viewer-only --data <dir>
 //	qmember import <file> --data <dir> [--recorded-at <RFC 3339>] [--precision <p>] [--title <t>] [--note <n>]
 //	qmember reindex --data <dir>
+//	qmember admin set-password --data <dir>
+//	qmember admin pairing-code --data <dir>
 //	qmember version
 package main
 
@@ -18,7 +20,7 @@ import (
 )
 
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 const usage = `usage:
@@ -26,10 +28,12 @@ const usage = `usage:
   qmember serve --viewer-only --data <dir> [--viewer-listen <addr>]
   qmember import <file> --data <dir> [--recorded-at <time>] [--precision <p>] [--title <t>] [--note <n>]
   qmember reindex --data <dir>
+  qmember admin set-password --data <dir>   (the password comes from standard input)
+  qmember admin pairing-code --data <dir>
   qmember version
 `
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -41,6 +45,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdImport(ctx, args[1:], stdout, stderr)
 	case "reindex":
 		return cmdReindex(ctx, args[1:], stdout, stderr)
+	case "admin":
+		return cmdAdmin(ctx, args[1:], stdin, stdout, stderr)
 	case "version", "--version", "-version":
 		return cmdVersion(stdout)
 	case "help", "-h", "-help", "--help":

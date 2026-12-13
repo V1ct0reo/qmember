@@ -36,6 +36,12 @@ func cmdReindex(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		return 1
 	}
 	fmt.Fprintf(stdout, "reindexed %d memories from their sidecars\n", res.Memories)
+	if res.SetAside != "" {
+		// The auth tables are not rebuildable (ADR 0005); they went with the old file.
+		fmt.Fprintf(stderr, "the old database could not be opened and was moved to %s.\n"+
+			"It holds the admin password and the paired devices: set the password again\n"+
+			"(qmember admin set-password) and pair every phone again.\n", res.SetAside)
+	}
 	status := 0
 	for _, p := range res.Problems {
 		fmt.Fprintf(stderr, "%s\n", p)
