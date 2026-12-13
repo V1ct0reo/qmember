@@ -117,10 +117,13 @@ wrappers.
 foundations and the app scaffold (STATUS.md). The second (branch `m1/api`) adds pairing, the
 admin session page, tus uploads with finalise, the memory list and `qmember verify`, and a
 contract test of the app's API client against a real server (`scripts/contract-test.sh`).
-Ticked items have a test in `server/`; an independent review checked the first slice's for
-vacuous assertions, and the fsync-order, link-state and fail-closed tests were also shown to
-fail on a deliberate regression. Not built yet: in the app, recording, the native upload module
-and an APK.
+Ticked items have a test in `server/`. An independent review checked both slices' tests
+for vacuous assertions, and the safety tests (fsync order, link state, fail-closed admin,
+pairing, ownership, idempotency, the finalise undo) were shown to fail on a deliberate
+regression. CI builds an installable dev APK for every pull request that touches `app/`
+(`app-build`). Not built yet: in the app, recording and the native upload module; on the
+server, the admin page's remove/restore action and `verify`'s cross-check of the index
+(the "0 dangling rows" of the drill below).
 
 **Acceptance criteria** (the first CI jobs, not just manual checks):
 - [x] Ingest crash-ordering test: a crash between rename and sidecar-write never yields a

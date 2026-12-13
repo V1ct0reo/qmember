@@ -10,6 +10,7 @@ direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added*
 #19 are decided**; #10 is superseded by the owner's "server from source + app first" direction;
 #7 and #9 now describe the eventual NAS, not the dev box (ADR 0022); **#23–#25 added**.
 **Revised 2026-12-13:** **#25 decided** (ADR 0021 accepted); **#26 added and decided** (permanent names kept).
+**#27 added** (2026-12-13, M1 slice 2): one Go module outside ADR 0004's dependency list.
 
 **Answered so far:** #4 public · #13 Go server, independent app stack · #18 Apache-2.0 ·
 #19 date + random slug · #25 app stack (ADR 0021) · #26 names kept. **Needed before M1 code:** no open question;
@@ -560,3 +561,28 @@ it can never be taken over by a lapsed domain registration.
 
 **Blocks.** The first install on a phone you intend to keep using (M1 "the real thing"), and the
 limited-distribution registration (OQ #14). Not code.
+
+
+## 27. `golang.org/x/exp` as a direct Go dependency (added 2026-12-13)
+
+**Question.** ADR 0004 (accepted) lists the server's allowed Go dependencies: tusd v2,
+`x/crypto`, `x/time` and the QR encoder, plus SQLite. The upload slice (M1, branch `m1/api`)
+added one module that is not on the list, `golang.org/x/exp`. Accept it?
+
+**Why it is there.** tusd v2.10.4 logs through `golang.org/x/exp/slog`, and its
+`Config.Logger` field has that package's type. The server passes tusd a logger that forwards
+tusd's errors into the server's own log and drops everything else
+(`server/internal/admin/uploads.go`). That needs the type, so `go.mod` lists the module as a
+direct requirement.
+
+**What it changes.** Nothing in the binary: tusd, which ADR 0004 allows, compiles `x/exp` in
+anyway. The import only moves the module from "indirect" to "direct" in `go.mod`. It is a
+bookkeeping question, not a new trust decision.
+
+**Options.** (a) Accept it, and add it to ADR 0004's list as "what tusd needs"; (b) drop the
+custom logger and let tusd log to the default logger, which puts tusd's request lines,
+including upload IDs, into the server's log unfiltered.
+
+**Recommendation.** **(a)**.
+
+**Blocks.** Nothing. Merging `m1/api` does not wait for it.
