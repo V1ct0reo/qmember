@@ -70,19 +70,37 @@ func TestAdminFailsClosed(t *testing.T) {
 		t.Fatalf("--plane=all without an admin address: exit %d\n%s", code, p.log())
 	}
 
-	for _, addr := range []string{"0.0.0.0:0", "[::]:0", ":0", "8.8.8.8:0", "localhost:0"} {
-		_, errOut, code := runCLI(t, "serve", "--plane=admin", "--data", data, "--admin-listen", addr)
-		if code != 1 || strings.Contains(errOut, "msg=listening") {
-			t.Errorf("--admin-listen %s: exit %d\n%s", addr, code, errOut)
+	// Each refused address runs as a real process with the bounded wait, so
+	// a regression fails within waitExit's limit instead of binding the
+	// address and serving until the whole test binary times out. The reason
+	// is checked too: a public address would also exit 1 if the check were
+	// gone, only later, with "cannot bind".
+	refused := func(what, reason string, args ...string) {
+		t.Helper()
+		p := startQmember(t, nil, append([]string{"serve", "--plane=admin", "--data", data}, args...)...)
+		code := p.waitExit()
+		out := p.log()
+		if code != 1 || !strings.Contains(out, reason) || strings.Contains(out, "msg=listening") || strings.Contains(out, "cannot bind") {
+			t.Errorf("%s: exit %d, want 1 with %q before binding:\n%s", what, code, reason, out)
 		}
 	}
+	for _, c := range []struct{ addr, reason string }{
+		{"0.0.0.0:0", "is a wildcard"},
+		{"[::]:0", "is a wildcard"},
+		{":0", "a wildcard bind is never allowed"},
+		{"8.8.8.8:0", "is not a private address"},
+		{"[2001:db8::1]:0", "is not a private address"},
+		{"localhost:0", "must be an IP address, not a name"},
+	} {
+		refused("--admin-listen "+c.addr, c.reason, "--admin-listen", c.addr)
+	}
+	// One refused address among good ones refuses them all.
+	refused("--admin-listen 127.0.0.1:0,0.0.0.0:0", "is a wildcard", "--admin-listen", "127.0.0.1:0,0.0.0.0:0")
 	// A wildcard in the config file is refused the same way.
 	if err := os.WriteFile(filepath.Join(data, "config", "config.toml"), []byte(`admin_listen = ["0.0.0.0:0"]`+"\n"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if _, errOut, code := runCLI(t, "serve", "--plane=admin", "--data", data); code != 1 || !strings.Contains(errOut, "wildcard") {
-		t.Errorf("config wildcard: exit %d\n%s", code, errOut)
-	}
+	refused("config wildcard", "is a wildcard")
 }
 
 // ROADMAP M1 acceptance (ADR 0009): with --plane=viewer and --plane=admin as
