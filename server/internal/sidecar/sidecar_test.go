@@ -111,6 +111,53 @@ func TestWorkedExamplesRoundTrip(t *testing.T) {
 	}
 }
 
+// A sidecar is read by people in a text editor (sidecar-schema intro): & < >
+// are written as themselves, never as \u0026, \u003c, \u003e, in known
+// fields, unknown fields and their keys alike, and read back unchanged.
+func TestEncodeKeepsHTMLCharactersLiteral(t *testing.T) {
+	m, err := Decode([]byte(strings.Replace(exampleM1, `"groups": [],`, `"groups": [], "future <&> key": "R&D <tape>",`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Title = "Tom & Jerry <3 > all"
+	m.Note = "<b>not bold</b> & so on"
+	m.People = []string{"Ann & Bob", "<Carol>"}
+	m.Place = "Smith & Sons, Main St. > 3rd floor"
+	m.LinkState.NoticeText = "Removed <for now> & kept"
+	out, err := Encode(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"title": "Tom & Jerry <3 > all"`,
+		`"note": "<b>not bold</b> & so on"`,
+		`"Ann & Bob"`, `"<Carol>"`,
+		`"place": "Smith & Sons, Main St. > 3rd floor"`,
+		`"notice_text": "Removed <for now> & kept"`,
+		`"future <&> key": "R&D <tape>"`,
+	} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("encoding lacks %s", want)
+		}
+	}
+	for _, esc := range []string{`\u0026`, `\u003c`, `\u003e`} {
+		if bytes.Contains(out, []byte(esc)) {
+			t.Errorf("encoding escapes HTML characters (%s):\n%s", esc, out)
+		}
+	}
+	back, err := Decode(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(back, m) {
+		t.Errorf("round trip changed the memory:\n%+v\n%+v", back, m)
+	}
+	again, err := Encode(back)
+	if err != nil || !bytes.Equal(again, out) {
+		t.Errorf("encoding is not stable (err %v):\n%s\n%s", err, out, again)
+	}
+}
+
 func TestRejectsUnknownSchema(t *testing.T) {
 	for _, s := range []string{"qmember/memory/v2", "qmember/group/v1", ""} {
 		ex := strings.Replace(exampleM1, `"qmember/memory/v1"`, `"`+s+`"`, 1)
