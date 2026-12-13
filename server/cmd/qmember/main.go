@@ -7,7 +7,9 @@
 //	qmember reindex --data <dir>
 //	qmember verify --data <dir>
 //	qmember admin set-password --data <dir>
-//	qmember admin pairing-code --data <dir>
+//	qmember admin pairing-code --data <dir> [--member <handle>]
+//	qmember admin invite <handle> --data <dir> [--display-name <name>] [--days <n>]
+//	qmember admin members --data <dir>
 //	qmember version
 package main
 
@@ -31,7 +33,9 @@ const usage = `usage:
   qmember reindex --data <dir>
   qmember verify --data <dir>
   qmember admin set-password --data <dir>   (the password comes from standard input)
-  qmember admin pairing-code --data <dir>
+  qmember admin pairing-code --data <dir> [--member <handle>]
+  qmember admin invite <handle> --data <dir> [--display-name <name>] [--days <n>] [--admin-listen <addr>]
+  qmember admin members --data <dir>
   qmember version
 `
 
