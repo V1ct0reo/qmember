@@ -6,7 +6,8 @@ import (
 )
 
 // The durable filesystem steps of ADR 0005 (write → fsync → rename → fsync
-// the directory → sidecar last) all go through the helpers in this file, so
+// the directory → sidecar last), and those of undoing an ingest that failed
+// after its move into media/, all go through the helpers in this file, so
 // a test can record their order with ObserveFS. Each helper reports its step
 // only after the system call succeeded: a step that is skipped is missing
 // from the record, and a test that checks the sequence fails.
@@ -18,6 +19,7 @@ const (
 	OpSyncDir = "syncdir" // a directory's entries are durable
 	OpRename  = "rename"  // Path was renamed to To
 	OpMkdir   = "mkdir"   // a directory was created
+	OpRemove  = "remove"  // a file or an empty directory was removed
 )
 
 // FSOp is one completed durable step. Paths are host paths, as passed to the
@@ -76,5 +78,15 @@ func Mkdir(dir string) error {
 		return err
 	}
 	observe(FSOp{Op: OpMkdir, Path: dir})
+	return nil
+}
+
+// Remove removes a file or an empty directory (remove(2)). The removal is
+// durable only after SyncDir on its directory.
+func Remove(p string) error {
+	if err := os.Remove(p); err != nil {
+		return err
+	}
+	observe(FSOp{Op: OpRemove, Path: p})
 	return nil
 }
