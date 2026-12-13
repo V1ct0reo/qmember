@@ -37,6 +37,10 @@ type viewer struct {
 
 // New returns the viewer plane's handler. Its routes never overlap the admin
 // plane's: /api/, /admin/ and /healthz are genuine 404s here (api.md §1.1).
+//
+// Methods: a path the viewer serves answers anything but GET and HEAD with
+// 405 and Allow: GET, HEAD; a path it does not serve is a 404 whatever the
+// method, so the admin plane's paths look the same here for every method.
 func New(opts Options) (http.Handler, error) {
 	log := opts.Log
 	if log == nil {
@@ -69,11 +73,12 @@ func New(opts Options) (http.Handler, error) {
 	mux.Handle("GET /m/{key}/original", v.limited(linkstate.Guard(v.resolver, keyOf, v.denyBytes, v.original), true))
 	mux.HandleFunc("GET /static/{file}", v.static)
 	mux.HandleFunc("GET /robots.txt", robots)
-	mux.HandleFunc("/", http.NotFound) // genuine 404 for everything else
+	// No catch-all route: the mux itself answers a path no route matches
+	// with a plain 404 for every method, and a matching path with another
+	// method with 405 and Allow: GET, HEAD.
 
 	var h http.Handler = mux
 	h = v.normalise(h)
-	h = getHeadOnly(h)
 	h = securityHeaders(h)
 	h = accessLog(log, h)
 	return h, nil
@@ -118,6 +123,12 @@ func (v *viewer) normalise(next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		if !getOrHead(r) {
+			// A viewer route, whatever the code: 405 before any lookup, so
+			// it neither counts as a miss nor tells codes apart.
+			methodNotAllowed(w)
+			return
+		}
 		key, ok := slug.Normalise(segs[1])
 		if !ok {
 			// Malformed: the friendly "unknown code" page (bytes: plain 404).
@@ -147,15 +158,14 @@ func (v *viewer) limited(next http.Handler, bytes bool) http.Handler {
 	})
 }
 
-func getHeadOnly(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "405 method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+func getOrHead(r *http.Request) bool {
+	return r.Method == http.MethodGet || r.Method == http.MethodHead
+}
+
+// methodNotAllowed answers like the mux does for its own routes.
+func methodNotAllowed(w http.ResponseWriter) {
+	w.Header().Set("Allow", "GET, HEAD")
+	http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 }
 
 func robots(w http.ResponseWriter, _ *http.Request) {
