@@ -6,23 +6,24 @@ its ops subcommands. The contracts it implements are
 [`docs/architecture/api.md`](../docs/architecture/api.md) and the frozen
 [`docs/architecture/sidecar-schema.md`](../docs/architecture/sidecar-schema.md) (v1).
 
-This is the first M1 slice ([ROADMAP](../docs/ROADMAP.md) "M1 — Dev skeleton"): slugs, the
-data root, sidecars, ingest with the ffprobe type gate, the SQLite index, the viewer pages
-and media routes, and `GET /api/v1/health`.
+This is M1 so far ([ROADMAP](../docs/ROADMAP.md) "M1 — Dev skeleton"): slugs, the data
+root, sidecars, ingest with the ffprobe type gate, the SQLite index, the viewer pages and
+media routes, `GET /api/v1/health`, and (second slice) the admin password, the admin page
+behind a local session, the typed pairing code and `POST /api/v1/devices/pair` with device
+tokens.
 
 ## What M1 still lacks
 
-Not built yet, so health reports an empty `features` list and the app can't pair or upload:
+Not built yet, so health reports `"features": ["pairing"]` and the app can pair but not
+upload:
 
 - `qmember verify`: hash every original against its sidecar, report dangling index rows.
-- Pairing: `POST /api/v1/devices/pair`, the typed pairing code and device tokens
-  (api.md §3.2, ADR 0015).
 - tus uploads and finalise: `/api/v1/uploads` and `POST /api/v1/memories` (api.md §3.3,
   §3.4). Until then `qmember import` is the only way into the archive; it runs the same
   ingest core finalise will.
-- The memory list, `GET /api/v1/memories` (api.md §3.5).
-- The admin page behind a local session that shows the pairing code and the memory list
-  (ROADMAP M1).
+- The memory list, `GET /api/v1/memories` (api.md §3.5). The bearer-token middleware those
+  routes need exists (`handleDevice` in `internal/admin`); no route uses it yet.
+- Removing and restoring a memory on the admin page (the link-state action of ADR 0007).
 - Re-minting the slug when `recorded_at` is corrected before the first print: there is no
   way to edit a date yet. api.md puts the edit endpoint in M2 (§6), the ROADMAP lists the
   re-mint under M1.
@@ -78,6 +79,67 @@ admin plane (`/api/v1/health`) on `http://127.0.0.1:8781/`.
 
 Stop the server with Ctrl-C.
 
+## The admin page and pairing a phone
+
+The admin plane serves the HTML admin UI under `/admin/` (ADR 0007): log in with the admin
+password, create a pairing code, revoke devices, see the memories with links to their viewer
+pages. It lives on the admin plane only; the viewer answers `/admin/…` with 404.
+
+1. **Set the admin password.** There is no default, and the admin page refuses every login
+   until one is set.
+
+   ```sh
+   go run ./cmd/qmember admin set-password --data ../dev-data
+   ```
+
+   At a terminal it asks twice, without echo. From a script it reads the first line of
+   standard input (`… admin set-password --data ../dev-data < password-file`); only the line
+   ending is removed. At least 12 characters. It is stored as an Argon2id hash (64 MiB,
+   t=3, p=2). Setting it again signs out every admin session, also on a running server.
+2. **Open the admin page**: `http://127.0.0.1:8781/admin/`, or whatever address the admin
+   plane listens on, and log in.
+3. **Create a pairing code** with the button. The page shows it once, as `XXXX-XXXX`: valid
+   for 10 minutes, for one phone; five wrong tries end it, and so does creating a new one
+   (only one code is active). Without a browser, mint it from the command line; a running
+   server accepts it at once:
+
+   ```sh
+   go run ./cmd/qmember admin pairing-code --data ../dev-data
+   ```
+
+4. **Pair**: in the app, enter the admin plane's base URL as the server address and type the
+   code. By hand:
+
+   ```sh
+   curl -sS -X POST -H 'Content-Type: application/json'         -d '{"code":"ABCD-EFGH","device_name":"curl"}' http://127.0.0.1:8781/api/v1/devices/pair
+   ```
+
+   The answer carries the device token (`qmd_…`) once. Treat it like a password.
+5. **Revoke** a device on the admin page: its next request gets 401 and the app asks to pair
+   again.
+
+How it behaves:
+
+- **Session:** ends 30 minutes after the last request, 12 hours after login, or with *Log
+  out*. Every form carries a CSRF token; cross-origin browser POSTs are refused as well.
+  Logins are rate-limited per client address (5 quick tries, then one per 12 s); so is
+  pairing (10, then one per 6 s).
+- **The cookie** is `HttpOnly`, `SameSite=Strict` and `Path=/`, and it is `Secure` (named
+  `__Host-qmember_admin`) **exactly when the request arrived over TLS**. Development runs
+  the admin plane over plain HTTP, and browsers refuse a `Secure` cookie over plain HTTP to
+  anything but `localhost`, so there the cookie is not `Secure`. That is safe only because
+  the admin plane binds private addresses alone (fail-closed, ADR 0009): use it on
+  `127.0.0.1` or over the overlay, whose WireGuard encrypts it. On a bare LAN the password
+  and the cookie travel in clear, and the page says when a connection is plain HTTP. No
+  forwarding header (`X-Forwarded-Proto`) is trusted: the admin plane must never sit behind
+  a proxy (ADR 0007).
+- **Where it lives:** the admin password hash, sessions, the pairing code and the paired
+  devices are tables in `db/qmember.db`, stored as hashes only. They are not rebuildable from
+  the sidecars (ADR 0005): `qmember reindex` keeps them, but if `db/` is lost, or reindex
+  has to set an unreadable database aside (it says so), set the password again and pair
+  every phone again. No memory is affected.
+- Neither the password, the pairing code nor a token is ever logged.
+
 ## Import a test clip
 
 Until uploads exist, `qmember import` is the way into the archive. It copies the file into
@@ -109,11 +171,14 @@ ffprobe can't identify, or a container outside the whitelist, is refused.
 ## Other subcommands
 
 ```sh
-go run ./cmd/qmember reindex --data ../dev-data   # rebuild db/ and INDEX.csv from the sidecars
+go run ./cmd/qmember reindex --data ../dev-data   # rebuild the memory index and INDEX.csv from the sidecars
+go run ./cmd/qmember admin set-password --data ../dev-data
+go run ./cmd/qmember admin pairing-code --data ../dev-data
 go run ./cmd/qmember version
 ```
 
-The admin plane also rebuilds a missing database from the sidecars when it starts.
+The admin plane also rebuilds a missing database from the sidecars when it starts, and so
+do the `admin` subcommands.
 
 ## Tests
 
@@ -131,14 +196,16 @@ CI (`.github/workflows/server.yml`) runs the same, with the same tool versions.
 Tests that need media generate tiny clips with ffmpeg and skip with a message when it is
 missing; CI sets `QMEMBER_REQUIRE_FFMPEG=1`, which turns that skip into a failure. The
 process tests in `cmd/qmember` re-run the test binary as `qmember` (separate processes,
-random ports on `127.0.0.1`) for the split-plane, cold-start, fail-closed and
-no-absolute-paths checks. On a busy machine, `go test -p 2 ./...` limits parallel builds.
+random ports on `127.0.0.1`) for the split-plane, cold-start, fail-closed,
+no-absolute-paths and admin CLI checks (a password and pairing codes from separate CLI
+processes work against a running server). A pseudo-terminal test checks that the password
+prompt does not echo. On a busy machine, `go test -p 2 ./...` limits parallel builds.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `cmd/qmember/` | `serve`, `import`, `reindex`, `version` |
+| `cmd/qmember/` | `serve`, `import`, `reindex`, `admin set-password`, `admin pairing-code`, `version` |
 | `internal/slug/` | Slug mint, check character, normalisation (ADR 0003) |
 | `internal/ulid/` | ULIDs for memory directories |
 | `internal/dataroot/` | Data-root layout, `config/config.toml`, atomic writes, free-space guard |
@@ -147,10 +214,11 @@ no-absolute-paths checks. On a busy machine, `go test -p 2 ./...` limits paralle
 | `internal/index/` | SQLite index (`PRAGMA user_version` migrations), reindex, `INDEX.csv` |
 | `internal/linkstate/` | The resolver in front of every `/m/` route (ADR 0007) |
 | `internal/viewer/` | Viewer plane: pages, media, `/c`, headers, miss rate limit |
-| `internal/admin/` | Admin plane: `/api/v1/health`, fail-closed listen check |
+| `internal/admin/` | Admin plane: `/api/v1/health`, `/api/v1/devices/pair`, the bearer middleware, the `/admin/` UI, fail-closed listen check |
+| `internal/auth/` | Admin password (Argon2id), sessions, pairing codes, device tokens |
 | `internal/testmedia/` | ffmpeg-generated test clips |
 | `migrations/` | Sequential SQL, embedded (ADR 0012) |
-| `web/` | Page templates and the one stylesheet (no inline script or style) |
+| `web/` | Page templates and stylesheets, viewer and `admin/` (no script, no inline style) |
 
-Dependencies: `modernc.org/sqlite`, `github.com/BurntSushi/toml` (config) and
-`golang.org/x/time` (rate limit). `vendor/` is not committed yet (see above).
+Dependencies: `modernc.org/sqlite`, `github.com/BurntSushi/toml` (config),
+`golang.org/x/time` (rate limits) and `golang.org/x/crypto` (Argon2id). `vendor/` is not committed yet (see above).
