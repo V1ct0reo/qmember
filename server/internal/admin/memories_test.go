@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/V1ct0reo/qmember/server/internal/sidecar"
 	"github.com/V1ct0reo/qmember/server/internal/slug"
@@ -413,5 +414,48 @@ func TestMemoryList(t *testing.T) {
 		if strings.Contains(rec.Body.String(), `"`+internal+`"`) {
 			t.Errorf("the list exposes %s", internal)
 		}
+	}
+}
+
+// api.md §3.4 step 3: finalise checks the upload, takes tusd's lock of it
+// (waiting for a running HEAD or DELETE), then checks it again. A DELETE
+// that ran in between makes the upload unknown: 404, not a failed ingest.
+func TestFinaliseUploadDeletedWhileWaiting(t *testing.T) {
+	e := newEnv(t, testConfig())
+	token, _ := e.device("A")
+	data := []byte("0123456789")
+	id := e.upload(token, data, clipMeta(data))
+
+	// Hold the upload's lock as a running request would; the release
+	// request tells when finalise waits for it, past its first check.
+	lock, err := e.s.uploads.Composer().Locker.NewLock(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := make(chan struct{}, 1)
+	if err := lock.Lock(context.Background(), func() {
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- e.finalise(token, id, sum(data)) }()
+	select {
+	case <-waiting:
+	case <-time.After(10 * time.Second):
+		lock.Unlock()
+		t.Fatal("finalise never asked for the upload's lock")
+	}
+	if err := e.s.uploads.Delete(id); err != nil { // the DELETE in between
+		t.Fatal(err)
+	}
+	lock.Unlock()
+
+	rec := <-done
+	if code, _ := errCode(t, rec); rec.Code != 404 || code != "upload_not_found" {
+		t.Fatalf("finalise of an upload deleted while it waited = %d %s", rec.Code, rec.Body)
 	}
 }
