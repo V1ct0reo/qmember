@@ -1,0 +1,11 @@
+{{define "title"}}{{if .Mistyped}}This code looks mistyped{{else}}Unknown code{{end}}{{end}}
+{{define "content"}}
+{{if .Mistyped}}
+<h1>This code looks mistyped</h1>
+<p>One of its characters doesn't fit. Please compare it with the printed code and try again.</p>
+{{else}}
+<h1>Unknown code</h1>
+<p>No memory has this code. Please compare it with the printed code and try again.</p>
+{{end}}
+{{if .WithForm}}{{template "codeform" .}}{{else}}<p><a href="/c">Type a code</a></p>{{end}}
+{{end}}

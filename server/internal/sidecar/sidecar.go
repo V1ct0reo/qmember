@@ -219,7 +219,10 @@ func Decode(b []byte) (*Memory, error) {
 	return &m, nil
 }
 
-var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var (
+	sha256Re   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	originalRe = regexp.MustCompile(`^original\.[a-z0-9]{1,8}$`)
+)
 
 // Validate checks the invariants every v1 reader relies on. It accepts
 // unknown values of extensible enums (kind, link_state.state, precision).
@@ -242,8 +245,7 @@ func (m *Memory) Validate() error {
 	if err := dataroot.CheckRel(m.OriginalFile); err != nil {
 		return fail("original_file: %v", err)
 	}
-	base := path.Base(m.OriginalFile)
-	if !strings.HasPrefix(base, "original.") || len(base) <= len("original.") || path.Base(path.Dir(m.OriginalFile)) != m.ID {
+	if !originalRe.MatchString(path.Base(m.OriginalFile)) || path.Base(path.Dir(m.OriginalFile)) != m.ID {
 		return fail("original_file must be original.<ext> in the memory's own directory")
 	}
 	if m.Kind == "" || m.ContentType == "" || m.ProbedContainer == "" {

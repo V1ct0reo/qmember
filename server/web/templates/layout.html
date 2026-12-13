@@ -1,0 +1,25 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>{{template "title" .}}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+{{template "content" .}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "codeform"}}
+<form method="get" action="/c" class="codeform">
+<label for="code">The code printed under the QR code</label>
+<input id="code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="YYYYMMDD-XXXXXXXXXXXXX">
+<button type="submit">Open</button>
+</form>
+{{end}}
