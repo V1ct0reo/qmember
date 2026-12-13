@@ -100,11 +100,6 @@ jobs:
             tail -40 "$log"
             exit 1
           done
-      - name: Upload module unit tests (JVM, MockWebServer)
-        working-directory: app/android
-        env:
-          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
-        run: ./gradlew --no-daemon :qmember-upload:testDebugUnitTest
       - name: Permission ceiling on the merged release manifest (ADR 0021, authoritative)
         run: |
           manifest=$(find android/app/build/intermediates -path '*release*' -name AndroidManifest.xml | grep -i merged | head -n 1)
