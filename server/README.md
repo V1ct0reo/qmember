@@ -8,8 +8,25 @@ its ops subcommands. The contracts it implements are
 
 This is the first M1 slice ([ROADMAP](../docs/ROADMAP.md) "M1 — Dev skeleton"): slugs, the
 data root, sidecars, ingest with the ffprobe type gate, the SQLite index, the viewer pages
-and media routes, and `GET /api/v1/health`. Pairing, tus uploads, finalise and the memory
-list are not here yet, so health reports an empty `features` list.
+and media routes, and `GET /api/v1/health`.
+
+## What M1 still lacks
+
+Not built yet, so health reports an empty `features` list and the app can't pair or upload:
+
+- `qmember verify`: hash every original against its sidecar, report dangling index rows.
+- Pairing: `POST /api/v1/devices/pair`, the typed pairing code and device tokens
+  (api.md §3.2, ADR 0015).
+- tus uploads and finalise: `/api/v1/uploads` and `POST /api/v1/memories` (api.md §3.3,
+  §3.4). Until then `qmember import` is the only way into the archive; it runs the same
+  ingest core finalise will.
+- The memory list, `GET /api/v1/memories` (api.md §3.5).
+- The admin page behind a local session that shows the pairing code and the memory list
+  (ROADMAP M1).
+- Re-minting the slug when `recorded_at` is corrected before the first print: there is no
+  way to edit a date yet. api.md puts the edit endpoint in M2 (§6), the ROADMAP lists the
+  re-mint under M1.
+- `vendor/`: dependencies come from the module proxy, checked against `go.sum`.
 
 ## Requirements
 
@@ -20,29 +37,44 @@ list are not here yet, so health reports an empty `features` list.
 
 ## Run it in development
 
-From this directory (`server/`). The data root `../dev-data` is git-ignored (ADR 0022 §3,
-§5: development data is disposable).
+From this directory (`server/`). The data root is `../dev-data`, i.e. `dev-data/` at the
+repository root, which is git-ignored (ADR 0022 §3, §5: development data is disposable,
+but it may hold real family clips, so it must never be committed).
 
 ```sh
 go run ./cmd/qmember serve --plane=all --data ../dev-data --admin-listen 127.0.0.1:8781
 ```
 
+That runs both planes on this machine only: the viewer on `http://127.0.0.1:8780/`, the
+admin plane (`/api/v1/health`) on `http://127.0.0.1:8781/`.
+
+- **The admin plane refuses to start without an explicit address** (fail-closed,
+  ADR 0009), and the config the first start writes names none, so the command without
+  `--admin-listen` exits with "refusing to start". Give it an IP literal that is loopback,
+  a LAN address or an overlay (NetBird) address, never `0.0.0.0`, `::` or a host name.
 - The viewer plane listens on `viewer_listen` (default `127.0.0.1:8780`), the admin plane on
   `admin_listen`. Both come from `../dev-data/config/config.toml`, which the first start
-  creates with defaults; `--viewer-listen` and `--admin-listen` override them.
-- **The admin plane refuses to start without an explicit address** (fail-closed,
-  ADR 0009). The default config names none. Give it an IP literal that is loopback, a LAN
-  address or an overlay (NetBird) address, never `0.0.0.0`, `::` or a host name.
-- To reach the dev box from a phone, list its LAN and/or overlay address in the config,
-  for example `viewer_listen = ["127.0.0.1:8780", "<overlay IP>:8780"]` and
-  `admin_listen = ["<overlay IP>:8781"]`. Prefer the overlay: plain HTTP is acceptable
-  only there and for disposable data (api.md §1.2). Ports 8080–8082 and 8888 are taken on
-  the dev box; 8780/8781 are Qmember's.
+  creates; `--viewer-listen` and `--admin-listen` override them (comma-separated for more
+  than one address).
+- To reach the dev box from a phone, bind both planes to its overlay (or LAN) address as
+  well. The viewer too: the app learns the viewer's address from health, as the host it
+  used for the admin plane plus the viewer port (api.md §1.2).
+
+  ```sh
+  go run ./cmd/qmember serve --plane=all --data ../dev-data \
+      --viewer-listen 127.0.0.1:8780,<overlay-ip>:8780 --admin-listen <overlay-ip>:8781
+  ```
+
+  or put the same lists into `../dev-data/config/config.toml` (`viewer_listen`,
+  `admin_listen`) and drop the flags. Prefer the overlay: plain HTTP is acceptable only
+  there and for disposable data (api.md §1.2). Ports 8080–8082 and 8888 are taken on the
+  dev box; 8780/8781 are Qmember's.
 - `--plane=all` is for development only and says so in the log. Production runs
   `--plane=viewer` and `--plane=admin` as two processes (ADR 0009).
 - `serve --viewer-only --data <dir>` is the resurrection mode: the viewer plane from the
   sidecars alone, with no database and no config needed. It never writes to the data root,
-  so it also runs on a read-only copy.
+  so it also runs on a read-only copy. (`--plane=viewer` opens the index read-only; SQLite
+  then keeps its `-wal`/`-shm` files under `db/`, and that is all the viewer writes.)
 
 Stop the server with Ctrl-C.
 
@@ -86,10 +118,15 @@ The admin plane also rebuilds a missing database from the sidecars when it start
 ## Tests
 
 ```sh
+gofmt -l .
 go vet ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 go test ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 CGO_ENABLED=0 go build -trimpath -o bin/qmember ./cmd/qmember
 ```
+
+CI (`.github/workflows/server.yml`) runs the same, with the same tool versions.
 
 Tests that need media generate tiny clips with ffmpeg and skip with a message when it is
 missing; CI sets `QMEMBER_REQUIRE_FFMPEG=1`, which turns that skip into a failure. The
@@ -116,4 +153,4 @@ no-absolute-paths checks. On a busy machine, `go test -p 2 ./...` limits paralle
 | `web/` | Page templates and the one stylesheet (no inline script or style) |
 
 Dependencies: `modernc.org/sqlite`, `github.com/BurntSushi/toml` (config) and
-`golang.org/x/time` (rate limit). `vendor/` is not committed yet.
+`golang.org/x/time` (rate limit). `vendor/` is not committed yet (see above).
