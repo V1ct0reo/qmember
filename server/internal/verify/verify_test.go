@@ -178,6 +178,29 @@ func TestFindsDamage(t *testing.T) {
 			add(t, r, "01M9NAMB64H3M6P0R2S8T4V5W7", slugA, 10)
 			// Reported at the second directory in walk order.
 		}, []string{DuplicateSlug + " " + dirOf(idA)}, false},
+		{"two sidecars, one sha256", func(t *testing.T, r *dataroot.Root) {
+			// A's bytes again, as a second memory with its own id and slug.
+			m, err := sidecar.Read(r, dirOf(idA))
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(r.Abs(m.OriginalFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.ID, m.Slug = "01M9NAMB64H3M6P0R2S8T4V5W7", "20261212-1RWP8EXBQFZC8"
+			m.OriginalFile = dirOf(m.ID) + "/original.mp4"
+			if err := os.MkdirAll(r.Abs(dirOf(m.ID)), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(r.Abs(m.OriginalFile), b, 0o640); err != nil {
+				t.Fatal(err)
+			}
+			if err := sidecar.Write(r, m); err != nil {
+				t.Fatal(err)
+			}
+			// Reported at the second directory in walk order.
+		}, []string{DuplicateSHA256 + " " + dirOf(idA)}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
