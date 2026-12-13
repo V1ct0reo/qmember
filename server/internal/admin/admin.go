@@ -1,20 +1,28 @@
-// Package admin is the admin plane: the /api/v1 device API (api.md §3).
-// Its routes never overlap the viewer plane's; it serves no /m/ routes.
+// Package admin is the admin plane: the /api/v1 device API (api.md §3) and
+// the HTML admin UI under /admin/ (session cookie, ADR 0007). Its routes
+// never overlap the viewer plane's; it serves no /m/ routes.
 //
-// This slice serves GET /api/v1/health. Pairing, tus uploads, finalise and
-// the memory list come next; until they exist, health does not advertise
-// their features, so an app never enables UI for them.
+// Served so far: GET /api/v1/health, POST /api/v1/devices/pair, and the
+// admin UI (login, pairing code, devices, memory list). Routes that need a
+// device token are registered with handleDevice. Health advertises only the
+// features that are served, so an app never enables UI for the others.
 package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
+	"golang.org/x/time/rate"
+
+	"github.com/V1ct0reo/qmember/server/internal/auth"
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
+	"github.com/V1ct0reo/qmember/server/internal/index"
 	"github.com/V1ct0reo/qmember/server/internal/version"
 )
 
@@ -22,6 +30,9 @@ import (
 type Options struct {
 	Root   *dataroot.Root
 	Config dataroot.Config
+	// Index is the open, read-write qmember database: the memory list for
+	// the admin page and the auth tables (package auth). Required.
+	Index *index.Index
 	// ViewerPort is the viewer plane's port, used to derive viewer_base_url
 	// from the request's Host when the config doesn't set it (api.md §1.2).
 	ViewerPort int
@@ -29,30 +40,119 @@ type Options struct {
 	// what this server actually serves.
 	Features []string
 	Log      *slog.Logger
+
+	// Now is the clock. Default time.Now.
+	Now func() time.Time
+	// PairRate and PairBurst bound POST /api/v1/devices/pair per client
+	// address (ADR 0015, api.md §2.7). Default one per 6 s, burst 10.
+	PairRate  rate.Limit
+	PairBurst int
+	// LoginRate and LoginBurst bound POST /admin/login per client address.
+	// Default one per 12 s, burst 5.
+	LoginRate  rate.Limit
+	LoginBurst int
+	// SessionIdle and SessionMax end an admin session that saw no request
+	// for SessionIdle, or that is older than SessionMax. Default 30 minutes
+	// and 12 hours.
+	SessionIdle time.Duration
+	SessionMax  time.Duration
 }
 
 type server struct {
-	opts Options
-	log  *slog.Logger
+	opts       Options
+	log        *slog.Logger
+	now        func() time.Time
+	auth       *auth.Store
+	pairLimit  *keyedLimiter
+	loginLimit *keyedLimiter
+	session    auth.SessionPolicy
+	// kdf admits one Argon2id computation (64 MiB) at a time, so parallel
+	// logins cannot add up to an out-of-memory on a modest box (ADR 0007).
+	kdf   chan struct{}
+	pages *adminPages
+	mux   *http.ServeMux
 }
 
 // New returns the admin plane's handler.
-func New(opts Options) http.Handler {
+func New(opts Options) (http.Handler, error) {
+	s, err := newServer(opts)
+	if err != nil {
+		return nil, err
+	}
+	return s.handler(), nil
+}
+
+func newServer(opts Options) (*server, error) {
+	if opts.Index == nil {
+		return nil, errors.New("admin: no index")
+	}
 	if opts.Features == nil {
 		opts.Features = []string{}
 	}
-	s := &server{opts: opts, log: opts.Log}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.PairRate == 0 {
+		opts.PairRate = rate.Every(6 * time.Second)
+	}
+	if opts.PairBurst == 0 {
+		opts.PairBurst = 10
+	}
+	if opts.LoginRate == 0 {
+		opts.LoginRate = rate.Every(12 * time.Second)
+	}
+	if opts.LoginBurst == 0 {
+		opts.LoginBurst = 5
+	}
+	if opts.SessionIdle == 0 {
+		opts.SessionIdle = 30 * time.Minute
+	}
+	if opts.SessionMax == 0 {
+		opts.SessionMax = 12 * time.Hour
+	}
+	pages, err := loadAdminPages()
+	if err != nil {
+		return nil, err
+	}
+	s := &server{
+		opts:       opts,
+		log:        opts.Log,
+		now:        opts.Now,
+		auth:       auth.NewStore(opts.Index.DB()),
+		pairLimit:  newKeyedLimiter(opts.PairRate, opts.PairBurst),
+		loginLimit: newKeyedLimiter(opts.LoginRate, opts.LoginBurst),
+		session:    auth.SessionPolicy{Idle: opts.SessionIdle, Max: opts.SessionMax},
+		kdf:        make(chan struct{}, 1),
+		pages:      pages,
+		mux:        http.NewServeMux(),
+	}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
-	mux := http.NewServeMux()
+
+	mux := s.mux
 	mux.HandleFunc("GET /api/v1/health", s.health)
 	mux.HandleFunc("/api/v1/health", methodNotAllowed("GET, HEAD"))
+	mux.HandleFunc("POST /api/v1/devices/pair", s.pair)
+	mux.HandleFunc("/api/v1/devices/pair", methodNotAllowed("POST"))
+	// Authenticated device routes (uploads, finalise, the memory list) are
+	// registered with s.handleDevice.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "No such endpoint.", nil)
 	})
+	ui := s.adminUI()
+	mux.Handle("/admin/", ui)
+	mux.Handle("/admin", ui)
 	mux.HandleFunc("/", http.NotFound) // genuine 404: no viewer routes here
-	return accessLog(s.log, mux)
+	return s, nil
+}
+
+func (s *server) handler() http.Handler { return accessLog(s.log, s.mux) }
+
+// handleDevice registers a route that needs a device bearer token
+// (api.md §2.4). The handler finds the device with DeviceFrom.
+func (s *server) handleDevice(pattern string, h http.HandlerFunc) {
+	s.mux.Handle(pattern, s.requireDevice(h))
 }
 
 func methodNotAllowed(allow string) http.HandlerFunc {
