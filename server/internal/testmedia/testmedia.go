@@ -11,11 +11,18 @@ import (
 	"testing"
 )
 
+// RequireEnv, when set to 1 (as CI does), turns a missing ffmpeg into a test
+// failure instead of a skip, so the type-gate tests can't silently vanish.
+const RequireEnv = "QMEMBER_REQUIRE_FFMPEG"
+
 // Require skips the test unless ffmpeg and ffprobe are on PATH.
 func Require(t testing.TB) {
 	t.Helper()
 	for _, bin := range []string{"ffmpeg", "ffprobe"} {
 		if _, err := exec.LookPath(bin); err != nil {
+			if os.Getenv(RequireEnv) == "1" {
+				t.Fatalf("%s not found on PATH, and %s=1", bin, RequireEnv)
+			}
 			t.Skipf("SKIP: %s not found on PATH; install ffmpeg to run the media tests", bin)
 		}
 	}

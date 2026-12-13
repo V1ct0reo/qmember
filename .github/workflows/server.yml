@@ -1,0 +1,47 @@
+# Server (Go) CI on every push and pull request (ENGINEERING.md §2): gofmt, go vet, go test,
+# and a static CGO_ENABLED=0 build. The tests include the M1 acceptance checks (slug vectors,
+# uppercase routing, crash ordering, type-gate rejection, reindex, cold start, no absolute
+# paths, admin fail-closed, split planes). Actions are pinned by full commit SHA.
+name: server
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Install ffmpeg (the type gate and the ingest tests need ffprobe)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: go mod verify
+        run: go mod verify
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        env:
+          QMEMBER_REQUIRE_FFMPEG: "1" # a missing ffmpeg fails the job instead of skipping tests
+        run: go test -count=1 ./...
+      - name: Static build (CGO_ENABLED=0)
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -o bin/qmember ./cmd/qmember
+          ./bin/qmember version
