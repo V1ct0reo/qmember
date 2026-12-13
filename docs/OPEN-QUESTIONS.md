@@ -9,7 +9,7 @@ direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added*
 **Revised 2026-12-12** with the owner's first answers (`docs/FEEDBACK.md`): **#4, #13, #18 and
 #19 are decided**; #10 is superseded by the owner's "server from source + app first" direction;
 #7 and #9 now describe the eventual NAS, not the dev box (ADR 0022); **#23–#25 added**.
-**Revised 2026-12-13:** **#25 decided** (ADR 0021 accepted).
+**Revised 2026-12-13:** **#25 decided** (ADR 0021 accepted); **#26 added** (permanent names).
 
 **Answered so far:** #4 public · #13 Go server, independent app stack · #18 Apache-2.0 ·
 #19 date + random slug · #25 app stack (ADR 0021). **Needed before M1 code:** no open question;
@@ -528,3 +528,30 @@ and sources: ADR 0021, `docs/research/android-ota-updates.md`.
 
 **Blocks.** App scaffolding, the first app commit in M1.
 
+
+## 26. Permanent names: GitHub repository, Go module path, Android application ID (added 2026-12-13)
+
+**Question.** The first M1 slice needed names and used these defaults:
+
+- GitHub repository `qmember` under the owner's account.
+- Go module path `github.com/V1ct0reo/qmember/server`.
+- Android application ID `io.github.v1ct0reo.qmember` (the Kotlin module uses
+  `io.github.v1ct0reo.qmember.upload`).
+
+Keep them?
+
+**Why it matters.** The module path is cheap to change (one find-and-replace). The
+application ID is not. Android treats a different ID as a different app, so after the first
+install on a phone that keeps its data, and after the limited-distribution registration (OQ
+#14), changing it means uninstalling and re-pairing. Both names contain the owner's GitHub
+handle, which is public anyway once the repository is (git author and repository URL).
+
+**Options.** (a) Keep the defaults; (b) a project-neutral reverse domain you control, e.g.
+based on the eventual domain (OQ #1); (c) something else.
+
+**Recommendation.** **(a)** unless you plan to own a domain long-term and want the app tied to
+it. `io.github.<handle>` is the usual convention for open-source apps without a domain, and
+it can never be taken over by a lapsed domain registration.
+
+**Blocks.** The first install on a phone you intend to keep using (M1 "the real thing"), and the
+limited-distribution registration (OQ #14). Not code.
