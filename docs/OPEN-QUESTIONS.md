@@ -13,9 +13,11 @@ direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added*
 **#27 added** (2026-12-13, M1 slice 2): one Go module outside ADR 0004's dependency list.
 **#12 decided** (2026-12-13): yes, invited family members (ADR 0023).
 **#28 added** (2026-12-13): plain HTTP to host names during family testing (ADR 0023 §7).
+**#27 and #28 decided** (2026-12-13, owner): #27 (a), `x/exp` accepted; #28 (b), private name suffixes.
 
 **Answered so far:** #4 public · #13 Go server, independent app stack · #18 Apache-2.0 ·
-#19 date + random slug · #25 app stack (ADR 0021) · #26 names kept · #12 family members (ADR 0023). **Needed before M1 code:** no open question;
+#19 date + random slug · #25 app stack (ADR 0021) · #26 names kept · #12 family members (ADR 0023) ·
+#27 `x/exp` accepted · #28 private name suffixes over plain HTTP. **Needed before M1 code:** no open question;
 the remaining M0 items are documents (ROADMAP M0).
 Everything else gates later milestones; see each entry's "Blocks".
 
@@ -572,6 +574,9 @@ limited-distribution registration (OQ #14). Not code.
 
 ## 27. `golang.org/x/exp` as a direct Go dependency (added 2026-12-13)
 
+**Decided 2026-12-13 by the owner: (a).** `x/exp` stays a direct dependency and is on ADR
+0004's list as "what tusd needs".
+
 **Question.** ADR 0004 (accepted) lists the server's allowed Go dependencies: tusd v2,
 `x/crypto`, `x/time` and the QR encoder, plus SQLite. The upload slice (M1, branch `m1/api`)
 added one module that is not on the list, `golang.org/x/exp`. Accept it?
@@ -596,6 +601,12 @@ including upload IDs, into the server's log unfiltered.
 
 
 ## 28. Plain HTTP to host names during family testing? (added 2026-12-13)
+
+**Decided 2026-12-13 by the owner: (b).** Plain HTTP to a host name only with one of the
+private suffixes `.local`, `.lan`, `.home.arpa`, `.internal` or the NetBird DNS domain
+(`.netbird.cloud`). The app enforces it (ADR 0023 §7, api.md §1.2); the server refuses to mint
+invite links that break it (api.md §3.11). A self-hosted NetBird with its own DNS domain is
+not on the list yet: adding one means changing the app's list and the server's together.
 
 **Question.** During M1b, the test app accepts `http://` to `localhost` and to private or
 overlay IP addresses: the LAN ranges, and NetBird's `100.64.0.0/10` (ADR 0023 §7). Should

@@ -23,7 +23,10 @@ the box is a second runtime to patch for 20 years.
 - ffmpeg/ffprobe via `os/exec` against the system binary (the CLI is ffmpeg's most stable
   interface); ffmpeg optional — a missing thumbnail never blocks an ingest.
 - Small vendored dependencies only: `tus/tusd` v2 (library), `piglig/go-qr` (vendored: it is
-  20-year print infrastructure), `x/crypto` (Argon2id), `x/time/rate`.
+  20-year print infrastructure), `x/crypto` (Argon2id), `x/time/rate`, and `x/exp`, which is
+  what tusd needs: tusd's logger type is `x/exp/slog` (owner decision 2026-12-13,
+  OPEN-QUESTIONS #27). Versions are pinned in `go.mod` and checked by `go.sum`.
+  `piglig/go-qr` arrived with the invite QR codes (ADR 0023 §2, M1b).
 - Ops subcommands live in the same binary: `verify`, `reindex`, `regenerate`, `healthcheck`,
   `ritual` (timestamps manual rituals for `/healthz` age tracking — ADR 0017) — so the
   migration runbook never depends on scripts that didn't get copied. (`migrate-layout` was
