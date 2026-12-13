@@ -1,6 +1,9 @@
 // Package viewer is the viewer plane (api.md §4): /, /c, /m/{slug} with
 // /media and /original, /static/ and /robots.txt. GET and HEAD only, no
-// authentication, capability URLs. It never writes to the data root.
+// authentication, capability URLs. It never writes to the data root, except
+// the -wal/-shm files SQLite keeps under db/ while the index is open
+// read-only (ADR 0009); without the index (serve --viewer-only) it writes
+// nothing.
 package viewer
 
 import (
