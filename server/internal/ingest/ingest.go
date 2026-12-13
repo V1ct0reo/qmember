@@ -11,9 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +40,13 @@ func (e *HashMismatchError) Error() string {
 
 // ErrInvalidRequest wraps request validation failures.
 var ErrInvalidRequest = errors.New("invalid ingest request")
+
+// ErrUploadConsumed: the ingest failed after it had moved the file into
+// media/, and putting it back failed too. The file is no longer at
+// Request.Path: it is in its memory directory without a sidecar, which
+// `qmember verify` reports as no_sidecar. Only this error means that; after
+// any other error the file is where it was.
+var ErrUploadConsumed = errors.New("the file was moved into media/ and could not be put back")
 
 // Request describes one complete file to ingest.
 type Request struct {
@@ -78,20 +87,35 @@ type Ingester struct {
 	Rand io.Reader
 	Log  *slog.Logger
 
-	// failpoint, when set, is called at named steps; a non-nil error aborts
-	// the ingest there, as a crash would (tests only).
+	// failpoint, when set, is called at the named steps (tests only; see
+	// SetFailpoint).
 	failpoint func(step string) error
 
 	locks keyedMutex
 }
 
-// Steps at which a failpoint can abort an ingest, in order.
+// Steps at which a failpoint runs, in order. At the crash points
+// (StepBeforeRename, StepAfterRename, StepAfterSidecar) a failpoint error
+// stops the ingest at once, without any cleanup, as a crash would. At
+// StepWriteSidecar and StepSyncSidecar it stands for an I/O error of the
+// sidecar write and is handled like a real one.
 const (
-	StepBeforeRename  = "before-rename" // incoming file fsync'd, not yet moved
-	StepAfterRename   = "after-rename"  // original durable in media/, no sidecar yet
+	StepBeforeRename = "before-rename" // incoming file fsync'd, not yet moved
+	StepAfterRename  = "after-rename"  // original durable in media/, no sidecar yet
+	// StepWriteSidecar: writing memory.json fails before it is in place
+	// (e.g. ENOSPC).
+	StepWriteSidecar = "write-sidecar"
+	// StepSyncSidecar: memory.json is in place, but the fsync of its
+	// directory fails, so the write as a whole failed.
+	StepSyncSidecar   = "sync-sidecar"
 	StepAfterSidecar  = "after-sidecar" // sidecar durable, index not yet updated
 	maxSlugCollisions = 8
 )
+
+// SetFailpoint makes fn run at each step of every ingest (see the Step
+// constants). It exists for tests, including those of the packages that
+// call the ingester, and must not be called while an ingest runs.
+func (in *Ingester) SetFailpoint(fn func(step string) error) { in.failpoint = fn }
 
 func (in *Ingester) now() time.Time {
 	if in.Now != nil {
@@ -186,8 +210,9 @@ func HashFile(path string) (sum string, size int64, err error) {
 
 // Ingest turns req.Path into a memory. On success the file has been moved
 // into media/. It never deletes req.Path: on a *HashMismatchError or
-// *UnsupportedError the caller deletes the upload; on other errors the caller
-// keeps it so the request can be retried (api.md §3.4).
+// *UnsupportedError the caller deletes the upload; on other errors the file
+// is still at req.Path and the caller keeps it so the request can be
+// retried (api.md §3.4), except after ErrUploadConsumed.
 //
 // Order (the order is the contract): validate; idempotency by SHA-256;
 // hash check; type gate; then the durable write of ADR 0005. All of it runs
@@ -302,7 +327,7 @@ func (in *Ingester) store(ctx context.Context, req Request, sum string, size int
 	// ADR 0005: write temp → fsync(temp) [HashFile did] → rename(2) into
 	// media/… → fsync(parent dir) → write sidecar → fsync(sidecar) → fsync(dir).
 	if err := in.fail(StepBeforeRename); err != nil {
-		return Result{}, err
+		return Result{}, err // a simulated crash
 	}
 	if err := dataroot.MkdirAllSynced(in.Root.Abs(path.Dir(dir))); err != nil {
 		return Result{}, err
@@ -310,24 +335,30 @@ func (in *Ingester) store(ctx context.Context, req Request, sum string, size int
 	if err := dataroot.Mkdir(in.Root.Abs(dir)); err != nil {
 		return Result{}, fmt.Errorf("creating memory directory: %w", err)
 	}
+	// Until the sidecar is durable, a failure undoes everything: the file
+	// goes back to req.Path, so the upload is kept for a retry (api.md §3.4:
+	// 507 and 500), and the memory directory goes.
+	moved := false
+	undo := func(err error) (Result, error) { return Result{}, in.undo(req.Path, m, moved, err) }
 	if err := dataroot.SyncDir(in.Root.Abs(path.Dir(dir))); err != nil {
-		return Result{}, err
+		return undo(err)
 	}
 	if err := dataroot.Rename(req.Path, in.Root.Abs(m.OriginalFile)); err != nil {
-		return Result{}, fmt.Errorf("moving the upload into media/: %w", err)
+		return undo(fmt.Errorf("moving the upload into media/: %w", err))
 	}
+	moved = true
 	if err := dataroot.SyncDir(in.Root.Abs(dir)); err != nil {
-		return Result{}, err
+		return undo(err)
 	}
 	_ = dataroot.SyncDir(path.Dir(req.Path)) // the source entry is gone; best effort
 	if err := in.fail(StepAfterRename); err != nil {
-		return Result{}, err
+		return Result{}, err // a simulated crash: nothing is undone
 	}
-	if err := sidecar.Write(in.Root, m); err != nil {
-		return Result{}, fmt.Errorf("writing the sidecar: %w", err)
+	if err := in.writeSidecar(m); err != nil {
+		return undo(fmt.Errorf("writing the sidecar: %w", err))
 	}
 	if err := in.fail(StepAfterSidecar); err != nil {
-		return Result{}, err
+		return Result{}, err // a simulated crash
 	}
 
 	// The memory exists now. Index and INDEX.csv are caches of it.
@@ -342,6 +373,62 @@ func (in *Ingester) store(ctx context.Context, req Request, sum string, size int
 		in.log().Warn("ingest", "id", m.ID, "warning", w)
 	}
 	return res, nil
+}
+
+// writeSidecar writes m's sidecar, with the failpoints that stand for its
+// I/O errors.
+func (in *Ingester) writeSidecar(m *sidecar.Memory) error {
+	if err := in.fail(StepWriteSidecar); err != nil {
+		return err
+	}
+	if err := sidecar.Write(in.Root, m); err != nil {
+		return err
+	}
+	return in.fail(StepSyncSidecar)
+}
+
+// undo reverses an ingest that failed after it created m's directory and
+// before the sidecar was durable, and returns cause. If moved, the file is
+// in media/ and goes back to incoming. Every step keeps ADR 0005's
+// invariant, also across a crash during the undo: a memory.json that may
+// have reached the directory is removed, and that removal made durable,
+// before the original leaves. When the file can't be put back, the error
+// also wraps ErrUploadConsumed.
+func (in *Ingester) undo(incoming string, m *sidecar.Memory, moved bool, cause error) error {
+	dir := in.Root.Abs(m.Dir())
+	if moved {
+		if err := in.putBack(incoming, m); err != nil {
+			in.log().Error("ingest: a failed ingest could not be undone; the file is in media/ without a sidecar",
+				"dir", m.Dir(), "err", cause, "undo_err", err)
+			return fmt.Errorf("%w: %w (undoing: %v)", ErrUploadConsumed, cause, err)
+		}
+	}
+	if err := dataroot.Remove(dir); err != nil {
+		in.log().Warn("ingest: removing the directory of a failed ingest failed", "dir", m.Dir(), "err", err)
+	} else {
+		_ = dataroot.SyncDir(filepath.Dir(dir))
+	}
+	return cause
+}
+
+// putBack moves the original of a failed ingest back to incoming.
+func (in *Ingester) putBack(incoming string, m *sidecar.Memory) error {
+	dir := in.Root.Abs(m.Dir())
+	for _, name := range []string{sidecar.FileName, sidecar.FileName + dataroot.TmpSuffix} {
+		if err := dataroot.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if err := dataroot.SyncDir(dir); err != nil {
+		return err
+	}
+	if err := dataroot.Rename(in.Root.Abs(m.OriginalFile), incoming); err != nil {
+		return err
+	}
+	// The file is back. Its entry in incoming is best effort: should a crash
+	// lose it, the file is in its memory directory without a sidecar.
+	_ = dataroot.SyncDir(filepath.Dir(incoming))
+	return nil
 }
 
 // mintUnique mints a slug not used by any indexed memory.

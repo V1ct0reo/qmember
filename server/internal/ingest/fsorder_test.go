@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -117,6 +118,39 @@ func TestIngestFsyncOrder(t *testing.T) {
 		t.Fatalf("memory dir %s", res.Memory.Dir())
 	}
 	checkSteps(t, steps(), durableSteps(incoming, res.Memory.Dir()))
+}
+
+// An ingest that fails once memory.json is in place is undone in an order
+// that keeps ADR 0005's invariant across a crash at any point: memory.json
+// goes, and that is made durable, before the original leaves its directory;
+// then the original is back in var/incoming/, and the empty directory goes.
+func TestUndoFsyncOrder(t *testing.T) {
+	testmedia.Require(t)
+	in := newIngester(t)
+	in.Now = fixedNow
+	req, sha := incomingClip(t, in, "upload-1")
+	incoming := dataroot.IncomingDir + "/upload-1"
+	var dir string
+	in.SetFailpoint(func(step string) error {
+		if step != StepSyncSidecar {
+			return nil
+		}
+		dir, _ = in.Root.Rel(memoryDir(t, in))
+		return errors.New("fsync dir: input/output error")
+	})
+	steps := recordFS(t, in.Root)
+	if _, err := in.Ingest(context.Background(), Request{Path: req, DeclaredSHA256: sha, Precision: "unknown"}); err == nil {
+		t.Fatal("the ingest succeeded")
+	}
+	want := append(durableSteps(incoming, dir),
+		"remove "+dir+"/memory.json",
+		"syncdir "+dir, // the sidecar's removal is durable
+		"rename "+dir+"/original.mp4 -> "+incoming,
+		"syncdir "+dataroot.IncomingDir,
+		"remove "+dir,
+		"syncdir "+filepath.ToSlash(filepath.Dir(dir)),
+	)
+	checkSteps(t, steps(), want)
 }
 
 // `qmember import` fsyncs its copy when it is written, then the ingest core
