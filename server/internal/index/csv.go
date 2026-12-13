@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"fmt"
 	"sort"
 
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
@@ -70,10 +71,16 @@ type ReindexResult struct {
 
 // Reindex rebuilds the memories table and INDEX.csv from the sidecars alone
 // (ADR 0005). It rewrites only the memories table: the auth tables in the
-// same file (admin password, sessions, pairing code, devices) are kept.
-// A database written by a newer qmember, or one that can't be opened, is
-// moved aside as db/qmember.db.unreadable-<n> and rebuilt; its auth tables
-// stay in the set-aside file (ReindexResult.SetAside).
+// same file (admin password, sessions, pairing code, members, invites,
+// devices) are kept.
+//
+// Only a database written by a newer qmember, or one SQLite reports as
+// corrupt or not a database, is moved aside as db/qmember.db.unreadable-<n>
+// and rebuilt; its auth tables stay in the set-aside file
+// (ReindexResult.SetAside). Any other failure to open it (a locked file, a
+// permission, a full disk, a transient I/O error) is returned as it is, and
+// the database stays where it was: setting it aside would cost every
+// member and pairing for a problem that goes away.
 func Reindex(ctx context.Context, r *dataroot.Root) (ReindexResult, error) {
 	var res ReindexResult
 	mems, problems, err := sidecar.Scan(r)
@@ -83,6 +90,9 @@ func Reindex(ctx context.Context, r *dataroot.Root) (ReindexResult, error) {
 	res.Problems = problems
 	ix, err := Open(ctx, r)
 	if err != nil {
+		if !Unusable(err) {
+			return res, fmt.Errorf("%w (the database was left in place; fix the cause and run reindex again)", err)
+		}
 		aside, err := moveAside(r)
 		if err != nil {
 			return res, err

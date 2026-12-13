@@ -3,7 +3,9 @@ package index
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -226,5 +228,42 @@ func TestReindexFromSidecarsAlone(t *testing.T) {
 	writeSidecars(t, r, []*sidecar.Memory{dup})
 	if _, err := Reindex(ctx, r); err == nil || !strings.Contains(err.Error(), "same slug") {
 		t.Fatalf("duplicate slug: err = %v", err)
+	}
+}
+
+// A database that can't be opened for a reason other than its own content
+// (here: the path is a directory, so SQLite can't open it) is not set aside:
+// reindex fails loudly and leaves it where it is, because setting it aside
+// would lose the members and pairings for a problem that goes away. Only a
+// newer schema or a corrupt file is set aside.
+func TestReindexKeepsADatabaseItCannotOpen(t *testing.T) {
+	ctx := context.Background()
+	r, err := dataroot.Init(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSidecars(t, r, exampleMemories())
+	if err := os.Mkdir(r.Abs(dataroot.DBFile), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(r.Abs(dataroot.DBFile), "keep")
+	if err := os.WriteFile(marker, []byte("x"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Reindex(ctx, r)
+	if err == nil || res.SetAside != "" || !strings.Contains(err.Error(), "left in place") {
+		t.Fatalf("Reindex over an unopenable database = %+v, %v", res, err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("the database was moved: %v", err)
+	}
+	if m, _ := filepath.Glob(r.Abs(dataroot.DBFile) + ".unreadable-*"); len(m) != 0 {
+		t.Fatalf("set aside: %v", m)
+	}
+	if Unusable(err) {
+		t.Fatal("Unusable says yes to a database that only couldn't be opened")
+	}
+	if !Unusable(fmt.Errorf("wrapped: %w", ErrNewerSchema)) {
+		t.Fatal("Unusable says no to a newer schema")
 	}
 }
