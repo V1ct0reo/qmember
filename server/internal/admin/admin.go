@@ -2,10 +2,13 @@
 // the HTML admin UI under /admin/ (session cookie, ADR 0007). Its routes
 // never overlap the viewer plane's; it serves no /m/ routes.
 //
-// Served: GET /api/v1/health, POST /api/v1/devices/pair, tus uploads on
-// /api/v1/uploads, finalise (POST /api/v1/memories), the memory list (GET
-// /api/v1/memories), and the admin UI (login, pairing code, devices, memory
-// list). Routes that need a device token are registered with handleDevice.
+// Served: GET /api/v1/health, POST /api/v1/devices/pair (code or invite),
+// tus uploads on /api/v1/uploads, finalise (POST /api/v1/memories), the
+// memory list (GET /api/v1/memories), /api/v1/me and /api/v1/members, the
+// albums on /api/v1/groups, the invite landing page /invite/{token}, and the
+// admin UI (login, members, invites, pairing code, devices, memory list).
+// Routes that need a device token are registered with handleDevice; what a
+// device's member may see is the visibility rule of api.md §3.9 (view).
 // Health advertises the features the caller says are served, so an app
 // never enables UI for the others.
 package admin
@@ -19,6 +22,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -91,6 +95,10 @@ type server struct {
 	// ingest is shared by every finalise, so its per-sha256 lock
 	// serialises them (api.md §3.4).
 	ingest *ingest.Ingester
+	// meta serialises every rewrite of an existing sidecar (a memory's
+	// groups or also_uploaded_by, an album's group.json), so concurrent
+	// read-modify-writes never lose each other's change.
+	meta sync.Mutex
 }
 
 // New returns the admin plane's handler.
@@ -173,6 +181,8 @@ func newServer(opts Options) (*server, error) {
 	mux.HandleFunc("/api/v1/devices/pair", methodNotAllowed("POST"))
 	s.routeUploads()
 	s.routeMemories()
+	s.routeMembers()
+	s.routeAlbums()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "No such endpoint.", nil)
 	})

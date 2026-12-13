@@ -26,8 +26,9 @@ import (
 
 // serveFeatures are the api.md §2.5 features this build actually serves:
 // pairing (§3.2), tus uploads with finalise (§3.3, §3.4) and the memory list
-// (§3.5). A complete M1 server.
-var serveFeatures = []string{"pairing", "uploads", "memories"}
+// (§3.5), a complete M1 server; plus M1b's members (§3.8), albums with the
+// visibility rule (§3.9, §3.10) and invites (§3.11).
+var serveFeatures = []string{"pairing", "uploads", "memories", "invites", "members", "albums"}
 
 type boundListener struct {
 	plane string
