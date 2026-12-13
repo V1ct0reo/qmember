@@ -2,19 +2,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
-import {
-  appActionFor,
-  displayTitle,
-  formatDuration,
-  formatRecordedDate,
-  isActive,
-  playbackKind,
-  type Memory,
-} from '../api';
-import { describeError } from '../errorText';
+import { displayTitle, formatDuration, formatRecordedDate, isActive, playbackKind, type Memory } from '../api';
 import type { ScreenProps } from '../navigation';
 import { useAppState } from '../state/AppState';
 import { Body, Button, ErrorText, Heading, Muted, Screen } from '../ui';
+import { libraryNotice } from './libraryNotice';
 
 function statusLine(memory: Memory): string {
   const parts: string[] = [];
@@ -30,22 +22,21 @@ function statusLine(memory: Memory): string {
 export function LibraryScreen({ navigation }: ScreenProps<'Library'>) {
   const app = useAppState();
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [needsPairing, setNeedsPairing] = useState(false);
+  // The last refresh's failure, kept raw: the notice depends on whether a list is showing.
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
 
   const { refresh, client, pairing } = app;
 
   const load = useCallback(async () => {
     if (client === null || pairing === null) return;
     setRefreshing(true);
-    setError(null);
+    setFailure(null);
     try {
       await refresh();
-      setNeedsPairing(false);
     } catch (e) {
-      // 401: pause and prompt re-pairing; keep everything local (api.md §2.3).
-      setNeedsPairing(appActionFor(e) === 'repair');
-      setError(describeError(e));
+      // Unreachable: keep the last list and say so (a queued state, api.md §1.2). 401: pause
+      // and prompt re-pairing; keep everything local (api.md §2.3).
+      setFailure({ error: e });
     } finally {
       setRefreshing(false);
     }
@@ -86,6 +77,8 @@ export function LibraryScreen({ navigation }: ScreenProps<'Library'>) {
     );
   }
 
+  const notice = failure === null ? null : libraryNotice(failure.error, app.memories.length > 0);
+
   return (
     <FlatList
       data={app.memories}
@@ -94,12 +87,17 @@ export function LibraryScreen({ navigation }: ScreenProps<'Library'>) {
       contentContainerStyle={local.list}
       ListHeaderComponent={
         <View style={local.header}>
-          {error !== null && <ErrorText>{error}</ErrorText>}
-          {needsPairing && <Button title="Pair again" onPress={() => navigation.navigate('Pair')} />}
+          {notice?.kind === 'offline' && <Muted>{notice.text}</Muted>}
+          {notice?.kind === 'error' && <ErrorText>{notice.text}</ErrorText>}
+          {notice?.kind === 'error' && notice.repair && (
+            <Button title="Pair again" onPress={() => navigation.navigate('Pair')} />
+          )}
           <Button title="Record or upload" kind="secondary" onPress={() => navigation.navigate('Record')} />
         </View>
       }
-      ListEmptyComponent={refreshing ? undefined : <Muted>No memories yet. Pull down to refresh.</Muted>}
+      ListEmptyComponent={
+        refreshing || notice !== null ? undefined : <Muted>No memories yet. Pull down to refresh.</Muted>
+      }
       renderItem={({ item }) => (
         <Pressable
           accessibilityRole="button"
