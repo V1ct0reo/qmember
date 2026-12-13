@@ -249,3 +249,34 @@ func TestNotes(t *testing.T) {
 		t.Fatalf("problems %v, notes %v", rep.Problems, categories(rep.Notes))
 	}
 }
+
+// The M1b additions are sound: a memory with uploaded_by naming a member,
+// also_uploaded_by and a group in groups, and the album's groups/<ULID>/
+// group.json, give no problem and no note.
+func TestMembersAndAlbumsAreSound(t *testing.T) {
+	r, err := dataroot.Init(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := add(t, r, idA, slugA, 4096)
+	m.UploadedBy, m.AlsoUploadedBy, m.Groups = "anna", []string{"ben"}, []string{"01M9QBZ3K4D7N8P2R5S6T9V0WX"}
+	if err := sidecar.Write(r, m); err != nil {
+		t.Fatal(err)
+	}
+	g := &sidecar.Group{Schema: sidecar.SchemaGroupV1, ID: "01M9QBZ3K4D7N8P2R5S6T9V0WX", Slug: "20261213-2VB5DNH6AWH0D",
+		Title: "Christmas 2026", CreatedAt: "2026-12-13T18:02:41+01:00", Owner: "anna", SharedWith: []string{"ben"},
+		LinkState: sidecar.LinkState{State: "active", ChangedAt: "2026-12-13T18:02:41+01:00"}}
+	if err := sidecar.WriteGroup(r, g); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := index.Reindex(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Run(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.OK() || rep.Memories != 1 || len(rep.Notes) != 0 {
+		t.Fatalf("report = %+v", rep)
+	}
+}

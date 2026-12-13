@@ -167,7 +167,7 @@ func TestInviteTokenShape(t *testing.T) {
 	if err != nil || !strings.HasPrefix(tok, "qmi_") || len(tok) != 47 || !WellFormedInvite(tok) {
 		t.Fatalf("token %q %v", tok, err)
 	}
-	if WellFormedInvite("qmd_" + tok[4:]) || WellFormedToken(tok) || WellFormedInvite(tok[:46]) || WellFormedInvite(tok+"A") {
+	if WellFormedInvite("qmd_"+tok[4:]) || WellFormedToken(tok) || WellFormedInvite(tok[:46]) || WellFormedInvite(tok+"A") {
 		t.Fatal("shape check too lax")
 	}
 }

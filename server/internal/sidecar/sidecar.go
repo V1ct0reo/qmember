@@ -58,7 +58,8 @@ const (
 	StateRemoved = "removed"
 )
 
-// UploadedByOwner is the only v1 uploader identity.
+// UploadedByOwner is the archive owner's handle, the uploader of everything
+// imported or uploaded by the owner (and of every memory before M1b).
 const UploadedByOwner = "owner"
 
 // ErrUnknownSchema is returned for a sidecar whose schema this reader does not
@@ -70,32 +71,35 @@ var ErrUnknownSchema = errors.New("sidecar: unknown schema")
 // unchanged, so rewriting a v1.x sidecar (e.g. a link-state change) never
 // drops a newer writer's additions.
 type Memory struct {
-	Schema              string      `json:"schema"`
-	ID                  string      `json:"id"`
-	Slug                string      `json:"slug"`
-	SHA256              string      `json:"sha256"`
-	OriginalFile        string      `json:"original_file"`
-	OriginalFilename    string      `json:"original_filename,omitempty"`
-	Kind                string      `json:"kind"`
-	ContentType         string      `json:"content_type"`
-	ProbedContainer     string      `json:"probed_container"`
-	SizeBytes           int64       `json:"size_bytes"`
-	DurationSeconds     *float64    `json:"duration_seconds,omitempty"`
-	Title               string      `json:"title"`
-	Note                string      `json:"note,omitempty"`
-	RecordedAt          *string     `json:"recorded_at"`
-	RecordedAtPrecision string      `json:"recorded_at_precision"`
-	DateLabel           string      `json:"date_label,omitempty"`
-	People              []string    `json:"people,omitempty"`
-	Place               string      `json:"place,omitempty"`
-	Source              string      `json:"source,omitempty"`
-	OwnerNote           string      `json:"owner_note,omitempty"`
-	IngestedAt          string      `json:"ingested_at"`
-	UploadedBy          string      `json:"uploaded_by"`
-	Groups              []string    `json:"groups"`
-	LinkState           LinkState   `json:"link_state"`
-	Derivative          *Derivative `json:"derivative,omitempty"`
-	PrintBatches        []string    `json:"print_batches,omitempty"`
+	Schema              string   `json:"schema"`
+	ID                  string   `json:"id"`
+	Slug                string   `json:"slug"`
+	SHA256              string   `json:"sha256"`
+	OriginalFile        string   `json:"original_file"`
+	OriginalFilename    string   `json:"original_filename,omitempty"`
+	Kind                string   `json:"kind"`
+	ContentType         string   `json:"content_type"`
+	ProbedContainer     string   `json:"probed_container"`
+	SizeBytes           int64    `json:"size_bytes"`
+	DurationSeconds     *float64 `json:"duration_seconds,omitempty"`
+	Title               string   `json:"title"`
+	Note                string   `json:"note,omitempty"`
+	RecordedAt          *string  `json:"recorded_at"`
+	RecordedAtPrecision string   `json:"recorded_at_precision"`
+	DateLabel           string   `json:"date_label,omitempty"`
+	People              []string `json:"people,omitempty"`
+	Place               string   `json:"place,omitempty"`
+	Source              string   `json:"source,omitempty"`
+	OwnerNote           string   `json:"owner_note,omitempty"`
+	IngestedAt          string   `json:"ingested_at"`
+	UploadedBy          string   `json:"uploaded_by"`
+	// AlsoUploadedBy (v1.x, ADR 0023 §6): handles of members who finalised
+	// the same bytes later.
+	AlsoUploadedBy []string    `json:"also_uploaded_by,omitempty"`
+	Groups         []string    `json:"groups"`
+	LinkState      LinkState   `json:"link_state"`
+	Derivative     *Derivative `json:"derivative,omitempty"`
+	PrintBatches   []string    `json:"print_batches,omitempty"`
 
 	// Extra holds fields unknown to this version, written back verbatim.
 	Extra map[string]json.RawMessage `json:"-"`
@@ -127,7 +131,7 @@ var knownFields = func() map[string]bool {
 	for _, k := range []string{"schema", "id", "slug", "sha256", "original_file", "original_filename",
 		"kind", "content_type", "probed_container", "size_bytes", "duration_seconds", "title", "note",
 		"recorded_at", "recorded_at_precision", "date_label", "people", "place", "source", "owner_note",
-		"ingested_at", "uploaded_by", "groups", "link_state", "derivative", "print_batches"} {
+		"ingested_at", "uploaded_by", "also_uploaded_by", "groups", "link_state", "derivative", "print_batches"} {
 		m[k] = true
 	}
 	return m
@@ -341,6 +345,30 @@ func (m *Memory) RecordedTime() *time.Time {
 
 // Dir returns the memory's directory relative to the data root.
 func (m *Memory) Dir() string { return path.Dir(m.OriginalFile) }
+
+// UploadedByHandle reports whether handle is one of the memory's uploaders:
+// its uploaded_by or one of its also_uploaded_by (ADR 0023 §4).
+func (m *Memory) UploadedByHandle(handle string) bool {
+	if m.UploadedBy == handle {
+		return true
+	}
+	for _, h := range m.AlsoUploadedBy {
+		if h == handle {
+			return true
+		}
+	}
+	return false
+}
+
+// InGroup reports whether the memory is a member of the group id.
+func (m *Memory) InGroup(id string) bool {
+	for _, g := range m.Groups {
+		if g == id {
+			return true
+		}
+	}
+	return false
+}
 
 // Ext returns the original's extension without the dot, e.g. "mp4".
 func (m *Memory) Ext() string { return strings.TrimPrefix(path.Ext(m.OriginalFile), ".") }

@@ -63,14 +63,18 @@ func WriteCSV(r *dataroot.Root) error {
 type ReindexResult struct {
 	Memories int
 	Problems []sidecar.Problem
+	// Groups is the number of group sidecars indexed.
+	Groups int
 	// SetAside is the relative path the old database was moved to when it
 	// could not be opened, else "". The auth tables (admin password, paired
 	// devices) went with it: they are not rebuildable from the sidecars.
 	SetAside string
 }
 
-// Reindex rebuilds the memories table and INDEX.csv from the sidecars alone
-// (ADR 0005). It rewrites only the memories table: the auth tables in the
+// Reindex rebuilds the memories table, the group index and INDEX.csv from
+// the sidecars alone (ADR 0005): memory.json files, group.json files, and
+// album membership from each memory's groups. It rewrites only those
+// tables: the auth tables in the
 // same file (admin password, sessions, pairing code, members, invites,
 // devices) are kept.
 //
@@ -87,7 +91,11 @@ func Reindex(ctx context.Context, r *dataroot.Root) (ReindexResult, error) {
 	if err != nil {
 		return res, err
 	}
-	res.Problems = problems
+	groups, gproblems, err := sidecar.ScanGroups(r)
+	if err != nil {
+		return res, err
+	}
+	res.Problems = append(problems, gproblems...)
 	ix, err := Open(ctx, r)
 	if err != nil {
 		if !Unusable(err) {
@@ -103,10 +111,10 @@ func Reindex(ctx context.Context, r *dataroot.Root) (ReindexResult, error) {
 		}
 	}
 	defer ix.Close()
-	if err := ix.Rebuild(ctx, mems); err != nil {
+	if err := ix.RebuildAll(ctx, mems, groups); err != nil {
 		return res, err
 	}
-	res.Memories = len(mems)
+	res.Memories, res.Groups = len(mems), len(groups)
 	b, err := EncodeCSV(mems)
 	if err != nil {
 		return res, err

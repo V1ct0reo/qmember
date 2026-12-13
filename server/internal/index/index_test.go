@@ -12,6 +12,7 @@ import (
 
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
 	"github.com/V1ct0reo/qmember/server/internal/sidecar"
+	"github.com/V1ct0reo/qmember/server/internal/slug"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -265,5 +266,72 @@ func TestReindexKeepsADatabaseItCannotOpen(t *testing.T) {
 	}
 	if !Unusable(fmt.Errorf("wrapped: %w", ErrNewerSchema)) {
 		t.Fatal("Unusable says no to a newer schema")
+	}
+}
+
+func exampleGroup(id, s string) *sidecar.Group {
+	return &sidecar.Group{Schema: sidecar.SchemaGroupV1, ID: id, Slug: s, Title: "Christmas 2026",
+		CreatedAt: "2026-12-13T18:02:41+01:00", Owner: "anna",
+		LinkState: sidecar.LinkState{State: "active", ChangedAt: "2026-12-13T18:02:41+01:00"}}
+}
+
+// Reindex rebuilds the group index from group.json alone, membership comes
+// from the memories' groups, and memory and group slugs share one namespace.
+func TestReindexGroups(t *testing.T) {
+	ctx := context.Background()
+	r, err := dataroot.Init(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := exampleGroup("01M9QBZ3K4D7N8P2R5S6T9V0WX", "20261213-2VB5DNH6AWH0D")
+	if err := sidecar.WriteGroup(r, g); err != nil {
+		t.Fatal(err)
+	}
+	mems := exampleMemories()
+	mems[0].Groups = []string{g.ID}
+	writeSidecars(t, r, mems)
+	res, err := Reindex(ctx, r)
+	if err != nil || res.Memories != 2 || res.Groups != 1 || len(res.Problems) != 0 {
+		t.Fatalf("Reindex = %+v, %v", res, err)
+	}
+	ix, err := Open(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ix.Close()
+	gs, err := ix.Groups(ctx)
+	if err != nil || len(gs) != 1 || gs[0].ID != g.ID || gs[0].Owner != "anna" {
+		t.Fatalf("groups = %+v, %v", gs, err)
+	}
+	list, _ := ix.List(ctx)
+	if !list[0].InGroup(g.ID) || list[1].InGroup(g.ID) {
+		t.Fatal("membership not rebuilt from the memories")
+	}
+	if dir, found, err := ix.MemoryDir(ctx, mems[1].ID); !found || err != nil || dir != mems[1].Dir() {
+		t.Fatalf("MemoryDir = %q %v %v", dir, found, err)
+	}
+	// A group's slug is taken for memories too.
+	if taken, err := ix.SlugTaken(ctx, slug.Key(g.Slug)); !taken || err != nil {
+		t.Fatalf("group slug not taken: %v", err)
+	}
+	if taken, _ := ix.SlugTaken(ctx, slug.Key(mems[0].Slug)); !taken {
+		t.Fatal("memory slug not taken")
+	}
+	// Rebuild (memories only) keeps the groups.
+	if err := ix.Rebuild(ctx, mems); err != nil {
+		t.Fatal(err)
+	}
+	if gs, _ := ix.Groups(ctx); len(gs) != 1 {
+		t.Fatal("Rebuild dropped the groups")
+	}
+	ix.Close()
+
+	// A group carrying a memory's slug is refused.
+	dup := exampleGroup("01M9QBZ3K4D7N8P2R5S6T9V0WY", mems[0].Slug)
+	if err := sidecar.WriteGroup(r, dup); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Reindex(ctx, r); err == nil || !strings.Contains(err.Error(), "same slug") {
+		t.Fatalf("group with a memory's slug: %v", err)
 	}
 }

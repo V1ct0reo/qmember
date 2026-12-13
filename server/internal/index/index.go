@@ -219,15 +219,39 @@ func (ix *Index) Upsert(ctx context.Context, m *sidecar.Memory) error {
 }
 
 // Rebuild replaces every memory row with the given sidecars in one
-// transaction. Two sidecars with the same slug are an error.
+// transaction, leaving the group rows alone. Two sidecars with the same
+// slug are an error.
 func (ix *Index) Rebuild(ctx context.Context, mems []*sidecar.Memory) error {
+	return ix.rebuild(ctx, mems, nil, false)
+}
+
+// RebuildAll replaces every memory row and every group row with the given
+// sidecars in one transaction (`qmember reindex`). Memory and group slugs
+// share one namespace: two sidecars of either kind with the same slug are
+// an error.
+func (ix *Index) RebuildAll(ctx context.Context, mems []*sidecar.Memory, groups []*sidecar.Group) error {
+	return ix.rebuild(ctx, mems, groups, true)
+}
+
+func (ix *Index) rebuild(ctx context.Context, mems []*sidecar.Memory, groups []*sidecar.Group, withGroups bool) error {
 	seen := map[string]string{}
-	for _, m := range mems {
-		k := slug.Key(m.Slug)
+	claim := func(s, id, what string) error {
+		k := slug.Key(s)
 		if other, dup := seen[k]; dup {
-			return fmt.Errorf("index: memories %s and %s carry the same slug; fix one sidecar by hand", other, m.ID)
+			return fmt.Errorf("index: %s and %s carry the same slug; fix one sidecar by hand", other, id)
 		}
-		seen[k] = m.ID
+		seen[k] = what + " " + id
+		return nil
+	}
+	for _, m := range mems {
+		if err := claim(m.Slug, m.ID, "memory"); err != nil {
+			return err
+		}
+	}
+	for _, g := range groups {
+		if err := claim(g.Slug, g.ID, "group"); err != nil {
+			return err
+		}
 	}
 	tx, err := ix.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -242,7 +266,70 @@ func (ix *Index) Rebuild(ctx context.Context, mems []*sidecar.Memory) error {
 			return err
 		}
 	}
+	if withGroups {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM group_index"); err != nil {
+			return err
+		}
+		for _, g := range groups {
+			if err := upsertGroup(ctx, tx, g); err != nil {
+				return err
+			}
+		}
+	}
 	return tx.Commit()
+}
+
+func upsertGroup(ctx context.Context, e execer, g *sidecar.Group) error {
+	b, err := sidecar.EncodeGroup(g)
+	if err != nil {
+		return err
+	}
+	_, err = e.ExecContext(ctx, `INSERT INTO group_index (id, slug, slug_key, sidecar) VALUES (?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET slug = excluded.slug, slug_key = excluded.slug_key, sidecar = excluded.sidecar`,
+		g.ID, g.Slug, slug.Key(g.Slug), string(b))
+	if err != nil {
+		return fmt.Errorf("index: upserting group %s: %w", g.ID, err)
+	}
+	return nil
+}
+
+// UpsertGroup stores or refreshes one group's row from its sidecar.
+func (ix *Index) UpsertGroup(ctx context.Context, g *sidecar.Group) error {
+	return upsertGroup(ctx, ix.db, g)
+}
+
+// Groups returns every group (cached sidecars), ordered by id.
+func (ix *Index) Groups(ctx context.Context) ([]*sidecar.Group, error) {
+	rows, err := ix.db.QueryContext(ctx, "SELECT id, sidecar FROM group_index ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*sidecar.Group
+	for rows.Next() {
+		var id, js string
+		if err := rows.Scan(&id, &js); err != nil {
+			return nil, err
+		}
+		g, err := sidecar.DecodeGroup([]byte(js))
+		if err != nil {
+			return nil, fmt.Errorf("index: cached group sidecar of %s: %w", id, err)
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+// MemoryDir returns the directory (relative) of the memory with this ID.
+func (ix *Index) MemoryDir(ctx context.Context, id string) (dir string, found bool, err error) {
+	err = ix.db.QueryRowContext(ctx, "SELECT dir FROM memories WHERE id = ?", id).Scan(&dir)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return dir, true, nil
 }
 
 // LookupKey returns the directory (relative) of the memory whose slug has the
@@ -258,10 +345,13 @@ func (ix *Index) LookupKey(ctx context.Context, key string) (dir string, found b
 	return dir, true, nil
 }
 
-// SlugTaken reports whether any memory uses the slug with this key.
+// SlugTaken reports whether any memory or group uses the slug with this key
+// (they share one namespace: /c resolves both, api.md §4.4).
 func (ix *Index) SlugTaken(ctx context.Context, key string) (bool, error) {
-	_, found, err := ix.LookupKey(ctx, key)
-	return found, err
+	var n int
+	err := ix.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM memories WHERE slug_key = ?) +
+		(SELECT count(*) FROM group_index WHERE slug_key = ?)`, key, key).Scan(&n)
+	return n > 0, err
 }
 
 func decodeRow(id, js string) (*sidecar.Memory, error) {
