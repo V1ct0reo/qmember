@@ -1,0 +1,126 @@
+import { useFocusEffect } from '@react-navigation/native';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+
+import {
+  appActionFor,
+  displayTitle,
+  formatDuration,
+  formatRecordedDate,
+  isActive,
+  playbackKind,
+  type Memory,
+} from '../api';
+import { describeError } from '../errorText';
+import type { ScreenProps } from '../navigation';
+import { useAppState } from '../state/AppState';
+import { Body, Button, ErrorText, Heading, Muted, Screen } from '../ui';
+
+function statusLine(memory: Memory): string {
+  const parts: string[] = [];
+  const kind = playbackKind(memory);
+  parts.push(kind ?? 'unsupported type');
+  const duration = formatDuration(memory.duration_seconds);
+  if (duration) parts.push(duration);
+  if (memory.title !== '') parts.push(formatRecordedDate(memory));
+  if (!isActive(memory)) parts.push(memory.link_state.state === 'removed' ? 'removed' : 'not available');
+  return parts.join(' · ');
+}
+
+export function LibraryScreen({ navigation }: ScreenProps<'Library'>) {
+  const app = useAppState();
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [needsPairing, setNeedsPairing] = useState(false);
+
+  const { refresh, client, pairing } = app;
+
+  const load = useCallback(async () => {
+    if (client === null || pairing === null) return;
+    setRefreshing(true);
+    setError(null);
+    try {
+      await refresh();
+      setNeedsPairing(false);
+    } catch (e) {
+      // 401: pause and prompt re-pairing; keep everything local (api.md §2.3).
+      setNeedsPairing(appActionFor(e) === 'repair');
+      setError(describeError(e));
+    } finally {
+      setRefreshing(false);
+    }
+  }, [client, pairing, refresh]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  if (app.loading) {
+    return (
+      <View style={local.center}>
+        <ActivityIndicator />
+      </View>
+    );
+  }
+
+  if (app.serverOrigin === null) {
+    return (
+      <Screen>
+        <Heading>Welcome</Heading>
+        <Body>Connect this phone to your Qmember server to see and play the archive&apos;s memories.</Body>
+        <Button title="Set server address" onPress={() => navigation.navigate('Server')} />
+      </Screen>
+    );
+  }
+
+  if (app.pairing === null) {
+    return (
+      <Screen>
+        <Heading>Not paired</Heading>
+        <Body>This phone needs to be paired with the server before it can list or upload memories.</Body>
+        <Button title="Pair this phone" onPress={() => navigation.navigate('Pair')} />
+        <Button title="Server address" kind="secondary" onPress={() => navigation.navigate('Server')} />
+      </Screen>
+    );
+  }
+
+  return (
+    <FlatList
+      data={app.memories}
+      keyExtractor={(memory) => memory.id}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} />}
+      contentContainerStyle={local.list}
+      ListHeaderComponent={
+        <View style={local.header}>
+          {error !== null && <ErrorText>{error}</ErrorText>}
+          {needsPairing && <Button title="Pair again" onPress={() => navigation.navigate('Pair')} />}
+          <Button title="Record or upload" kind="secondary" onPress={() => navigation.navigate('Record')} />
+        </View>
+      }
+      ListEmptyComponent={refreshing ? undefined : <Muted>No memories yet. Pull down to refresh.</Muted>}
+      renderItem={({ item }) => (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('Player', { memoryId: item.id })}
+          style={({ pressed }) => [local.row, pressed && local.rowPressed]}
+        >
+          <Text style={[local.title, !isActive(item) && local.inactive]}>{displayTitle(item)}</Text>
+          <Text style={local.meta}>{statusLine(item)}</Text>
+        </Pressable>
+      )}
+    />
+  );
+}
+
+const local = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  list: { padding: 16, gap: 8 },
+  header: { gap: 12, marginBottom: 8 },
+  row: { paddingVertical: 12, paddingHorizontal: 12, borderRadius: 6, backgroundColor: '#f2f4f7', gap: 4 },
+  rowPressed: { backgroundColor: '#e1e6ee' },
+  title: { fontSize: 17, color: '#111' },
+  inactive: { color: '#777' },
+  meta: { fontSize: 14, color: '#555' },
+});
