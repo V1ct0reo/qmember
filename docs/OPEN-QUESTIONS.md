@@ -9,10 +9,10 @@ direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added*
 **Revised 2026-12-12** with the owner's first answers (`docs/FEEDBACK.md`): **#4, #13, #18 and
 #19 are decided**; #10 is superseded by the owner's "server from source + app first" direction;
 #7 and #9 now describe the eventual NAS, not the dev box (ADR 0022); **#23–#25 added**.
-**Revised 2026-12-13:** **#25 decided** (ADR 0021 accepted); **#26 added** (permanent names).
+**Revised 2026-12-13:** **#25 decided** (ADR 0021 accepted); **#26 added and decided** (permanent names kept).
 
 **Answered so far:** #4 public · #13 Go server, independent app stack · #18 Apache-2.0 ·
-#19 date + random slug · #25 app stack (ADR 0021). **Needed before M1 code:** no open question;
+#19 date + random slug · #25 app stack (ADR 0021) · #26 names kept. **Needed before M1 code:** no open question;
 the remaining M0 items are documents (ROADMAP M0).
 Everything else gates later milestones; see each entry's "Blocks".
 
@@ -530,6 +530,11 @@ and sources: ADR 0021, `docs/research/android-ota-updates.md`.
 
 
 ## 26. Permanent names: GitHub repository, Go module path, Android application ID (added 2026-12-13)
+
+> **Decided 2026-12-13 (owner): (a) keep the defaults** ("the names are fine"). Repository
+> `V1ct0reo/qmember`, module `github.com/V1ct0reo/qmember/server`, application ID
+> `io.github.v1ct0reo.qmember`. The CI-built dev APK uses `io.github.v1ct0reo.qmember.dev`
+> (ADR 0021 build types).
 
 **Question.** The first M1 slice needed names and used these defaults:
 

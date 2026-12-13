@@ -51,6 +51,11 @@ Keep a readable part: the date (year, month, day) followed by an auto-generated 
 
 (a) as ADR 0021: "the app stack is probably good enough". Also approved: rewrite the never-pushed history once (personal e-mail -> GitHub noreply address) before the first push.
 
+### Q26. Permanent names: GitHub repository, Go module path, Android application ID?
+**Status:** answered · _updated 2026-12-13_
+
+(a) keep the defaults: "The names are fine I think." Create the public repository, push, configure CI and GitHub settings, and add a workflow where a pull request to main builds the app (alternative: ADB deployment to the owner's phone). Then continue with the next stages.
+
 ## Annotations on documents
 
 _None yet._
