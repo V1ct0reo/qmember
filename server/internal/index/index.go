@@ -1,8 +1,9 @@
 // Package index is the SQLite database of the data root (ADR 0005). Its
 // memories table is a cache of the sidecars that `qmember reindex` rebuilds
 // from them alone; it also writes INDEX.csv (sidecar-schema §7). The same
-// file holds the auth tables (migrations/0002_auth.sql, package auth), which
-// are not rebuildable: reindex never touches them.
+// file holds the auth tables (migrations/0002_auth.sql and the members and
+// invites of 0003_members.sql, package auth), which are not rebuildable:
+// reindex never touches them.
 package index
 
 import (

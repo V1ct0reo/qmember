@@ -93,11 +93,29 @@ func NewDeviceToken() (string, error) {
 
 // WellFormedToken reports whether s has the device token's shape. It says
 // nothing about whether the token is known.
-func WellFormedToken(s string) bool {
-	if len(s) != len(TokenPrefix)+tokenBodyLen || !strings.HasPrefix(s, TokenPrefix) {
+func WellFormedToken(s string) bool { return wellFormed(s, TokenPrefix) }
+
+// InvitePrefix starts every invite token (api.md §3.11), for secret
+// scanners like TokenPrefix.
+const InvitePrefix = "qmi_"
+
+// NewInviteToken returns qmi_ + 43 base64url characters of 32 random bytes.
+func NewInviteToken() (string, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return InvitePrefix + base64.RawURLEncoding.EncodeToString(b[:]), nil
+}
+
+// WellFormedInvite reports whether s has the invite token's shape.
+func WellFormedInvite(s string) bool { return wellFormed(s, InvitePrefix) }
+
+func wellFormed(s, prefix string) bool {
+	if len(s) != len(prefix)+tokenBodyLen || !strings.HasPrefix(s, prefix) {
 		return false
 	}
-	_, err := base64.RawURLEncoding.Strict().DecodeString(s[len(TokenPrefix):])
+	_, err := base64.RawURLEncoding.Strict().DecodeString(s[len(prefix):])
 	return err == nil
 }
 
