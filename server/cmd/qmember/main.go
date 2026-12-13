@@ -5,6 +5,7 @@
 //	qmember serve --viewer-only --data <dir>
 //	qmember import <file> --data <dir> [--recorded-at <RFC 3339>] [--precision <p>] [--title <t>] [--note <n>]
 //	qmember reindex --data <dir>
+//	qmember verify --data <dir>
 //	qmember admin set-password --data <dir>
 //	qmember admin pairing-code --data <dir>
 //	qmember version
@@ -28,6 +29,7 @@ const usage = `usage:
   qmember serve --viewer-only --data <dir> [--viewer-listen <addr>]
   qmember import <file> --data <dir> [--recorded-at <time>] [--precision <p>] [--title <t>] [--note <n>]
   qmember reindex --data <dir>
+  qmember verify --data <dir>
   qmember admin set-password --data <dir>   (the password comes from standard input)
   qmember admin pairing-code --data <dir>
   qmember version
@@ -45,6 +47,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return cmdImport(ctx, args[1:], stdout, stderr)
 	case "reindex":
 		return cmdReindex(ctx, args[1:], stdout, stderr)
+	case "verify":
+		return cmdVerify(args[1:], stdout, stderr)
 	case "admin":
 		return cmdAdmin(ctx, args[1:], stdin, stdout, stderr)
 	case "version", "--version", "-version":
