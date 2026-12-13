@@ -190,36 +190,66 @@ func HashFile(path string) (sum string, size int64, err error) {
 // keeps it so the request can be retried (api.md §3.4).
 //
 // Order (the order is the contract): validate; idempotency by SHA-256;
-// hash check; type gate; then the durable write of ADR 0005.
+// hash check; type gate; then the durable write of ADR 0005. All of it runs
+// under Lock of the SHA-256.
 func (in *Ingester) Ingest(ctx context.Context, req Request) (Result, error) {
 	if err := validate(&req); err != nil {
 		return Result{}, err
 	}
 	if req.DeclaredSHA256 != "" {
 		defer in.Lock(req.DeclaredSHA256)()
-		if m, ok, err := in.Existing(ctx, req.DeclaredSHA256); err != nil {
-			return Result{}, err
-		} else if ok {
-			return Result{Memory: m}, nil
-		}
+		return in.ingestHeld(ctx, req)
 	}
-
 	sum, size, err := HashFile(req.Path)
 	if err != nil {
 		return Result{}, err
 	}
-	if req.DeclaredSHA256 != "" && sum != req.DeclaredSHA256 {
-		return Result{}, &HashMismatchError{Declared: req.DeclaredSHA256, Received: sum}
+	defer in.Lock(sum)()
+	if m, ok, err := in.Existing(ctx, sum); err != nil {
+		return Result{}, err
+	} else if ok {
+		return Result{Memory: m}, nil
+	}
+	return in.store(ctx, req, sum, size)
+}
+
+// IngestLocked is Ingest for a caller that already holds
+// Lock(req.DeclaredSHA256), as finalise does from its idempotency check
+// through the move into media/ (api.md §3.4: finalises of one SHA-256 are
+// serialised). The lock is not reentrant, so such a caller must not call
+// Ingest. DeclaredSHA256 is required.
+func (in *Ingester) IngestLocked(ctx context.Context, req Request) (Result, error) {
+	if err := validate(&req); err != nil {
+		return Result{}, err
 	}
 	if req.DeclaredSHA256 == "" {
-		defer in.Lock(sum)()
-		if m, ok, err := in.Existing(ctx, sum); err != nil {
-			return Result{}, err
-		} else if ok {
-			return Result{Memory: m}, nil
-		}
+		return Result{}, fmt.Errorf("%w: IngestLocked needs the declared sha256", ErrInvalidRequest)
 	}
+	return in.ingestHeld(ctx, req)
+}
 
+// ingestHeld runs a validated request with a declared SHA-256 whose lock the
+// caller holds: idempotency, hash check, then store.
+func (in *Ingester) ingestHeld(ctx context.Context, req Request) (Result, error) {
+	if m, ok, err := in.Existing(ctx, req.DeclaredSHA256); err != nil {
+		return Result{}, err
+	} else if ok {
+		return Result{Memory: m}, nil
+	}
+	sum, size, err := HashFile(req.Path)
+	if err != nil {
+		return Result{}, err
+	}
+	if sum != req.DeclaredSHA256 {
+		return Result{}, &HashMismatchError{Declared: req.DeclaredSHA256, Received: sum}
+	}
+	return in.store(ctx, req, sum, size)
+}
+
+// store runs the type gate on a hashed file and writes the memory in the
+// order of ADR 0005. The caller holds the lock of sum and has checked that
+// no memory with it exists.
+func (in *Ingester) store(ctx context.Context, req Request, sum string, size int64) (Result, error) {
 	probe, err := in.Prober.Probe(ctx, req.Path)
 	if err != nil {
 		return Result{}, err
