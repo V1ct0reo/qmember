@@ -1,7 +1,9 @@
-# Server (Go) CI on every push and pull request (ENGINEERING.md §2): gofmt, go vet, go test,
-# and a static CGO_ENABLED=0 build. The tests include the M1 acceptance checks (slug vectors,
-# uppercase routing, crash ordering, type-gate rejection, reindex, cold start, no absolute
-# paths, admin fail-closed, split planes). Actions are pinned by full commit SHA.
+# Server (Go) CI on every push and pull request (ENGINEERING.md §2, 02-containers §2.10):
+# gofmt, go vet, staticcheck, go test, govulncheck and a static CGO_ENABLED=0 build. The tests
+# include the M1 acceptance checks (slug vectors, uppercase routing, crash ordering, fsync
+# order, type-gate rejection, reindex, cold start, no absolute paths, admin fail-closed, split
+# planes). Actions are pinned by full commit SHA; the Go tools by exact module version, which
+# `go run` verifies against the Go checksum database.
 name: server
 
 on:
@@ -35,10 +37,14 @@ jobs:
           if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
       - name: go vet
         run: go vet ./...
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... # staticcheck 2026.2.2
       - name: go test
         env:
           QMEMBER_REQUIRE_FFMPEG: "1" # a missing ffmpeg fails the job instead of skipping tests
         run: go test -count=1 ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Static build (CGO_ENABLED=0)
         env:
           CGO_ENABLED: "0"
