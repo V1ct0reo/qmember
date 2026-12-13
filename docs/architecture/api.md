@@ -213,8 +213,11 @@ feature-detect through `features`.
   plane rate-limits slug misses (§4.1). Other M1 endpoints have no rate limit. Exceeding a
   limit gives 429 with `Retry-After`.
 - **Logging (ADR 0007, ADR 0021):** the server never logs tokens, pairing codes,
-  `Upload-Metadata` values, or full slugs (viewer paths are logged with the slug elided,
-  `/c?code=` included). The app logs no slug, token or hostname.
+  `Upload-Metadata` values, or full slugs. Viewer access-log paths are redacted after path
+  cleaning: every segment after an `m`, `g` or `s` segment is elided except `media`,
+  `original` and `poster.jpg`, and any segment that normalises to a slug or holds a code-like
+  run (12 or more letters and digits including a digit) is masked wherever it appears. Query
+  strings (`/c?code=`) are never logged. The app logs no slug, token or hostname.
 
 ---
 
@@ -716,6 +719,12 @@ The link state is read from the sidecar on **every** request and never cached (A
 | `removed`, or an unknown state | 410 | The dignified notice page with `notice_text` (or a default text). No player and no link to bytes. |
 | Unknown slug | 404 | Friendly "unknown code" page. Counts as a miss. |
 | Bad check character and unknown | 404 | Friendly "looks mistyped" page. Counts as a miss. |
+
+A memory is **inline-playable** only if its `kind` is `video` or `audio` and its
+`content_type` is on the sidecar-schema §1.2 whitelist for that kind. Otherwise the page shows
+no player, `/m/{slug}/media` answers a plain 404 that does not count as a miss, and only
+`/original` is offered, as `application/octet-stream` (ADR 0006: nothing outside the probed
+whitelist is ever served inline).
 
 ### 4.6 `GET /m/{slug}/media`
 

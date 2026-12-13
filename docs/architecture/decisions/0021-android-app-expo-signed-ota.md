@@ -68,7 +68,7 @@ design question is which interpreter, and how the downloaded code is authenticat
 | Reach the server at all (added 2026-12-13) | every network call | `INTERNET` |
 | Wait for an unmetered network before uploading (ADR 0016; added 2026-12-13) | the upload module's job network constraint | `ACCESS_NETWORK_STATE` |
 
-- **This list is the ceiling.** `app.json` blocks every other permission the dependencies
+- **This list is the ceiling.** The app config (`app/app.config.ts`) blocks every other permission the dependencies
   would add (`android.blockedPermissions`). CI compares the merged release manifest's
   permission list against this table and fails on any difference. (Debug builds add React
   Native's development permissions, and every merged manifest carries androidx.core's

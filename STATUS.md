@@ -1,5 +1,41 @@
 # Qmember — Status
 
+## 2026-12-13 (later) — M1 slice 1: server foundations and app scaffold
+
+First product code, on branch `m1/foundations`, cut from `main` after the planning merge. It
+was built by a small agent workflow:
+1. The contract came first: `api.md` drafted and the sidecar schema frozen as v1.
+2. The server and app tracks were built in parallel worktrees.
+3. Each track got an independent review, and a fix round addressed the findings, including one
+   blocker: full slugs in the viewer access log.
+4. Everything was re-verified on the merged branch.
+
+| Area | What exists | Verified |
+|---|---|---|
+| Server (`server/`, Go 1.27, `CGO_ENABLED=0`) | Slug mint/validate/normalise (ADR 0003 vectors verbatim); data root + `config.toml` + atomic writes + free-space guard; v1 sidecars; ingest core with ffprobe type gate and ADR 0005 fsync order; SQLite index + `INDEX.csv` + `reindex`; `serve --plane=viewer\|admin\|all` and `--viewer-only`; `/`, `/c`, `/m/{slug}` page + `/media` + `/original` with range requests, CSP and link state read per request; admin `/api/v1/health`, fail-closed bind; `qmember import` for development | `gofmt`, `go vet`, `staticcheck`, `govulncheck`, all tests with real ffmpeg, static build. Fsync order, redaction, link state and routing tests were each shown to fail on a deliberate regression. End-to-end smoke on the dev box: import → page → ranged media → identical bytes; no slug in the log, no absolute path in the data root. |
+| App (`app/`, Expo SDK 58, RN 0.88, TypeScript) | Server, Pair, Library, Player screens; Record placeholder; typed API client; token in `expo-secure-store`; cleartext only to the configured dev host; `qmember-upload` module skeleton (TS interface, Kotlin stubs); permission-ceiling and dependency-allowlist checks; no telemetry | `tsc`, 224 Jest tests, `check:permissions`, `check:dependencies`. Nothing has run on a device yet, and no Gradle build has been done. |
+| CI | `server.yml`, `app.yml` next to `secret-scan.yml`; actions pinned by commit SHA | Never run on GitHub (no repository yet). |
+
+**Docs aligned with the code:** api.md (dev command, features, viewer methods, inline
+playability, log redaction); ADR 0021 amendment (INTERNET and ACCESS_NETWORK_STATE in the
+ceiling; native-module permissions and the camera library decided with the module); ADR 0022
+(data root via `--data` only); 03-key-flows defers to api.md for M1; ENGINEERING CI and test
+policy for Expo; ROADMAP M1 progress, with re-minting on date correction moved to M2;
+`.gitleaks.toml` gained a rule for device tokens. New open question **#26** covers the
+permanent names: the repository, the Go module path and the Android application ID.
+
+### Next actions
+
+1. **Owner:** go-ahead to create the public GitHub repository (ENGINEERING §4 checklist), #26
+   names, ADR 0022 review.
+2. **M1 slice 2, server:** pairing (ADR 0015) with the admin session page, tus uploads +
+   finalise on the existing ingest core, the memory list, `qmember verify`.
+3. **M1 slice 2, app (needs an emulator or phone):** the first Gradle debug build, the native
+   upload module (tus, user-initiated job / WorkManager), recording, and the merged-manifest
+   permission check in CI. The emulator is planned on another machine via T3 Connect.
+
+---
+
 ## 2026-12-13 — App stack accepted; history rewritten for the public push
 
 | Item | Result | Where |

@@ -14,11 +14,15 @@ It is a personal/family project, not a product: one admin, a small circle of vie
 design that optimizes for **longevity and one-person maintainability** over features. See
 `docs/BRIEF.md` for the full brief.
 
-**Project status (2026-12-12): planning, first owner decisions recorded. No product code
-yet.** Decided: Go server and an independent app stack (OQ #13), public repo (OQ #4), Apache-2.0
+**Project status (2026-12-13): first implementation slice (M1, in progress).** The Go server
+runs from source: slug minting, crash-safe `qmember import`, the SQLite index, the viewer
+(`/m/<slug>` page with range-request playback) and the admin plane's health endpoint. The Expo
+app has its scaffold: server, pairing and library screens, a typed API client, and the
+permission and dependency checks. Pairing, uploads, recording and the first APK come next
+(`docs/ROADMAP.md` M1). Decided: Go server and an independent app stack (OQ #13), public repo (OQ #4), Apache-2.0
 (OQ #18), slugs with a readable date (OQ #19). ADRs 0003, 0004 and 0021 are `accepted`, 0013 is superseded by 0021,
-and the other 18 are `proposed`. The next step is a development state: the server running from source on a
-modest Ubuntu box, with an Android app that connects to it (`docs/ROADMAP.md` M1). Production
+and the other 18 are `proposed`. Development runs from source on a modest Ubuntu box
+(`server/README.md`, `app/README.md`). Production
 hosting moves to a NAS later (ADR 0022). Open questions: [`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md);
 what's next: `STATUS.md`.
 
@@ -104,9 +108,10 @@ expiry by default, a PIN gate, and a standing VPS (it exists only as a CGNAT con
 [`docs/architecture/02-containers.md`](docs/architecture/02-containers.md) §3 for the full list
 and the ADR behind each refusal.
 
-## Repository layout (proposed)
+## Repository layout
 
-No code has been written yet; this is the monorepo shape the architecture implies. The repo
+`server/` and `app/` exist since 2026-12-13 (M1). Entries marked *(later)* are the shape the
+architecture implies but don't exist yet. The repo
 is **authoritative** for everything under `deploy/` — `bootstrap.sh` and `update.sh` install
 or refresh the on-box copy at `/srv/qmember/config/host/` (never the reverse; the box's copy of
 these scripts is a deployed artifact, not a source of truth, and the CI-vs-box drift is a
@@ -119,22 +124,29 @@ Qmember/
 │   │                            #   (verify, reindex, regenerate, healthcheck, ritual,
 │   │                            #    check-printed, admin reset-password, serve --plane/--viewer-only)
 │   ├── internal/
-│   │   ├── ingest/              # tus finalise, fsync ordering, ffprobe type gate (ADR 0005/0006/0008)
+│   │   ├── ingest/              # finalise core: hash, ffprobe type gate, fsync ordering (ADR 0005/0006/0008)
 │   │   ├── slug/                # slug mint, checksum, case normalization (ADR 0003)
-│   │   ├── linkstate/           # the one middleware in front of every /m/, /g/, /s/ route (ADR 0007)
-│   │   ├── labels/              # print ledger + check-printed (ADR 0014)
-│   │   ├── shares/              # share links: tokens, expiry, revoke (ADR 0020)
+│   │   ├── linkstate/           # the one guard in front of every byte route; reads the sidecar per request (ADR 0007)
 │   │   ├── sidecar/             # JSON sidecar read/write, schema versioning
-│   │   ├── index/               # SQLite rebuildable index + INDEX.csv/html writer
-│   │   ├── transcode/           # in-memory channel, sandboxed ffmpeg invocation (ADR 0006)
-│   │   ├── qr/                  # the one vendored QR encoder (ADR 0014)
-│   │   └── admin/               # session auth, pairing, admin handlers
+│   │   ├── index/               # SQLite rebuildable index + INDEX.csv writer
+│   │   ├── dataroot/            # data-root layout, config.toml, atomic writes, free-space guard (ADR 0022)
+│   │   ├── viewer/              # viewer plane: /, /c, /m/{slug} pages and bytes, headers, redacted access log
+│   │   ├── admin/               # admin plane: /api/v1 (health so far), fail-closed bind; later session, pairing
+│   │   ├── ulid/, version/, testmedia/  # memory IDs, build info, test clips via ffmpeg
+│   │   ├── labels/              # (later) print ledger + check-printed (ADR 0014)
+│   │   ├── shares/              # (later) share links: tokens, expiry, revoke (ADR 0020)
+│   │   ├── transcode/           # (later) in-memory channel, sandboxed ffmpeg invocation (ADR 0006)
+│   │   └── qr/                  # (later) the one vendored QR encoder (ADR 0014)
 │   ├── migrations/               # sequential SQL, embed.FS, PRAGMA user_version (ADR 0012)
 │   ├── web/                      # html/template pages + one external stylesheet (CSP: no inline)
-│   ├── vendor/                   # committed — no module proxy dependency in 2040 (ADR 0004)
+│   ├── vendor/                   # (later) committed before the first release — no module proxy dependency in 2040 (ADR 0004)
 │   └── testdata/                 # golden-QR fixtures (example.invalid only), per-schema-version DB fixtures
 ├── app/                          # Expo / React Native (TypeScript) + local Kotlin upload module (ADR 0021)
-├── deploy/                       # authoritative source for on-box config (installed by bootstrap.sh)
+│   ├── src/api/                  # typed client for docs/architecture/api.md
+│   ├── src/screens/              # Server, Pair, Library, Player, Record (placeholder)
+│   ├── modules/qmember-upload/   # local Expo module: TS interface + Kotlin stubs so far
+│   └── scripts/                  # check-permissions.mjs, check-dependencies.mjs (ADR 0021 CI checks)
+├── deploy/                       # (later) authoritative source for on-box config (installed by bootstrap.sh)
 │   ├── bootstrap.sh               # idempotent provisioning: packages, uid 2000, btrfs, units, timers
 │   ├── update.sh                  # manual update ritual (ADR 0012)
 │   ├── systemd/                   # unit + timer files (plain Linux host)
@@ -144,7 +156,7 @@ Qmember/
 │   ├── ddns/                       # DDNS updater script
 │   └── wireguard-fallback.conf
 ├── docs/                         # architecture, ADRs, ops runbooks, research, reviews (see below)
-├── .github/workflows/            # CI: secret scan (exists), server (Go) and app (Expo/Gradle) as separate jobs
+├── .github/workflows/            # CI: secret-scan.yml, server.yml (Go), app.yml (Expo); a Gradle/APK job later
 ├── scripts/hooks/                # pre-commit secret scan (exists; install with scripts/install-hooks.sh)
 ├── LICENSE                       # Apache-2.0
 ├── README.md
@@ -169,6 +181,7 @@ Qmember/
 | [`docs/architecture/02-containers.md`](docs/architecture/02-containers.md) | Containers/components: the qmember binary, data root, Caddy, Android app, backup plane, monitoring, CI/release plane, what's deliberately absent. |
 | [`docs/architecture/03-key-flows.md`](docs/architecture/03-key-flows.md) | Sequence-level walkthroughs: upload, group+print, viewer playback, backup+restore, hardware migration, software update. |
 | [`docs/architecture/sidecar-schema.md`](docs/architecture/sidecar-schema.md) | The frozen JSON sidecar schema — the real system of record. |
+| [`docs/architecture/api.md`](docs/architecture/api.md) | The HTTP API v1: the one contract between server and app (draft for M1). |
 | [`docs/architecture/decisions/`](docs/architecture/decisions/) | 22 ADRs (0001–0022), each a decision with context and consequences; 0003, 0004 and 0021 accepted, 0013 superseded by 0021, the rest proposed. |
 | **Research** (inputs, superseded by architecture where they conflict) | |
 | [`docs/research/existing-solutions.md`](docs/research/existing-solutions.md) | Why Immich/PhotoPrism/Nextcloud/SaaS were rejected. |
