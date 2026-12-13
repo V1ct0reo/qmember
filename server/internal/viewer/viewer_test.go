@@ -1,0 +1,590 @@
+package viewer
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"golang.org/x/time/rate"
+
+	"github.com/V1ct0reo/qmember/server/internal/dataroot"
+	"github.com/V1ct0reo/qmember/server/internal/index"
+	"github.com/V1ct0reo/qmember/server/internal/linkstate"
+	"github.com/V1ct0reo/qmember/server/internal/sidecar"
+)
+
+// The ADR 0003 vector and the sidecar-schema worked example's IDs.
+const (
+	slugA = "20261212-7Q2M9XHP4RT0M"
+	idA   = "01M9NB4PXRV8N2QK4R7T1W9XAB"
+	slugB = "19870600-4K8D2W5NB3XG4"
+	idB   = "01M9QATDR5B4C6D8E2F1G3H5J7"
+)
+
+type fixture struct {
+	root  *dataroot.Root
+	h     http.Handler
+	bytes map[string][]byte // id → original bytes
+	mems  map[string]*sidecar.Memory
+}
+
+func strp(s string) *string { return &s }
+
+func newFixture(t *testing.T, opts ...func(*Options)) *fixture {
+	t.Helper()
+	r, err := dataroot.Init(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{root: r, bytes: map[string][]byte{}, mems: map[string]*sidecar.Memory{}}
+	f.add(t, idA, slugA, "video", "video/mp4", "mp4", "Grandpa tells the 1963 winter story", 4096)
+	f.add(t, idB, slugB, "audio", "audio/mp4", "m4a", "", 1500)
+	f.mems[idB].RecordedAt, f.mems[idB].RecordedAtPrecision = strp("1987-06-01T00:00:00+02:00"), "month"
+	if err := sidecar.Write(r, f.mems[idB]); err != nil {
+		t.Fatal(err)
+	}
+	loc, err := linkstate.NewScanLocator(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc.MinRescan = 0
+	o := Options{Root: r, Locator: loc, MissRate: rate.Inf}
+	for _, fn := range opts {
+		fn(&o)
+	}
+	if f.h, err = New(o); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *fixture) add(t *testing.T, id, s, kind, ctype, ext, title string, size int) {
+	t.Helper()
+	data := make([]byte, size)
+	for i := range data {
+		data[i] = byte(i*7 + len(id))
+	}
+	sum := sha256.Sum256(data)
+	dir := "media/2026/12/" + id
+	m := &sidecar.Memory{
+		Schema: sidecar.SchemaMemoryV1, ID: id, Slug: s, SHA256: hex.EncodeToString(sum[:]),
+		OriginalFile: dir + "/original." + ext, OriginalFilename: "PRIVATE_client_name." + ext,
+		Kind: kind, ContentType: ctype, ProbedContainer: "mp4/none/aac", SizeBytes: int64(size),
+		Title: title, Note: "Recorded in the garden.", RecordedAt: strp("2026-12-12T15:04:12+01:00"),
+		RecordedAtPrecision: "exact", OwnerNote: "PRIVATE owner note", Source: "PRIVATE source",
+		IngestedAt: "2026-12-12T15:40:03+01:00", UploadedBy: "owner", Groups: []string{},
+		People: []string{"Grandpa", "Grandma"}, Place: "Grandma's garden",
+		LinkState: sidecar.LinkState{State: "active", ChangedAt: "2026-12-12T15:40:03+01:00"},
+	}
+	if err := dataroot.MkdirAllSynced(f.root.Abs(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.root.Abs(m.OriginalFile), data, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := sidecar.Write(f.root, m); err != nil {
+		t.Fatal(err)
+	}
+	f.bytes[id], f.mems[id] = data, m
+}
+
+func (f *fixture) setState(t *testing.T, id, state, notice string) {
+	t.Helper()
+	m := f.mems[id]
+	m.LinkState = sidecar.LinkState{State: state, ChangedAt: "2026-12-13T11:00:00+01:00", NoticeText: notice}
+	if err := sidecar.Write(f.root, m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fixture) do(t *testing.T, method, target string, hdr ...string) *http.Response {
+	t.Helper()
+	req := httptest.NewRequest(method, target, nil)
+	req.RemoteAddr = "192.0.2.1:1234"
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, req)
+	return rec.Result()
+}
+
+func body(t *testing.T, resp *http.Response) string {
+	t.Helper()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// ROADMAP M1 acceptance (ADR 0003): GET /M/<UPPERCASE-SLUG> resolves
+// identically to lowercase, with and without the hyphen, for every route.
+func TestUppercaseHyphenlessRouting(t *testing.T) {
+	f := newFixture(t)
+	variants := []string{
+		"/m/20261212-7Q2M9XHP4RT0M",
+		"/M/20261212-7Q2M9XHP4RT0M",
+		"/m/20261212-7q2m9xhp4rt0m",
+		"/M/202612127Q2M9XHP4RT0M",
+		"/m/202612127q2m9xhp4rt0m",
+		"/M/2O26I2I2-7Q2M9XHP4RT0M/", // api.md §4.1: look-alikes and one trailing slash
+		"/m/20261212%2D7Q2M9XHP4RT0M",
+		"/m/20261212%207Q2M9XHP4RT0M",
+	}
+	for _, sub := range []string{"", "/media", "/original", "/MEDIA", "/Original/"} {
+		var want string
+		for i, v := range variants {
+			target := strings.TrimSuffix(v, "/") + sub
+			if sub == "" {
+				target = v
+			}
+			resp := f.do(t, "GET", target)
+			got := body(t, resp)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s = %d", target, resp.StatusCode)
+			}
+			if i == 0 {
+				want = got
+			} else if got != want {
+				t.Errorf("GET %s differs from %s", target, variants[0]+sub)
+			}
+		}
+	}
+	// Pages and redirects emit the canonical form only.
+	page := body(t, f.do(t, "GET", "/M/202612127q2m9xhp4rt0m"))
+	if !strings.Contains(page, `src="/m/20261212-7Q2M9XHP4RT0M/media"`) || !strings.Contains(page, `href="/m/20261212-7Q2M9XHP4RT0M/original"`) {
+		t.Fatalf("page does not use canonical URLs:\n%s", page)
+	}
+}
+
+func TestMediaRangeRequests(t *testing.T) {
+	f := newFixture(t)
+	data := f.bytes[idA]
+	etag := `"` + f.mems[idA].SHA256 + `"`
+
+	resp := f.do(t, "GET", "/m/"+slugA+"/media")
+	if got := body(t, resp); resp.StatusCode != 200 || got != string(data) {
+		t.Fatalf("full GET = %d, %d bytes", resp.StatusCode, len(got))
+	}
+	h := resp.Header
+	for k, want := range map[string]string{
+		"Content-Type":   "video/mp4",
+		"Accept-Ranges":  "bytes",
+		"ETag":           etag,
+		"Cache-Control":  "private, no-cache",
+		"Content-Length": "4096",
+	} {
+		if h.Get(k) != want {
+			t.Errorf("%s = %q, want %q", k, h.Get(k), want)
+		}
+	}
+	if h.Get("Content-Disposition") != "" {
+		t.Error("/media must play inline")
+	}
+
+	resp = f.do(t, "GET", "/m/"+slugA+"/media", "Range", "bytes=100-199")
+	if got := body(t, resp); resp.StatusCode != 206 || got != string(data[100:200]) || resp.Header.Get("Content-Range") != "bytes 100-199/4096" {
+		t.Fatalf("range = %d %q", resp.StatusCode, resp.Header.Get("Content-Range"))
+	}
+	resp = f.do(t, "GET", "/m/"+slugA+"/media", "Range", "bytes=-10")
+	if got := body(t, resp); resp.StatusCode != 206 || got != string(data[4086:]) {
+		t.Fatalf("suffix range = %d", resp.StatusCode)
+	}
+	resp = f.do(t, "GET", "/m/"+slugA+"/media", "Range", "bytes=5000-6000")
+	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
+		t.Fatalf("unsatisfiable range = %d", resp.StatusCode)
+	}
+	resp = f.do(t, "GET", "/m/"+slugA+"/media", "Range", "bytes=0-9", "If-Range", etag)
+	if resp.StatusCode != 206 {
+		t.Fatalf("If-Range with the current ETag = %d", resp.StatusCode)
+	}
+	resp = f.do(t, "GET", "/m/"+slugA+"/media", "Range", "bytes=0-9", "If-Range", `"stale"`)
+	if resp.StatusCode != 200 {
+		t.Fatalf("If-Range with a stale ETag = %d, want the full 200", resp.StatusCode)
+	}
+	resp = f.do(t, "GET", "/m/"+slugA+"/media", "If-None-Match", etag)
+	if resp.StatusCode != http.StatusNotModified {
+		t.Fatalf("If-None-Match = %d", resp.StatusCode)
+	}
+	resp = f.do(t, "HEAD", "/m/"+slugA+"/media")
+	if got := body(t, resp); resp.StatusCode != 200 || got != "" || resp.Header.Get("Content-Length") != "4096" {
+		t.Fatalf("HEAD = %d, body %d bytes, length %s", resp.StatusCode, len(got), resp.Header.Get("Content-Length"))
+	}
+}
+
+func TestOriginalIsAttachmentNamedBySlug(t *testing.T) {
+	f := newFixture(t)
+	resp := f.do(t, "GET", "/m/"+strings.ToLower(slugB)+"/original", "Range", "bytes=0-0")
+	if resp.StatusCode != 206 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Content-Disposition"); got != `attachment; filename="19870600-4K8D2W5NB3XG4.m4a"` {
+		t.Fatalf("Content-Disposition = %q", got)
+	}
+	if resp.Header.Get("Content-Type") != "audio/mp4" {
+		t.Fatal("type must come from the sidecar")
+	}
+}
+
+// The ADR 0007 link-state × route matrix for M1: page, media, original.
+func TestLinkStateMatrix(t *testing.T) {
+	f := newFixture(t)
+	routes := []string{"", "/media", "/original"}
+	for _, r := range routes {
+		if resp := f.do(t, "GET", "/m/"+slugA+r); resp.StatusCode != 200 {
+			t.Fatalf("active %s = %d", r, resp.StatusCode)
+		}
+	}
+	for _, state := range []string{"removed", "gated", "something-from-v1.9"} {
+		f.setState(t, idA, state, "")
+		for _, r := range routes {
+			for _, method := range []string{"GET", "HEAD"} {
+				resp := f.do(t, method, "/M/"+strings.ToLower(slugA)+r, "Range", "bytes=0-9")
+				b := body(t, resp)
+				if resp.StatusCode != http.StatusGone {
+					t.Errorf("%s %s %s = %d, want 410", state, method, r, resp.StatusCode)
+				}
+				if strings.Contains(b, string(f.bytes[idA][:16])) {
+					t.Errorf("%s %s leaked media bytes", state, r)
+				}
+				if r != "" && method == "GET" && (!strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") || len(b) > 64) {
+					t.Errorf("%s %s: want a short text/plain body", state, r)
+				}
+				if resp.Header.Get("ETag") != "" || resp.Header.Get("Accept-Ranges") != "" {
+					t.Errorf("%s %s: byte headers on a denial", state, r)
+				}
+			}
+		}
+		page := body(t, f.do(t, "GET", "/m/"+slugA))
+		if strings.Contains(page, "<video") || strings.Contains(page, "/original") || strings.Contains(page, "/media") || !strings.Contains(page, DefaultNotice) {
+			t.Errorf("%s page:\n%s", state, page)
+		}
+	}
+	f.setState(t, idA, "removed", "Removed at the family's request.")
+	if page := body(t, f.do(t, "GET", "/m/"+slugA)); !strings.Contains(page, "Removed at the family&#39;s request.") {
+		t.Errorf("notice_text not shown:\n%s", page)
+	}
+	f.setState(t, idA, "active", "")
+	if resp := f.do(t, "GET", "/m/"+slugA+"/media"); resp.StatusCode != 200 {
+		t.Fatalf("restored = %d", resp.StatusCode)
+	}
+}
+
+// A removal written to the sidecar stops bytes on the very next request:
+// the viewer caches no link state (ADR 0009).
+func TestRemovalStopsBytesOnNextRequest(t *testing.T) {
+	f := newFixture(t)
+	if resp := f.do(t, "GET", "/m/"+slugA+"/media", "Range", "bytes=0-1"); resp.StatusCode != 206 {
+		t.Fatalf("before = %d", resp.StatusCode)
+	}
+	f.setState(t, idA, "removed", "")
+	if resp := f.do(t, "GET", "/m/"+slugA+"/media", "Range", "bytes=2-3"); resp.StatusCode != 410 {
+		t.Fatalf("after removal = %d", resp.StatusCode)
+	}
+}
+
+func TestMemoryPageShowsOnlyPublicFields(t *testing.T) {
+	f := newFixture(t)
+	resp := f.do(t, "GET", "/m/"+slugA)
+	page := body(t, resp)
+	for _, want := range []string{
+		"<title>Grandpa tells the 1963 winter story</title>",
+		`<video controls preload="metadata" src="/m/20261212-7Q2M9XHP4RT0M/media">`,
+		"12 December 2026, 15:04", "Recorded in the garden.", "Grandpa, Grandma", "Grandma&#39;s garden",
+		`<link rel="stylesheet" href="/static/style.css">`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	for _, forbidden := range []string{"PRIVATE", "<script", "style=", "og:", "twitter:", "onload", idA, f.mems[idA].SHA256} {
+		if strings.Contains(page, forbidden) {
+			t.Errorf("page contains %q", forbidden)
+		}
+	}
+	if resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("Content-Type") != "text/html; charset=utf-8" {
+		t.Errorf("headers: %v", resp.Header)
+	}
+	// Untitled: the date (at its precision) is the heading; audio uses <audio>.
+	page = body(t, f.do(t, "GET", "/m/"+slugB))
+	if !strings.Contains(page, "<h1>June 1987</h1>") || !strings.Contains(page, "<audio controls") {
+		t.Errorf("untitled audio page:\n%s", page)
+	}
+}
+
+func TestMissesAndMalformedCodes(t *testing.T) {
+	f := newFixture(t)
+	cases := []struct {
+		path, want string
+		status     int
+	}{
+		{"/m/20261212-7Q2M9XHP4RT0N", "looks mistyped", 404},   // bad check character
+		{"/m/20261212-0000000000006", "Unknown code", 404},     // valid check, no memory
+		{"/m/20261212-7Q2M9XHP4RT0", "Unknown code", 404},      // malformed: 20 symbols
+		{"/m/hello", "Unknown code", 404},                      // malformed
+		{"/m/" + strings.Repeat("A", 70), "Unknown code", 404}, // over 64 characters
+		{"/m/20261212-0000000000006/media", "404 unknown code", 404},
+		{"/m/hello/original", "404 unknown code", 404},
+	}
+	for _, c := range cases {
+		resp := f.do(t, "GET", c.path)
+		b := body(t, resp)
+		if resp.StatusCode != c.status || !strings.Contains(b, c.want) {
+			t.Errorf("GET %s = %d %q", c.path, resp.StatusCode, b)
+		}
+	}
+	// Byte-route misses are plain text; page misses are friendly HTML with a
+	// link to /c (no form: form-action is 'none' under /m/).
+	resp := f.do(t, "GET", "/m/hello")
+	b := body(t, resp)
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") || strings.Contains(b, "<form") || !strings.Contains(b, `href="/c"`) {
+		t.Errorf("friendly miss page:\n%s", b)
+	}
+	if strings.Contains(b, "hello") {
+		t.Error("the miss page must not echo the code")
+	}
+	// Unknown sub-routes and reserved prefixes are plain 404s.
+	for _, p := range []string{"/m/" + slugA + "/poster.jpg", "/m/" + slugA + "/media/x", "/g/" + slugA, "/s/" + slugA, "/m"} {
+		resp := f.do(t, "GET", p)
+		if resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {
+			t.Errorf("GET %s = %d %s", p, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+	}
+}
+
+// Interrupted ingests and unreadable sidecars never serve bytes.
+func TestInterruptedAndBrokenNeverServe(t *testing.T) {
+	f := newFixture(t)
+	if err := os.Remove(f.root.Abs(f.mems[idB].Dir() + "/memory.json")); err != nil {
+		t.Fatal(err)
+	}
+	if resp := f.do(t, "GET", "/m/"+slugB+"/media"); resp.StatusCode != 404 {
+		t.Fatalf("interrupted ingest = %d", resp.StatusCode)
+	}
+	if err := os.WriteFile(f.root.Abs(f.mems[idA].Dir()+"/memory.json"), []byte(`{"schema":"qmember/memory/v2"}`), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	// The scan map still points at A's directory: the sidecar is unreadable.
+	resp := f.do(t, "GET", "/m/"+slugA+"/media")
+	if b := body(t, resp); resp.StatusCode != 500 || strings.Contains(b, string(f.bytes[idA][:16])) {
+		t.Fatalf("unreadable sidecar = %d", resp.StatusCode)
+	}
+}
+
+func TestTypedCodeRoute(t *testing.T) {
+	f := newFixture(t)
+	resp := f.do(t, "GET", "/c")
+	if b := body(t, resp); resp.StatusCode != 200 || !strings.Contains(b, `<form method="get" action="/c"`) || !strings.Contains(b, `name="code"`) {
+		t.Fatalf("/c = %d\n%s", resp.StatusCode, b)
+	}
+	for _, typed := range []string{"20261212-7Q2M9XHP4RT0M", "2o26l2i2 7q2m9xhp4rtom", "202612127Q2M9XHP4RT0M"} {
+		resp := f.do(t, "GET", "/c?code="+strings.ReplaceAll(typed, " ", "+"))
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/m/20261212-7Q2M9XHP4RT0M" {
+			t.Errorf("/c?code=%s = %d %s", typed, resp.StatusCode, resp.Header.Get("Location"))
+		}
+	}
+	resp = f.do(t, "GET", "/c?code=20261212-7Q2M9XHP4RT0N")
+	if b := body(t, resp); resp.StatusCode != 404 || !strings.Contains(b, "looks mistyped") || !strings.Contains(b, "<form") {
+		t.Errorf("mistyped = %d\n%s", resp.StatusCode, b)
+	}
+	resp = f.do(t, "GET", "/c?code=nonsense")
+	if b := body(t, resp); resp.StatusCode != 404 || !strings.Contains(b, "looks mistyped") {
+		t.Errorf("malformed = %d", resp.StatusCode)
+	}
+	resp = f.do(t, "GET", "/c?code=20261212-0000000000006")
+	if b := body(t, resp); resp.StatusCode != 404 || !strings.Contains(b, "Unknown code") {
+		t.Errorf("unknown = %d", resp.StatusCode)
+	}
+	if b := body(t, f.do(t, "GET", "/c?code=20261212-0000000000006")); strings.Contains(b, "0000000000006") {
+		t.Error("the typed code must not be echoed")
+	}
+	// A removed memory still resolves; its page says so.
+	f.setState(t, idA, "removed", "")
+	if resp := f.do(t, "GET", "/c?code="+slugA); resp.StatusCode != 303 {
+		t.Errorf("removed memory via /c = %d", resp.StatusCode)
+	}
+}
+
+func TestSecurityHeadersEverywhere(t *testing.T) {
+	f := newFixture(t)
+	paths := map[string]string{
+		"/":                      CSPWithForm,
+		"/c":                     CSPWithForm,
+		"/c?code=x":              CSPWithForm,
+		"/m/" + slugA:            CSP,
+		"/m/" + slugA + "/media": CSP,
+		"/m/nonsense":            CSP,
+		"/static/style.css":      CSP,
+		"/robots.txt":            CSP,
+		"/api/v1/health":         CSP,
+		"/does-not-exist":        CSP,
+	}
+	for p, csp := range paths {
+		for _, method := range []string{"GET", "POST"} {
+			resp := f.do(t, method, p)
+			h := resp.Header
+			if h.Get("Content-Security-Policy") != csp {
+				t.Errorf("%s %s CSP = %q", method, p, h.Get("Content-Security-Policy"))
+			}
+			if h.Get("Referrer-Policy") != "no-referrer" || h.Get("X-Robots-Tag") != "noindex" || h.Get("X-Content-Type-Options") != "nosniff" {
+				t.Errorf("%s %s headers: %v", method, p, h)
+			}
+			if h.Get("Strict-Transport-Security") != "" {
+				t.Errorf("%s %s: no HSTS in plain-HTTP development", method, p)
+			}
+		}
+	}
+}
+
+func TestMethodsAndForeignRoutes(t *testing.T) {
+	f := newFixture(t)
+	for _, m := range []string{"POST", "PUT", "DELETE", "PATCH", "OPTIONS"} {
+		resp := f.do(t, m, "/m/"+slugA+"/media")
+		if resp.StatusCode != 405 || resp.Header.Get("Allow") != "GET, HEAD" {
+			t.Errorf("%s = %d Allow=%q", m, resp.StatusCode, resp.Header.Get("Allow"))
+		}
+	}
+	// The admin plane's paths are genuine 404s here, with a plain body.
+	for _, p := range []string{"/api/v1/health", "/api/v1/memories", "/admin", "/admin/", "/healthz", "/index.html"} {
+		resp := f.do(t, "GET", p)
+		b := body(t, resp)
+		if resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") || strings.Contains(b, "<") {
+			t.Errorf("GET %s = %d %q", p, resp.StatusCode, b)
+		}
+	}
+}
+
+func TestStaticAndRobots(t *testing.T) {
+	f := newFixture(t)
+	resp := f.do(t, "GET", "/static/style.css")
+	if b := body(t, resp); resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/css") ||
+		resp.Header.Get("Cache-Control") != "public, max-age=86400" || !strings.Contains(b, "video") {
+		t.Fatalf("style.css = %d %v", resp.StatusCode, resp.Header)
+	}
+	for _, p := range []string{"/static/", "/static", "/static/nope.css", "/static/../web.go", "/static/.hidden"} {
+		if resp := f.do(t, "GET", p); resp.StatusCode == 200 {
+			t.Errorf("GET %s = %d", p, resp.StatusCode)
+		}
+	}
+	resp = f.do(t, "GET", "/robots.txt")
+	if b := body(t, resp); resp.StatusCode != 200 || b != "User-agent: *\nDisallow: /\n" {
+		t.Fatalf("robots.txt = %q", b)
+	}
+	resp = f.do(t, "GET", "/")
+	if b := body(t, resp); resp.StatusCode != 200 || !strings.Contains(b, `action="/c"`) || strings.Contains(b, slugA) {
+		t.Fatalf("/ = %d", resp.StatusCode)
+	}
+}
+
+func TestMissRateLimit(t *testing.T) {
+	f := newFixture(t, func(o *Options) { o.MissRate = rate.Every(1e12); o.MissBurst = 3 })
+	for i := 0; i < 3; i++ {
+		if resp := f.do(t, "GET", "/m/20261212-0000000000006"); resp.StatusCode != 404 {
+			t.Fatalf("miss %d = %d", i, resp.StatusCode)
+		}
+	}
+	resp := f.do(t, "GET", "/m/20261212-0000000000006")
+	if resp.StatusCode != 429 || resp.Header.Get("Retry-After") == "" {
+		t.Fatalf("over the limit = %d", resp.StatusCode)
+	}
+	// Over the limit, even a correct code waits: guessing must stay slow.
+	if resp := f.do(t, "GET", "/m/"+slugA+"/media"); resp.StatusCode != 429 {
+		t.Fatalf("hit while over the limit = %d", resp.StatusCode)
+	}
+	if resp := f.do(t, "GET", "/c?code=nonsense"); resp.StatusCode != 429 {
+		t.Fatalf("/c while over the limit = %d", resp.StatusCode)
+	}
+	// Other clients are unaffected.
+	req := httptest.NewRequest("GET", "/m/"+slugA, nil)
+	req.RemoteAddr = "198.51.100.7:999"
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("another client = %d", rec.Code)
+	}
+	// Static pages are never limited.
+	if resp := f.do(t, "GET", "/"); resp.StatusCode != 200 {
+		t.Fatal("/ must not be rate-limited")
+	}
+}
+
+// The viewer resolves through the read-only index when one exists, and a
+// memory indexed after the viewer started is found on the next request.
+func TestIndexLocator(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, err := index.Reindex(ctx, f.root); err != nil {
+		t.Fatal(err)
+	}
+	ro, err := index.OpenReadOnly(ctx, f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	h, err := New(Options{Root: f.root, Locator: linkstate.IndexLocator{Index: ro}, MissRate: rate.Inf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h = h
+	if resp := f.do(t, "GET", "/m/"+slugA+"/media"); resp.StatusCode != 200 {
+		t.Fatalf("via index = %d", resp.StatusCode)
+	}
+	// A new memory, indexed by the admin side after start.
+	f.add(t, "01M9QB0000000000000000000A", "20261212-ZZZZZZZZZZZZJ", "video", "video/mp4", "mp4", "late", 10)
+	rw, err := index.Open(ctx, f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rw.Upsert(ctx, f.mems["01M9QB0000000000000000000A"]); err != nil {
+		t.Fatal(err)
+	}
+	rw.Close()
+	if resp := f.do(t, "GET", "/m/20261212ZZZZZZZZZZZZJ/media"); resp.StatusCode != 200 {
+		t.Fatalf("late memory = %d", resp.StatusCode)
+	}
+}
+
+func TestRedactPath(t *testing.T) {
+	cases := map[string]string{
+		"/m/20261212-7Q2M9XHP4RT0M":       "/m/…",
+		"/M/20261212-7Q2M9XHP4RT0M/media": "/M/…/media",
+		"/s/TOKEN/original":               "/s/…/original",
+		"/c":                              "/c",
+		"/static/style.css":               "/static/style.css",
+	}
+	for in, want := range cases {
+		if got := RedactPath(in); got != want {
+			t.Errorf("RedactPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAccessLogNeverHoldsSlugsOrCodes(t *testing.T) {
+	var buf bytes.Buffer
+	f := newFixture(t, func(o *Options) { o.Log = newTextLogger(&buf) })
+	f.do(t, "GET", "/m/"+slugA+"/media")
+	f.do(t, "GET", "/M/"+strings.ToLower(slugA))
+	f.do(t, "GET", "/c?code="+slugA)
+	f.do(t, "GET", "/m/20261212-7Q2M9XHP4RT0N")
+	logged := strings.ToUpper(buf.String())
+	for _, s := range []string{"7Q2M9XHP4RT0", "7Q2M9XHP4RT0N"} {
+		if strings.Contains(logged, s) {
+			t.Fatalf("log contains a slug:\n%s", buf.String())
+		}
+	}
+	if !strings.Contains(buf.String(), "path=/m/…/media") {
+		t.Fatalf("log lacks the redacted path:\n%s", buf.String())
+	}
+}
+
+func newTextLogger(w io.Writer) *slog.Logger { return slog.New(slog.NewTextHandler(w, nil)) }

@@ -1,0 +1,64 @@
+/* The viewer's only stylesheet. No inline styles exist (CSP style-src 'self'). */
+:root {
+  --bg: #faf8f4;
+  --fg: #26231f;
+  --muted: #6b645a;
+  --accent: #7a4b1e;
+  --line: #ddd6ca;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1a17;
+    --fg: #ece7df;
+    --muted: #a69e92;
+    --accent: #e0b07a;
+    --line: #3a362f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 1.125rem/1.55 Georgia, "Times New Roman", serif;
+}
+main {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 2rem 1rem 3rem;
+}
+h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 .5rem; }
+p { margin: 0 0 1rem; }
+a { color: var(--accent); }
+.date { color: var(--muted); margin-bottom: 1.25rem; }
+video, audio { display: block; width: 100%; margin: 0 0 1.25rem; }
+video { background: #000; max-height: 75vh; }
+.note { white-space: pre-line; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0 0 1.25rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.download { font-size: 1rem; }
+.notice { white-space: pre-line; }
+.codeform { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.5rem; }
+.codeform label { flex-basis: 100%; color: var(--muted); font-size: 1rem; }
+.codeform input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font: 1.125rem/1.4 ui-monospace, "DejaVu Sans Mono", monospace;
+  padding: .5rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  text-transform: uppercase;
+}
+.codeform button {
+  font: inherit;
+  padding: .5rem 1.1rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--bg);
+  cursor: pointer;
+}

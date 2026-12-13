@@ -1,0 +1,253 @@
+package viewer
+
+import (
+	"bytes"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/V1ct0reo/qmember/server/internal/linkstate"
+	"github.com/V1ct0reo/qmember/server/internal/sidecar"
+	"github.com/V1ct0reo/qmember/server/internal/slug"
+	"github.com/V1ct0reo/qmember/server/web"
+)
+
+// DefaultNotice is shown on a removed memory's page when it has no
+// notice_text. Its final wording needs the owner's sign-off (OPEN-QUESTIONS #8).
+const DefaultNotice = "This memory was removed by the family."
+
+type pages struct {
+	home, miss, memory, gone, limited, errorPage *template.Template
+}
+
+func loadPages() (*pages, error) {
+	load := func(name string) (*template.Template, error) {
+		return template.ParseFS(web.Templates(), "templates/layout.html", "templates/"+name+".html")
+	}
+	var p pages
+	var err error
+	for name, dst := range map[string]**template.Template{
+		"home": &p.home, "miss": &p.miss, "memory": &p.memory, "gone": &p.gone,
+		"limited": &p.limited, "error": &p.errorPage,
+	} {
+		if *dst, err = load(name); err != nil {
+			return nil, fmt.Errorf("viewer: template %s: %w", name, err)
+		}
+	}
+	return &p, nil
+}
+
+// render writes an HTML page. HTML responses are never cached (api.md §4.2).
+func (v *viewer) render(w http.ResponseWriter, status int, t *template.Template, data any) {
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, "layout", data); err != nil {
+		v.log.Error("rendering a page", "err", err)
+		http.Error(w, "500 internal server error", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Length", strconv.Itoa(buf.Len()))
+	w.WriteHeader(status)
+	w.Write(buf.Bytes())
+}
+
+type missData struct {
+	Mistyped bool
+	WithForm bool
+}
+
+// home serves GET / (api.md §4.3).
+func (v *viewer) home(w http.ResponseWriter, r *http.Request) {
+	v.render(w, http.StatusOK, v.pages.home, nil)
+}
+
+// typedCode serves GET /c and /c?code=… (api.md §4.4, ADR 0020 §4).
+func (v *viewer) typedCode(w http.ResponseWriter, r *http.Request) {
+	code := r.URL.Query().Get("code")
+	if strings.TrimSpace(code) == "" {
+		v.render(w, http.StatusOK, v.pages.home, nil)
+		return
+	}
+	if retry, over := v.misses.over(r); over {
+		v.tooMany(w, r, retry, false)
+		return
+	}
+	key, ok := slug.Normalise(code)
+	if !ok || !slug.CheckOK(key) {
+		v.miss(w, r, linkstate.Decision{Outcome: linkstate.Mistyped}, false)
+		return
+	}
+	d := v.resolver.Resolve(r.Context(), key)
+	switch d.Outcome {
+	case linkstate.Allow, linkstate.Gone:
+		// A removed memory still resolves; its page says it was removed.
+		w.Header().Set("Location", "/m/"+slug.Canonical(key))
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusSeeOther)
+	case linkstate.Broken:
+		v.broken(w, r, d, false)
+	default:
+		v.miss(w, r, linkstate.Decision{Outcome: linkstate.Unknown}, false)
+	}
+}
+
+// miss answers an unknown, malformed or mistyped code and counts it against
+// the client's miss limit (ADR 0007).
+func (v *viewer) miss(w http.ResponseWriter, r *http.Request, d linkstate.Decision, bytes bool) {
+	if retry, over := v.misses.over(r); over {
+		v.tooMany(w, r, retry, bytes)
+		return
+	}
+	v.misses.count(r)
+	if bytes {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "404 unknown code", http.StatusNotFound)
+		return
+	}
+	onC := r.URL.Path == "/c"
+	v.render(w, http.StatusNotFound, v.pages.miss, missData{Mistyped: d.Outcome == linkstate.Mistyped, WithForm: onC})
+}
+
+func (v *viewer) tooMany(w http.ResponseWriter, r *http.Request, retry time.Duration, bytes bool) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retry.Seconds()))))
+	if bytes {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "429 too many requests", http.StatusTooManyRequests)
+		return
+	}
+	v.render(w, http.StatusTooManyRequests, v.pages.limited, nil)
+}
+
+func (v *viewer) broken(w http.ResponseWriter, r *http.Request, d linkstate.Decision, bytes bool) {
+	// Fail closed: no bytes. The log names the memory directory, never the slug.
+	v.log.Error("unreadable memory", "err", d.Err)
+	if bytes {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "500 internal server error", http.StatusInternalServerError)
+		return
+	}
+	v.render(w, http.StatusInternalServerError, v.pages.errorPage, nil)
+}
+
+// denyPage renders every non-Allow decision for the page route.
+func (v *viewer) denyPage(w http.ResponseWriter, r *http.Request, d linkstate.Decision) {
+	switch d.Outcome {
+	case linkstate.Gone:
+		notice := d.Memory.LinkState.NoticeText
+		if notice == "" {
+			notice = DefaultNotice
+		}
+		v.render(w, http.StatusGone, v.pages.gone, struct{ Notice string }{notice})
+	case linkstate.Broken:
+		v.broken(w, r, d, false)
+	default:
+		v.miss(w, r, d, false)
+	}
+}
+
+// denyBytes answers every non-Allow decision for the byte routes: no media
+// bytes, short text/plain bodies (api.md §4.6).
+func (v *viewer) denyBytes(w http.ResponseWriter, r *http.Request, d linkstate.Decision) {
+	switch d.Outcome {
+	case linkstate.Gone:
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "410 this memory was removed", http.StatusGone)
+	case linkstate.Broken:
+		v.broken(w, r, d, true)
+	default:
+		v.miss(w, r, d, true)
+	}
+}
+
+type memoryData struct {
+	Heading     string
+	DateLine    string
+	Kind        string
+	Note        string
+	People      string
+	Place       string
+	Duration    string
+	MediaURL    string
+	OriginalURL string
+}
+
+// memoryPage serves an active memory's page (api.md §4.5). It shows only the
+// public fields of the visibility rule (sidecar-schema §1.3).
+func (v *viewer) memoryPage(w http.ResponseWriter, r *http.Request, a linkstate.Allowed) {
+	m := a.Memory()
+	date := DateText(m)
+	d := memoryData{
+		Heading:     m.Title,
+		Kind:        m.Kind,
+		Note:        m.Note,
+		People:      strings.Join(m.People, ", "),
+		Place:       m.Place,
+		Duration:    DurationText(m.DurationSeconds),
+		MediaURL:    "/m/" + m.Slug + "/media",
+		OriginalURL: "/m/" + m.Slug + "/original",
+	}
+	if d.Heading == "" {
+		d.Heading = date
+	} else {
+		d.DateLine = date
+	}
+	v.render(w, http.StatusOK, v.pages.memory, d)
+}
+
+// DateText renders the date at its precision, or date_label when set.
+// An unknown precision value is shown at year precision (sidecar-schema §4).
+func DateText(m *sidecar.Memory) string {
+	if m.DateLabel != "" {
+		return m.DateLabel
+	}
+	t := m.RecordedTime()
+	if t == nil {
+		return "Date unknown"
+	}
+	switch m.RecordedAtPrecision {
+	case slug.PrecisionExact:
+		return t.Format("2 January 2006, 15:04")
+	case slug.PrecisionDay:
+		return t.Format("2 January 2006")
+	case slug.PrecisionMonth:
+		return t.Format("January 2006")
+	case slug.PrecisionDecade:
+		return fmt.Sprintf("The %ds", t.Year()/10*10)
+	default: // year, and any precision this version doesn't know
+		return t.Format("2006")
+	}
+}
+
+// DurationText renders seconds as m:ss or h:mm:ss.
+func DurationText(sec *float64) string {
+	if sec == nil || *sec <= 0 {
+		return ""
+	}
+	s := int(math.Round(*sec))
+	if s < 1 {
+		s = 1
+	}
+	if s >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+	}
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+// static serves the embedded files under /static/ (no directory listing).
+func (v *viewer) static(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("file")
+	b, err := fs.ReadFile(web.Static(), name)
+	if err != nil || strings.HasPrefix(name, ".") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
+}

@@ -1,0 +1,164 @@
+// Package viewer is the viewer plane (api.md §4): /, /c, /m/{slug} with
+// /media and /original, /static/ and /robots.txt. GET and HEAD only, no
+// authentication, capability URLs. It never writes to the data root.
+package viewer
+
+import (
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"golang.org/x/time/rate"
+
+	"github.com/V1ct0reo/qmember/server/internal/dataroot"
+	"github.com/V1ct0reo/qmember/server/internal/linkstate"
+	"github.com/V1ct0reo/qmember/server/internal/slug"
+)
+
+// Options configure the viewer plane.
+type Options struct {
+	Root    *dataroot.Root
+	Locator linkstate.Locator
+	Log     *slog.Logger
+	// MissRate and MissBurst bound slug misses per client address
+	// (ADR 0007). Defaults: one miss per 3 s, burst 20.
+	MissRate  rate.Limit
+	MissBurst int
+}
+
+type viewer struct {
+	root     *dataroot.Root
+	resolver *linkstate.Resolver
+	log      *slog.Logger
+	pages    *pages
+	misses   *missLimiter
+}
+
+// New returns the viewer plane's handler. Its routes never overlap the admin
+// plane's: /api/, /admin/ and /healthz are genuine 404s here (api.md §1.1).
+func New(opts Options) (http.Handler, error) {
+	log := opts.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	p, err := loadPages()
+	if err != nil {
+		return nil, err
+	}
+	if opts.MissRate == 0 {
+		opts.MissRate = rate.Every(3 * time.Second)
+	}
+	if opts.MissBurst == 0 {
+		opts.MissBurst = 20
+	}
+	v := &viewer{
+		root:     opts.Root,
+		resolver: &linkstate.Resolver{Root: opts.Root, Locator: opts.Locator},
+		log:      log,
+		pages:    p,
+		misses:   newMissLimiter(opts.MissRate, opts.MissBurst),
+	}
+
+	keyOf := func(r *http.Request) string { return r.PathValue("key") }
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", v.home)
+	mux.HandleFunc("GET /c", v.typedCode)
+	mux.Handle("GET /m/{key}", v.limited(linkstate.Guard(v.resolver, keyOf, v.denyPage, v.memoryPage), false))
+	mux.Handle("GET /m/{key}/media", v.limited(linkstate.Guard(v.resolver, keyOf, v.denyBytes, v.media), true))
+	mux.Handle("GET /m/{key}/original", v.limited(linkstate.Guard(v.resolver, keyOf, v.denyBytes, v.original), true))
+	mux.HandleFunc("GET /static/{file}", v.static)
+	mux.HandleFunc("GET /robots.txt", robots)
+	mux.HandleFunc("/", http.NotFound) // genuine 404 for everything else
+
+	var h http.Handler = mux
+	h = v.normalise(h)
+	h = getHeadOnly(h)
+	h = securityHeaders(h)
+	h = accessLog(log, h)
+	return h, nil
+}
+
+// normalise rewrites /m/ paths before mux dispatch (api.md §4.1): the first
+// segment lowercased, the code normalised to its 21-symbol key (case,
+// hyphens, spaces, O→0, I/L→1), the sub-route lowercased, one trailing slash
+// ignored. Requests are served without a redirect.
+func (v *viewer) normalise(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		segs := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		first := strings.ToLower(segs[0])
+		switch first {
+		case "g", "s":
+			// Reserved for M2 (groups, share links): not served yet.
+			http.NotFound(w, r)
+			return
+		case "m":
+		default:
+			next.ServeHTTP(w, r)
+			return
+		}
+		if len(segs) < 2 {
+			http.NotFound(w, r)
+			return
+		}
+		rest := segs[2:]
+		if n := len(rest); n > 0 && rest[n-1] == "" {
+			rest = rest[:n-1] // one trailing slash
+		}
+		sub := ""
+		switch len(rest) {
+		case 0:
+		case 1:
+			sub = strings.ToLower(rest[0])
+			if sub != "media" && sub != "original" {
+				http.NotFound(w, r) // unknown sub-route (poster.jpg is M2)
+				return
+			}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		key, ok := slug.Normalise(segs[1])
+		if !ok {
+			// Malformed: the friendly "unknown code" page (bytes: plain 404).
+			v.miss(w, r, linkstate.Decision{Outcome: linkstate.Unknown}, sub != "")
+			return
+		}
+		p := "/m/" + key
+		if sub != "" {
+			p += "/" + sub
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = p
+		r2.URL.RawPath = ""
+		next.ServeHTTP(w, r2)
+	})
+}
+
+// limited refuses slug lookups from a client that is over the miss limit,
+// before any lookup happens, so guessing stays slow even on a hit.
+func (v *viewer) limited(next http.Handler, bytes bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if retry, over := v.misses.over(r); over {
+			v.tooMany(w, r, retry, bytes)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func getHeadOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "405 method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func robots(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Write([]byte("User-agent: *\nDisallow: /\n"))
+}

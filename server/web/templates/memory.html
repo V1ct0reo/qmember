@@ -1,0 +1,27 @@
+{{define "title"}}{{.Heading}}{{end}}
+{{define "content"}}
+<article class="memory">
+<h1>{{.Heading}}</h1>
+{{if .DateLine}}<p class="date">{{.DateLine}}</p>{{end}}
+{{if eq .Kind "video"}}
+<video controls preload="metadata" src="{{.MediaURL}}">
+<p>Your browser can't play this video here. <a href="{{.OriginalURL}}">Download it</a> instead.</p>
+</video>
+{{else if eq .Kind "audio"}}
+<audio controls preload="metadata" src="{{.MediaURL}}">
+<p>Your browser can't play this recording here. <a href="{{.OriginalURL}}">Download it</a> instead.</p>
+</audio>
+{{else}}
+<p>This memory has a type this page can't play.</p>
+{{end}}
+{{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+{{if or .People .Place .Duration}}
+<dl class="facts">
+{{if .People}}<dt>Who</dt><dd>{{.People}}</dd>{{end}}
+{{if .Place}}<dt>Where</dt><dd>{{.Place}}</dd>{{end}}
+{{if .Duration}}<dt>Length</dt><dd>{{.Duration}}</dd>{{end}}
+</dl>
+{{end}}
+<p class="download"><a href="{{.OriginalURL}}">Download the original file</a></p>
+</article>
+{{end}}
