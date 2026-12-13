@@ -75,6 +75,11 @@ type Result struct {
 	// Warnings are non-fatal problems after the sidecar was written (index or
 	// INDEX.csv not updated; `qmember reindex` repairs both).
 	Warnings []string
+	// IndexErr is set when the memory was created but its index row could
+	// not be written. Until the row exists the memory list and the viewer
+	// don't show it; Existing for its SHA-256 (a retry) writes the row, and
+	// so does `qmember reindex`.
+	IndexErr error
 }
 
 // Ingester ingests files into one data root.
@@ -139,9 +144,33 @@ func (in *Ingester) log() *slog.Logger {
 }
 
 // Existing returns the memory with this SHA-256, if any (the idempotency
-// check of api.md §3.4 step 2).
+// check of api.md §3.4 step 2). The index answers first. When it has no
+// such row the sidecars answer, because they are the archive and the index
+// is only their cache (ADR 0005): a memory whose index write failed, or
+// whose ingest stopped between its sidecar and the index, still exists, and
+// a retry must get it rather than ingest the same bytes again (ADR 0008).
+// Such a memory's row is written on the way.
 func (in *Ingester) Existing(ctx context.Context, sha string) (*sidecar.Memory, bool, error) {
-	return in.Index.BySHA256(ctx, strings.ToLower(sha))
+	sha = strings.ToLower(sha)
+	if m, ok, err := in.Index.BySHA256(ctx, sha); err != nil || ok {
+		return m, ok, err
+	}
+	mems, _, err := sidecar.Scan(in.Root)
+	if err != nil {
+		return nil, false, fmt.Errorf("looking for the sha256 in the sidecars: %w", err)
+	}
+	for _, m := range mems { // oldest first, as BySHA256
+		if m.SHA256 != sha {
+			continue
+		}
+		if err := in.Index.Upsert(context.WithoutCancel(ctx), m); err != nil {
+			in.log().Warn("ingest: a memory is missing from the index and could not be added (run qmember reindex)", "id", m.ID, "err", err)
+		} else {
+			in.log().Warn("ingest: added a memory that was missing from the index", "id", m.ID)
+		}
+		return m, true, nil
+	}
+	return nil, false, nil
 }
 
 // Lock serialises work on one SHA-256 (concurrent finalises of one hash,
@@ -329,6 +358,10 @@ func (in *Ingester) store(ctx context.Context, req Request, sum string, size int
 	if err := in.fail(StepBeforeRename); err != nil {
 		return Result{}, err // a simulated crash
 	}
+	// From here on the caller going away changes nothing: once the file has
+	// moved, only finishing (or undoing) the ingest leaves a state that a
+	// retry handles (api.md §3.4).
+	ctx = context.WithoutCancel(ctx)
 	if err := dataroot.MkdirAllSynced(in.Root.Abs(path.Dir(dir))); err != nil {
 		return Result{}, err
 	}
@@ -364,6 +397,7 @@ func (in *Ingester) store(ctx context.Context, req Request, sum string, size int
 	// The memory exists now. Index and INDEX.csv are caches of it.
 	res := Result{Memory: m, Created: true}
 	if err := in.Index.Upsert(ctx, m); err != nil {
+		res.IndexErr = err
 		res.Warnings = append(res.Warnings, "index not updated (run qmember reindex): "+err.Error())
 	}
 	if err := index.WriteCSV(in.Root); err != nil {
