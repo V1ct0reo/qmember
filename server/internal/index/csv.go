@@ -1,0 +1,96 @@
+package index
+
+import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"sort"
+
+	"github.com/V1ct0reo/qmember/server/internal/dataroot"
+	"github.com/V1ct0reo/qmember/server/internal/sidecar"
+)
+
+// CSVColumns are INDEX.csv's columns, in order. New columns are only ever
+// appended (sidecar-schema §7).
+var CSVColumns = []string{"slug", "recorded_at", "recorded_at_precision", "title", "kind", "link_state", "original_file", "sha256", "id"}
+
+// EncodeCSV renders INDEX.csv: RFC 4180, CRLF, UTF-8 without BOM, a header row,
+// one row per memory (removed ones included), sorted by slug.
+func EncodeCSV(mems []*sidecar.Memory) ([]byte, error) {
+	sorted := append([]*sidecar.Memory(nil), mems...)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].Slug != sorted[j].Slug {
+			return sorted[i].Slug < sorted[j].Slug
+		}
+		return sorted[i].ID < sorted[j].ID
+	})
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	w.UseCRLF = true
+	if err := w.Write(CSVColumns); err != nil {
+		return nil, err
+	}
+	for _, m := range sorted {
+		recordedAt := ""
+		if m.RecordedAt != nil {
+			recordedAt = *m.RecordedAt
+		}
+		if err := w.Write([]string{m.Slug, recordedAt, m.RecordedAtPrecision, m.Title, m.Kind,
+			m.LinkState.State, m.OriginalFile, m.SHA256, m.ID}); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	return buf.Bytes(), w.Error()
+}
+
+// WriteCSV rewrites INDEX.csv atomically from the sidecars on disk. INDEX.csv
+// is derived from the sidecars and never read back as truth.
+func WriteCSV(r *dataroot.Root) error {
+	mems, _, err := sidecar.Scan(r)
+	if err != nil {
+		return err
+	}
+	b, err := EncodeCSV(mems)
+	if err != nil {
+		return err
+	}
+	return dataroot.WriteFileAtomic(r.Abs(dataroot.IndexCSV), b)
+}
+
+// ReindexResult reports what a rebuild found.
+type ReindexResult struct {
+	Memories int
+	Problems []sidecar.Problem
+}
+
+// Reindex rebuilds the SQLite index and INDEX.csv from the sidecars alone
+// (ADR 0005). A database written by a newer qmember, or one that can't be
+// opened, is moved aside as db/qmember.db.unreadable-<n> and rebuilt.
+func Reindex(ctx context.Context, r *dataroot.Root) (ReindexResult, error) {
+	var res ReindexResult
+	mems, problems, err := sidecar.Scan(r)
+	if err != nil {
+		return res, err
+	}
+	res.Problems = problems
+	ix, err := Open(ctx, r)
+	if err != nil {
+		if err := moveAside(r); err != nil {
+			return res, err
+		}
+		if ix, err = Open(ctx, r); err != nil {
+			return res, err
+		}
+	}
+	defer ix.Close()
+	if err := ix.Rebuild(ctx, mems); err != nil {
+		return res, err
+	}
+	res.Memories = len(mems)
+	b, err := EncodeCSV(mems)
+	if err != nil {
+		return res, err
+	}
+	return res, dataroot.WriteFileAtomic(r.Abs(dataroot.IndexCSV), b)
+}

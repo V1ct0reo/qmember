@@ -1,0 +1,230 @@
+package index
+
+import (
+	"context"
+	"errors"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/V1ct0reo/qmember/server/internal/dataroot"
+	"github.com/V1ct0reo/qmember/server/internal/sidecar"
+)
+
+func ptr[T any](v T) *T { return &v }
+
+// The two worked examples of sidecar-schema.md §1.5 (the fields INDEX.csv uses).
+func exampleMemories() []*sidecar.Memory {
+	return []*sidecar.Memory{
+		{
+			Schema: sidecar.SchemaMemoryV1, ID: "01M9NB4PXRV8N2QK4R7T1W9XAB", Slug: "20261212-7Q2M9XHP4RT0M",
+			SHA256:       "26b6da4aac54c89cc177f7fa80c006b4cb584fee539aa0b80b5f57f7916b1c07",
+			OriginalFile: "media/2026/12/01M9NB4PXRV8N2QK4R7T1W9XAB/original.mp4",
+			Kind:         "video", ContentType: "video/mp4", ProbedContainer: "mp4/hevc/aac", SizeBytes: 6913442816,
+			Title: "Grandpa tells the 1963 winter story", RecordedAt: ptr("2026-12-12T15:04:12+01:00"),
+			RecordedAtPrecision: "exact", IngestedAt: "2026-12-12T15:40:03+01:00", UploadedBy: "owner",
+			Groups:    []string{},
+			LinkState: sidecar.LinkState{State: "active", ChangedAt: "2026-12-12T15:40:03+01:00"},
+		},
+		{
+			Schema: sidecar.SchemaMemoryV1, ID: "01M9QATDR5B4C6D8E2F1G3H5J7", Slug: "19870600-4K8D2W5NB3XG4",
+			SHA256:       "a45c752bf627e429e5508fb6b4ddcaa7f8c8119457fdb1dde29f8233ecb18c7f",
+			OriginalFile: "media/2026/12/01M9QATDR5B4C6D8E2F1G3H5J7/original.m4a",
+			Kind:         "audio", ContentType: "audio/mp4", ProbedContainer: "mp4/none/aac", SizeBytes: 28710512,
+			Title: "Cassette 1987, side A", RecordedAt: ptr("1987-06-01T00:00:00+02:00"),
+			RecordedAtPrecision: "month", IngestedAt: "2026-12-13T10:12:55+01:00", UploadedBy: "owner",
+			Groups:    []string{},
+			LinkState: sidecar.LinkState{State: "active", ChangedAt: "2026-12-13T10:12:55+01:00"},
+		},
+	}
+}
+
+// The INDEX.csv example of sidecar-schema.md §7, verbatim (CRLF line endings).
+const exampleCSV = "slug,recorded_at,recorded_at_precision,title,kind,link_state,original_file,sha256,id\r\n" +
+	"19870600-4K8D2W5NB3XG4,1987-06-01T00:00:00+02:00,month,\"Cassette 1987, side A\",audio,active,media/2026/12/01M9QATDR5B4C6D8E2F1G3H5J7/original.m4a,a45c752bf627e429e5508fb6b4ddcaa7f8c8119457fdb1dde29f8233ecb18c7f,01M9QATDR5B4C6D8E2F1G3H5J7\r\n" +
+	"20261212-7Q2M9XHP4RT0M,2026-12-12T15:04:12+01:00,exact,Grandpa tells the 1963 winter story,video,active,media/2026/12/01M9NB4PXRV8N2QK4R7T1W9XAB/original.mp4,26b6da4aac54c89cc177f7fa80c006b4cb584fee539aa0b80b5f57f7916b1c07,01M9NB4PXRV8N2QK4R7T1W9XAB\r\n"
+
+func TestCSVMatchesSchemaExample(t *testing.T) {
+	b, err := EncodeCSV(exampleMemories())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != exampleCSV {
+		t.Fatalf("INDEX.csv differs from sidecar-schema §7:\n%q\nwant\n%q", b, exampleCSV)
+	}
+	// unknown precision: recorded_at is empty.
+	m := exampleMemories()[1]
+	m.RecordedAt, m.RecordedAtPrecision = nil, "unknown"
+	b, _ = EncodeCSV([]*sidecar.Memory{m})
+	if !strings.Contains(string(b), "19870600-4K8D2W5NB3XG4,,unknown,") {
+		t.Fatalf("null recorded_at must be an empty field: %q", b)
+	}
+}
+
+func writeSidecars(t *testing.T, r *dataroot.Root, mems []*sidecar.Memory) {
+	t.Helper()
+	for _, m := range mems {
+		if err := dataroot.MkdirAllSynced(r.Abs(m.Dir())); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.Abs(m.OriginalFile), []byte("media bytes"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if err := sidecar.Write(r, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestIndexBasics(t *testing.T) {
+	ctx := context.Background()
+	r, err := dataroot.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, err := Open(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ix.Close()
+	if v, _ := ix.Version(ctx); v != Latest() || v < 1 {
+		t.Fatalf("user_version = %d, latest %d", v, Latest())
+	}
+	for _, m := range exampleMemories() {
+		if err := ix.Upsert(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir, found, err := ix.LookupKey(ctx, "202612127Q2M9XHP4RT0M")
+	if err != nil || !found || dir != "media/2026/12/01M9NB4PXRV8N2QK4R7T1W9XAB" {
+		t.Fatalf("LookupKey = %q, %v, %v", dir, found, err)
+	}
+	if _, found, _ := ix.LookupKey(ctx, "20261212-7Q2M9XHP4RT0M"); found {
+		t.Fatal("lookups use the 21-symbol key, not the canonical form")
+	}
+	m, found, err := ix.BySHA256(ctx, "a45c752bf627e429e5508fb6b4ddcaa7f8c8119457fdb1dde29f8233ecb18c7f")
+	if err != nil || !found || m.ID != "01M9QATDR5B4C6D8E2F1G3H5J7" {
+		t.Fatalf("BySHA256 = %v, %v, %v", m, found, err)
+	}
+	list, err := ix.List(ctx)
+	if err != nil || len(list) != 2 || list[0].ID > list[1].ID {
+		t.Fatalf("List = %v, %v", list, err)
+	}
+
+	// Reopening is idempotent; a newer database is refused.
+	ix.Close()
+	if ix, err = Open(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ix.db.ExecContext(ctx, "PRAGMA user_version = 99"); err != nil {
+		t.Fatal(err)
+	}
+	ix.Close()
+	if _, err := Open(ctx, r); !errors.Is(err, ErrNewerSchema) {
+		t.Fatalf("newer schema: err = %v", err)
+	}
+	if _, err := OpenReadOnly(ctx, r); !errors.Is(err, ErrNotMigrated) {
+		t.Fatalf("read-only open of a newer schema: err = %v", err)
+	}
+}
+
+func TestReadOnlyOpenSeesWrites(t *testing.T) {
+	ctx := context.Background()
+	r, _ := dataroot.Init(t.TempDir())
+	if _, err := OpenReadOnly(ctx, r); err == nil {
+		t.Fatal("read-only open of a missing database must fail (the viewer then falls back to the sidecars)")
+	}
+	if _, err := os.Stat(r.Abs(dataroot.DBFile)); err == nil {
+		t.Fatal("a read-only open must not create the database")
+	}
+	rw, err := Open(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rw.Close()
+	ro, err := OpenReadOnly(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	if err := rw.Upsert(ctx, exampleMemories()[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := ro.LookupKey(ctx, "202612127Q2M9XHP4RT0M"); err != nil || !found {
+		t.Fatalf("read-only handle does not see a later write: %v %v", found, err)
+	}
+	if _, err := ro.db.ExecContext(ctx, "DELETE FROM memories"); err == nil {
+		t.Fatal("read-only handle could write")
+	}
+}
+
+// ROADMAP M1 acceptance: `qmember reindex` rebuilds the SQLite index from
+// sidecars alone, and a removed memory stays removed (02-containers §2.10).
+func TestReindexFromSidecarsAlone(t *testing.T) {
+	ctx := context.Background()
+	r, _ := dataroot.Init(t.TempDir())
+	mems := exampleMemories()
+	mems[1].LinkState = sidecar.LinkState{State: "removed", ChangedAt: "2026-12-13T11:00:00+01:00", NoticeText: "This memory was removed by the family."}
+	writeSidecars(t, r, mems)
+
+	// An interrupted ingest next to them is not indexed.
+	if err := dataroot.MkdirAllSynced(r.Abs("media/2026/12/01M9QB0000000000000000000A")); err != nil {
+		t.Fatal(err)
+	}
+
+	// No database at all, then reindex.
+	for _, s := range []string{"", "-wal", "-shm"} {
+		os.Remove(r.Abs(dataroot.DBFile) + s)
+	}
+	res, err := Reindex(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Memories != 2 || len(res.Problems) != 1 || res.Problems[0].Kind != sidecar.ProblemInterrupted {
+		t.Fatalf("Reindex = %+v", res)
+	}
+	ix, err := Open(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ix.List(ctx)
+	ix.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _, _ := sidecar.Scan(r)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("rebuilt index differs from the sidecars:\n%+v\n%+v", got, want)
+	}
+	if got[1].LinkState.State != "removed" || got[1].LinkState.NoticeText == "" {
+		t.Fatalf("reindex lost the removal: %+v", got[1].LinkState)
+	}
+	csv, err := os.ReadFile(r.Abs(dataroot.IndexCSV))
+	if err != nil || !strings.Contains(string(csv), ",audio,removed,") {
+		t.Fatalf("INDEX.csv = %q, %v", csv, err)
+	}
+
+	// Reindex over a garbage database sets it aside and rebuilds.
+	for _, s := range []string{"", "-wal", "-shm"} {
+		os.Remove(r.Abs(dataroot.DBFile) + s)
+	}
+	if err := os.WriteFile(r.Abs(dataroot.DBFile), []byte("not a database, just junk bytes that fill a page"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = Reindex(ctx, r); err != nil || res.Memories != 2 {
+		t.Fatalf("Reindex over junk = %+v, %v", res, err)
+	}
+	if _, err := os.Stat(r.Abs(dataroot.DBFile) + ".unreadable-1"); err != nil {
+		t.Fatalf("junk database not set aside: %v", err)
+	}
+
+	// Duplicate slugs are refused loudly.
+	dup := exampleMemories()[0]
+	dup.ID = "01M9QB0000000000000000000A"
+	dup.OriginalFile = "media/2026/12/01M9QB0000000000000000000A/original.mp4"
+	writeSidecars(t, r, []*sidecar.Memory{dup})
+	if _, err := Reindex(ctx, r); err == nil || !strings.Contains(err.Error(), "same slug") {
+		t.Fatalf("duplicate slug: err = %v", err)
+	}
+}
