@@ -527,3 +527,70 @@ func TestUploadExpiry(t *testing.T) {
 		t.Fatal("the periodic sweep removed a live upload")
 	}
 }
+
+// An .info file that names bytes outside this data root's var/incoming/
+// (a data root copied while an upload was open, ADR 0022) is not an upload:
+// HEAD, PATCH, DELETE and finalise answer 404 and leave that file alone.
+// tusd's file store would report, append to or delete whatever file the
+// path names.
+func TestForeignUploadPath(t *testing.T) {
+	data := []byte("0123456789")
+	for _, c := range []struct {
+		op      string
+		foreign []byte // what the foreign file holds
+		do      func(e *env, token, id string) *httptest.ResponseRecorder
+	}{
+		{"HEAD", data[:4], func(e *env, token, id string) *httptest.ResponseRecorder { return e.head(token, id) }},
+		{"PATCH", data[:4], func(e *env, token, id string) *httptest.ResponseRecorder { return e.patch(token, id, 4, data[4:]) }},
+		{"DELETE", data[:4], func(e *env, token, id string) *httptest.ResponseRecorder {
+			return e.serve(tusReq("DELETE", uploadsPath+"/"+id, token, nil))
+		}},
+		// Complete as far as the foreign file goes.
+		{"finalise", data, func(e *env, token, id string) *httptest.ResponseRecorder { return e.finalise(token, id, sum(data)) }},
+	} {
+		t.Run(c.op, func(t *testing.T) {
+			e := newEnv(t, testConfig())
+			token, _ := e.device("A")
+			id := uploadID(t, e.create(token, len(data), clipMeta(data)))
+			if rec := e.patch(token, id, 0, data[:4]); rec.Code != 204 {
+				t.Fatalf("PATCH = %d", rec.Code)
+			}
+			foreign := path.Join(t.TempDir(), id)
+			if err := os.WriteFile(foreign, c.foreign, 0o640); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(foreign)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := e.s.uploads.Path(id) + ".info"
+			b, err := os.ReadFile(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fi map[string]any
+			if err := json.Unmarshal(b, &fi); err != nil {
+				t.Fatal(err)
+			}
+			fi["Storage"].(map[string]any)["Path"] = foreign
+			if b, err = json.Marshal(fi); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(info, b, 0o640); err != nil {
+				t.Fatal(err)
+			}
+
+			rec := c.do(e, token, id)
+			if code, _ := errCode(t, rec); rec.Code != 404 || code != "upload_not_found" {
+				t.Errorf("%s = %d %s", c.op, rec.Code, rec.Body)
+			}
+			after, err := os.Stat(foreign)
+			if err != nil {
+				t.Fatalf("the foreign file is gone: %v", err)
+			}
+			if got, _ := os.ReadFile(foreign); string(got) != string(c.foreign) || !after.ModTime().Equal(before.ModTime()) {
+				t.Fatalf("the foreign file changed: %q", got)
+			}
+		})
+	}
+}

@@ -99,16 +99,46 @@ func TestGet(t *testing.T) {
 	}
 
 	// An .info file that puts the bytes anywhere else is not an upload of
-	// this store (e.g. a data root copied while an upload was open).
+	// this store (e.g. a data root copied while an upload was open, ADR
+	// 0022). tusd's file store would use whatever file that names, and the
+	// file exists, so only this store's check stands in the way.
 	other := e.create(10)
-	b, _ := os.ReadFile(e.s.infoPath(other))
-	var info map[string]any
-	json.Unmarshal(b, &info)
-	info["Storage"].(map[string]any)["Path"] = "/elsewhere/" + other
-	b, _ = json.Marshal(info)
-	os.WriteFile(e.s.infoPath(other), b, 0o640)
+	foreign := filepath.Join(t.TempDir(), other)
+	if err := os.WriteFile(foreign, []byte("hello"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	rewriteInfo(t, e.s.infoPath(other), func(info map[string]any) {
+		info["Storage"].(map[string]any)["Path"] = foreign
+	})
 	if _, err := e.s.Get(ctx, other); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign path: %v", err)
+	}
+	// Nor is one with a deferred length (api.md §3.3: Upload-Length is
+	// required).
+	deferred := e.create(10)
+	rewriteInfo(t, e.s.infoPath(deferred), func(info map[string]any) { info["SizeIsDeferred"] = true })
+	if _, err := e.s.Get(ctx, deferred); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deferred length: %v", err)
+	}
+}
+
+// rewriteInfo changes an upload's .info file as JSON.
+func rewriteInfo(t *testing.T, path string, change func(info map[string]any)) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var info map[string]any
+	if err := json.Unmarshal(b, &info); err != nil {
+		t.Fatal(err)
+	}
+	change(info)
+	if b, err = json.Marshal(info); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o640); err != nil {
+		t.Fatal(err)
 	}
 }
 
