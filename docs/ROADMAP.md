@@ -113,24 +113,30 @@ Correctness properties that are cheap now and expensive later are in from the fi
 page, transcoding, OTA update publishing, backups, Caddy/domain/TLS, systemd/container
 wrappers.
 
+**Progress (2026-12-13, branch `m1/foundations`):** server foundations and the app scaffold
+exist (STATUS.md). Ticked items have a test in `server/` that was shown to fail when the
+behaviour is broken. Not built yet: pairing, tus upload + finalise, the memory list, the admin
+session page, `qmember verify`, and in the app recording, the native upload module and an APK.
+
 **Acceptance criteria** (the first CI jobs, not just manual checks):
-- [ ] Ingest crash-ordering test: a crash between rename and sidecar-write never yields a
-      sidecar without durable media.
-- [ ] `qmember reindex` rebuilds the SQLite index from sidecars alone.
-- [ ] Uppercase-path routing test: `GET /M/<UPPERCASE-SLUG>` resolves identically to
+- [x] Ingest crash-ordering test: a crash between rename and sidecar-write never yields a
+      sidecar without durable media. Plus a test of the exact fsync sequence (ADR 0005).
+- [x] `qmember reindex` rebuilds the SQLite index from sidecars alone.
+- [x] Uppercase-path routing test: `GET /M/<UPPERCASE-SLUG>` resolves identically to
       lowercase, with and without the hyphen.
-- [ ] Slug: ADR 0003 checksum vectors green; date derivation per precision; `/c`
+- [x] Slug: ADR 0003 checksum vectors green; date derivation per precision; `/c`
       normalisation (Crockford look-alikes) green.
-- [ ] ffprobe type-whitelist rejection test (an unidentifiable upload is rejected, not silently
-      accepted).
-- [ ] **Cold-start test:** a data root containing only sidecars + media, copied to a different
+- [x] ffprobe type-whitelist rejection test (an unidentifiable upload is rejected, not silently
+      accepted). Tested through `qmember import`; the tus finalise path reuses the same code.
+- [x] **Cold-start test:** a data root containing only sidecars + media, copied to a different
       path, served by `serve --viewer-only` resolves a slug with the right bytes and link state
       (ADR 0009, ADR 0022 §1).
-- [ ] **No absolute paths** anywhere in a generated data root (ADR 0022 §1).
+- [x] **No absolute paths** anywhere in a generated data root (ADR 0022 §1).
 - [ ] **Split-plane test:** with `--plane=viewer` and `--plane=admin` as separate processes, a
       stopped admin keeps the viewer serving; a removal via admin stops viewer bytes on the next
-      request.
-- [ ] Admin listener refuses to start without an explicit bind address (fail-closed).
+      request. (The first half passes; the removal is written to the sidecar directly until the
+      admin has a removal action.)
+- [x] Admin listener refuses to start without an explicit bind address (fail-closed).
 - [ ] **The real thing:** the owner's phone, on NetBird or the LAN, records a clip in the app,
       it uploads (surviving one forced Wi-Fi drop mid-upload), and a second device opens the
       resulting `/m/<slug>` URL in a browser and plays it with working seek.
@@ -199,6 +205,8 @@ dev server. Fixtures use `example.invalid`; real labels are printed only in M3.
       that crashes before its first screen rolls back (ADR 0021 tests). Production builds
       repeat this over TLS in M3.
 - [ ] APK dependency-allowlist CI check passes (no analytics/crash-reporting/telemetry SDK).
+      The npm half (`app/scripts/check-dependencies.mjs`) runs in CI since M1; the Gradle
+      half needs the APK build in CI.
 - [ ] A printed code whose host is unknown to DNS (test fixture) is scanned by the app and
       resolves via its slug.
 

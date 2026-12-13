@@ -273,7 +273,10 @@ disposable by design and live in SQLite only.
 - **Additive** means a new optional field, a new column appended to `INDEX.csv` (§7), or a
   new value of an enum. Readers handle enum values they don't know safely: an unknown
   `link_state.state` counts as `removed` (fail closed); an unknown `recorded_at_precision` is
-  rendered at year precision; an unknown `kind` is offered as a download only.
+  rendered at year precision; an unknown `kind` is offered as a download only. (Reader
+  rule, clarified 2026-12-13 without changing the format: a sidecar whose `kind` is `video`
+  or `audio` but whose `content_type` is not on the §1.2 whitelist for that kind is treated
+  as unreadable, so its link resolves as broken, never as playable.)
 - Anything else is breaking: removing or renaming a field, or changing a field's type,
   meaning or path base. A breaking change mints `qmember/memory/v2`. Servers that write v2
   must keep **reading** v1 forever, and `qmember reindex` must accept a tree containing both.
