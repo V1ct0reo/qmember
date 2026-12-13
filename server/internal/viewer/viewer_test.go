@@ -446,21 +446,59 @@ func TestSecurityHeadersEverywhere(t *testing.T) {
 	}
 }
 
+// api.md §4, §4.8: a path the viewer serves answers every method but GET
+// and HEAD with 405 and Allow: GET, HEAD; a path it does not serve, the
+// admin plane's included, is a genuine 404 for every method.
 func TestMethodsAndForeignRoutes(t *testing.T) {
-	f := newFixture(t)
-	for _, m := range []string{"POST", "PUT", "DELETE", "PATCH", "OPTIONS"} {
-		resp := f.do(t, m, "/m/"+slugA+"/media")
-		if resp.StatusCode != 405 || resp.Header.Get("Allow") != "GET, HEAD" {
-			t.Errorf("%s = %d Allow=%q", m, resp.StatusCode, resp.Header.Get("Allow"))
+	f := newFixture(t, func(o *Options) { o.MissRate = rate.Every(1e12); o.MissBurst = 3 })
+	lowerKey := strings.ToLower(strings.ReplaceAll(slugA, "-", ""))
+	served := []string{
+		"/", "/c", "/c?code=" + slugA, "/c?code=nonsense",
+		"/m/" + slugA, "/m/" + slugA + "/media", "/m/" + slugA + "/original",
+		"/M/" + lowerKey + "/MEDIA", "/m/" + slugA + "/",
+		"/m/20261212-0000000000006", "/m/20261212-7Q2M9XHP4RT0N/media", "/m/hello", "/m/hello/original",
+		"/static/style.css", "/robots.txt",
+	}
+	for _, p := range served {
+		for _, m := range []string{"POST", "PUT", "DELETE", "PATCH", "OPTIONS"} {
+			resp := f.do(t, m, p)
+			b := body(t, resp)
+			if resp.StatusCode != http.StatusMethodNotAllowed || resp.Header.Get("Allow") != "GET, HEAD" {
+				t.Errorf("%s %s = %d Allow=%q, want 405 GET, HEAD", m, p, resp.StatusCode, resp.Header.Get("Allow"))
+			}
+			if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") || strings.Contains(b, "<") ||
+				strings.Contains(b, string(f.bytes[idA][:16])) || resp.Header.Get("ETag") != "" {
+				t.Errorf("%s %s: want a short plain body, got %q", m, p, b)
+			}
 		}
 	}
-	// The admin plane's paths are genuine 404s here, with a plain body.
-	for _, p := range []string{"/api/v1/health", "/api/v1/memories", "/admin", "/admin/", "/healthz", "/index.html"} {
-		resp := f.do(t, "GET", p)
-		b := body(t, resp)
-		if resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") || strings.Contains(b, "<") {
-			t.Errorf("GET %s = %d %q", p, resp.StatusCode, b)
+	foreign := []string{
+		"/api/v1/health", "/api/v1/memories", "/api/v1/uploads", "/api/v1/devices/pair",
+		"/admin", "/admin/", "/healthz", "/index.html", "/does-not-exist",
+		"/g/" + slugA, "/s/" + slugA, "/m", "/m/" + slugA + "/poster.jpg", "/m/" + slugA + "/media/x",
+	}
+	for _, p := range foreign {
+		for _, m := range []string{"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"} {
+			resp := f.do(t, m, p)
+			b := body(t, resp)
+			if resp.StatusCode != http.StatusNotFound || resp.Header.Get("Allow") != "" {
+				t.Errorf("%s %s = %d Allow=%q, want a 404", m, p, resp.StatusCode, resp.Header.Get("Allow"))
+			}
+			if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") || strings.Contains(b, "<") {
+				t.Errorf("%s %s: want a plain 404 body, got %q", m, p, b)
+			}
 		}
+	}
+	// No 405 resolved a code or counted a miss: the miss budget (3) is
+	// untouched, so three GET misses still get the friendly 404 and only the
+	// fourth is limited.
+	for i := 0; i < 3; i++ {
+		if resp := f.do(t, "GET", "/m/20261212-0000000000006"); resp.StatusCode != 404 {
+			t.Fatalf("GET miss %d after the 405s = %d", i, resp.StatusCode)
+		}
+	}
+	if resp := f.do(t, "GET", "/m/20261212-0000000000006"); resp.StatusCode != 429 {
+		t.Fatalf("the fourth miss = %d, want 429", resp.StatusCode)
 	}
 }
 
