@@ -121,8 +121,10 @@ Every error the server itself generates has this body:
 - **Exception, tus:** responses that tusd itself generates on `/api/v1/uploads` (for example
   409 offset mismatch, 404 unknown upload, 412 wrong `Tus-Resumable`) may have a
   `text/plain` body. On the tus endpoints the app acts on the status code only. Rejections
-  that qmember adds in front of tusd (401, 400 `invalid_metadata`, 413, 507, 429) use the
-  JSON shape.
+  that qmember adds in front of tusd use the JSON shape: 401; 400 `invalid_metadata`; 400
+  `invalid_request` for an unsupported tus extension (a body on creation, a deferred length,
+  concatenation) or a malformed `Upload-Length`, `details.field` naming the header; 404
+  `upload_not_found` on `HEAD`, `PATCH` and `DELETE`; 413; 507; 429.
 
 ### 2.3 Status codes, error codes, and what the app does
 
@@ -133,7 +135,7 @@ Every error the server itself generates has this body:
 | 401 | `unauthenticated` | Missing, unknown or revoked device token. Sent with `WWW-Authenticate: Bearer`. | Pause the queue and prompt the user to re-pair (ADR 0007). Keep every local item. |
 | 401 | `pairing_code_invalid` | Pairing: the code is wrong, expired, used or exhausted, or no code is active. | Let the user retype, or ask the admin for a new code. |
 | 404 | `not_found` | Unknown route or resource. | Permanent. |
-| 404 | `upload_not_found` | Finalise: the upload is unknown, expired, cancelled or belongs to another device. | Create a new upload from scratch. |
+| 404 | `upload_not_found` | Finalise, or tus `HEAD`/`PATCH`/`DELETE`: the upload is unknown, expired, cancelled, already finalised or belongs to another device. | Create a new upload from scratch. |
 | 405 | `method_not_allowed` | Wrong method for the path. | Permanent (a bug). |
 | 409 | `upload_incomplete` | Finalise before all bytes arrived. `details.offset`, `details.length`. | `HEAD`, resume `PATCH`, finalise again. |
 | 413 | `too_large` | `Upload-Length` above `max_upload_bytes` (`details.max_upload_bytes`), or a JSON body above 64 KiB. | Permanent for this file. Tell the user. |
@@ -445,22 +447,26 @@ this body. Group membership is M2 (§6).
 
 1. Validate the body. Fails with 400 `invalid_request`.
 2. **Idempotency:** if a memory with this `sha256` already exists, answer **200** with that
-   memory, unchanged. The request's `title` and `note` are ignored, and the link state is
+   memory, unchanged. The index is asked first; when it has no row for the hash, the sidecars
+   are (a memory whose index row was lost is still found, and its row is written again). The request's `title` and `note` are ignored, and the link state is
    untouched: a removed memory stays removed. If `upload_id` names a complete upload of this
    device with the same declared hash, the server deletes that upload.
 3. Find the upload. Unknown, expired, cancelled or another device's: 404
    `upload_not_found`.
 4. Incomplete upload: 409 `upload_incomplete`.
 5. The body's `sha256` differs from the declared one, or the SHA-256 of the received bytes
-   differs from it: 422 `hash_mismatch`. The upload is deleted.
+   differs from it: 422 `hash_mismatch`. The upload is deleted. `details.received` is the
+   SHA-256 of the received bytes; `details.declared` is the declaration that disagrees with
+   it: the body's `sha256`, or the creation's when the body's matches the bytes.
 6. ffprobe type gate (ADR 0006 §3; the whitelist is sidecar-schema §1.2): 422
    `unsupported_media`. The upload is deleted. `details.reason` is `unrecognised` (ffprobe
    can't identify the file), `container_not_allowed`, or `no_audio_or_video` (no audio
    stream and no video stream other than cover art).
 7. Ingest with the fsync ordering of ADR 0005, mint the slug from `recorded_at` at its
    precision (ADR 0003; sidecar-schema §1.1), write the sidecar last, update the index and
-   `INDEX.csv`.
-8. Answer **201** with the new memory.
+   `INDEX.csv`. Ingest finishes even when the client has gone away meanwhile.
+8. Answer **201** with the new memory. If the memory was written but its index row was not,
+   answer 500 instead (§3.5 promises every memory); the retry gets 200 through step 2.
 
 **200 / 201**
 
@@ -507,8 +513,15 @@ local deletion is offered only once `backed_up_at` is set (ADR 0013, ADR 0021).
 - The admin listener's server-side write timeout must allow for this (server note).
 - 507 `insufficient_storage`: the disk filled up during ingest. The free-space guard itself
   is not applied at finalise, because the bytes are already on disk and the move into
-  `media/` needs no space (ADR 0022 §5). The upload is kept; retry later.
+  `media/` needs no space (ADR 0022 §5). The server undoes the move, so the upload is kept;
+  retry later.
 - 500 `internal`: the upload is kept, unless step 5 or 6 already rejected it. Retry.
+- Two rare cases where a 500 or 507 does **not** keep the upload; the app's ordinary actions
+  (§5) still end well. (a) The memory was created but its index row was not written (step 8):
+  the retry gets 200 with that memory. (b) A failed ingest could not be undone (a second
+  fault): the server deletes what is left of the upload, the retry gets 404
+  `upload_not_found`, and the app uploads the file afresh. The bytes left in `media/` without
+  a sidecar show up in `qmember verify` as `no_sidecar`.
 
 Who sends finalise is the app's design. It SHOULD be the native upload module, right after
 the last `PATCH`, so that a memory is created even while the JavaScript runtime isn't running

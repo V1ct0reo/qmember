@@ -1,5 +1,73 @@
 # Qmember — Status
 
+## 2026-12-13 (evening) — Public repository and CI; M1 slice 2: pairing, uploads, the list, verify
+
+**Public repository** `V1ct0reo/qmember`, created on the owner's go (ENGINEERING §4):
+- secret scanning and push protection on;
+- `main` protected: linear history, no force pushes, admins included, required checks
+  `secret-scan`, `server` and `app`;
+- Dependabot for Actions and Go monthly, npm security updates only.
+
+PR #1 (slice 1) is merged. Its CI run was the first on GitHub. It found that `go 1.27`
+resolved to a toolchain with standard-library vulnerabilities, so `go.mod` now pins
+`toolchain go1.27.5`. `app-build` makes the installable dev APK (ADR 0021 build types, signed
+with the project's dev key) for every pull request that touches `app/`.
+
+**M1 slice 2** is on branch `m1/api` (PR #2). It was built by a workflow: auth, uploads,
+contract test, then an independent review and a fix round.
+
+| Area | What exists | Verified |
+|---|---|---|
+| Auth (ADR 0007, 0015) | Admin password (Argon2id) via `qmember admin set-password`; `/admin/` page with session cookie, CSRF tokens and login rate limit; pairing code (page or `qmember admin pairing-code`); `POST /api/v1/devices/pair`; `qmd_` device tokens stored as SHA-256; revoke | Uniform 401 for every bad code, single use under concurrency, revoked tokens refused, cookies ignored by the API; 11 mutation checks |
+| Uploads (ADR 0008) | tus 1.0.0 at `/api/v1/uploads` (tusd v2.10.4 as a library): creation and termination; per-device ownership; 7-day expiry; free-space guard at creation | Ownership on HEAD/PATCH/DELETE/finalise; a foreign storage path is never touched |
+| Finalise, list (api.md §3.4–3.5) | Idempotent by SHA-256 (index first, then the sidecars); finishes when the client has gone; undoes a failed ingest so the upload is kept; `GET /api/v1/memories` | The review's blocker (a dropped connection could create a duplicate memory) reproduced, fixed, and tested |
+| `qmember verify` | Read-only scrub: hashes, missing originals, interrupted ingests, unreadable sidecars, absolute paths, duplicate SHA-256 | Opens no database, writes nothing |
+| Contract test | `scripts/contract-test.sh`, CI job `contract`: the app's real API client against a real server: pair, upload in two parts with resume, finalise and retry, list, ranged playback, error shape | 11 tests pass, locally and in three time zones |
+| Viewer | Non-GET on an unclean path now gets 404/405, not a 307 (slice 1's known gap) | Test |
+
+All of the above ran here as well as in the workflow: `gofmt`, `go vet`, `staticcheck`,
+`govulncheck`, every server test with real ffmpeg, the static build, the contract test,
+and on the app side `tsc`, 239 Jest tests and both ADR 0021 checks.
+
+**Docs aligned with the code:**
+- api.md: finalise's rare failure cases, the tus JSON errors and `details.declared`.
+- ADR 0007: amended for the admin cookie (`SameSite=Strict`; `Secure` only over TLS). Still
+  needs the owner's confirmation.
+- ROADMAP: M1 progress.
+- ENGINEERING §2: the contract job.
+- New open question **#27**: `golang.org/x/exp`.
+
+**Known gaps:**
+- If the database fails to open for *any* reason, `reindex` and startup set it aside, and the
+  admin password and paired devices go with it. That includes a transient error. Older code;
+  `reindex` now warns. Fix: set it aside only for a newer schema or real corruption.
+- `verify` does not cross-check the index ("0 dangling rows" in the drill, M4).
+- The remove/restore action on the admin page is not built yet, so the second half of the
+  split-plane test is still open.
+- Two intermediate commits fail one `cmd/qmember` assertion: "server: tus uploads, finalise
+  and the memory list on the admin plane" and "server: qmember verify, the read-only archive
+  scrub". The first changes the health features, and the test catches up in "server:
+  end-to-end test of the app's upload path". This only matters for bisecting.
+- Nothing has run on a phone or emulator yet.
+
+### Next actions
+
+1. **Owner:**
+   - #27 (`x/exp`).
+   - Confirm the ADR 0007 cookie amendment.
+   - `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` for the native upload module.
+   - Review ADR 0022.
+2. **App (needs a phone or emulator):** the native upload module (tus, user-initiated job /
+   WorkManager), recording, and the first end-to-end run on the owner's phone with the dev
+   APK. That is ROADMAP M1's "real thing".
+3. **Server:**
+   - The admin page's remove/restore action, which completes the split-plane test.
+   - The `verify` index cross-check.
+   - The narrower set-aside rule.
+4. After PR #2's first green `contract` run, make `contract` a required check.
+
+---
+
 ## 2026-12-13 (later) — M1 slice 1: server foundations and app scaffold
 
 First product code, on branch `m1/foundations`, cut from `main` after the planning merge. It
