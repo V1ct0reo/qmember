@@ -118,7 +118,8 @@ func (s *server) pair(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	token, dev, err := s.auth.Pair(r.Context(), code, name, now)
+	ua := truncateUTF8(cleanText(r.Header.Get("User-Agent")), maxUserAgent)
+	token, dev, err := s.auth.Pair(r.Context(), code, name, ua, now)
 	switch {
 	case errors.Is(err, auth.ErrMalformedCode):
 		invalidRequest(w, "code must be 8 characters of the pairing alphabet (XXXX-XXXX).", "code")

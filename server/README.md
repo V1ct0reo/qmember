@@ -107,6 +107,9 @@ pages. It lives on the admin plane only; the viewer answers `/admin/…` with 40
    go run ./cmd/qmember admin pairing-code --data ../dev-data
    ```
 
+   Its first line of output is exactly `pairing code: XXXX-XXXX` (scripts may parse it);
+   the second says until when it is valid.
+
 4. **Pair**: in the app, enter the admin plane's base URL as the server address and type the
    code. By hand:
 

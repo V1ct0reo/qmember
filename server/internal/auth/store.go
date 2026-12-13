@@ -190,8 +190,10 @@ func (s *Store) ActivePairingCode(ctx context.Context, now time.Time) (*ActiveCo
 // ErrPairingCodeInvalid. Checking, counting the attempt and consuming the
 // code happen in one write transaction, so two requests can never both
 // redeem one code. On success the code is gone (single use), and the token
-// is returned once; only its hash is stored.
-func (s *Store) Pair(ctx context.Context, typed, deviceName string, now time.Time) (string, Device, error) {
+// is returned once; only its hash is stored. The pairing request is the
+// device's first request: its time and User-Agent are recorded as the
+// last seen (api.md §2.1).
+func (s *Store) Pair(ctx context.Context, typed, deviceName, userAgent string, now time.Time) (string, Device, error) {
 	code, ok := NormalisePairingCode(typed)
 	if !ok {
 		return "", Device{}, ErrMalformedCode
@@ -241,14 +243,15 @@ func (s *Store) Pair(ctx context.Context, typed, deviceName string, now time.Tim
 	if _, err := tx.ExecContext(ctx, `DELETE FROM pairing_code WHERE id = 1`); err != nil {
 		return "", Device{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (id, name, token_sha256, paired_at) VALUES (?, ?, ?, ?)`,
-		id, deviceName, hashHex(token), unix(now)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (id, name, token_sha256, paired_at, last_seen_at, last_user_agent)
+		VALUES (?, ?, ?, ?, ?, ?)`, id, deviceName, hashHex(token), unix(now), unix(now), userAgent); err != nil {
 		return "", Device{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return "", Device{}, err
 	}
-	return token, Device{ID: id, Name: deviceName, PairedAt: fromUnix(unix(now))}, nil
+	at := fromUnix(unix(now))
+	return token, Device{ID: id, Name: deviceName, PairedAt: at, LastSeenAt: &at, LastUserAgent: userAgent}, nil
 }
 
 // ---- devices ----

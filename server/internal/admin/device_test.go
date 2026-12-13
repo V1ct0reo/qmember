@@ -41,7 +41,9 @@ func (e *env) pair(code, name string) *httptest.ResponseRecorder {
 		body["device_name"] = name
 	}
 	b, _ := json.Marshal(body)
-	return e.serve(pairReq(string(b)))
+	req := pairReq(string(b))
+	req.Header.Set("User-Agent", "qmember-app/0.1.0 (android; api v1)")
+	return e.serve(req)
 }
 
 func (e *env) mint() string {
@@ -103,9 +105,11 @@ func TestPairHappyPath(t *testing.T) {
 	if got, err := time.Parse(time.RFC3339, pr.Device.PairedAt); err != nil || !got.Equal(e.clock.Now().Truncate(time.Second)) {
 		t.Fatalf("paired_at = %s", pr.Device.PairedAt)
 	}
-	// The token authenticates that device.
-	if d, ok, err := e.store.Authenticate(context.Background(), pr.Token); !ok || err != nil || d.ID != pr.Device.ID {
-		t.Fatalf("token does not authenticate: %v %v", ok, err)
+	// The token authenticates that device, whose User-Agent the admin's
+	// device list shows from the pairing on (api.md §2.1, §2.6).
+	if d, ok, err := e.store.Authenticate(context.Background(), pr.Token); !ok || err != nil || d.ID != pr.Device.ID ||
+		d.LastUserAgent != "qmember-app/0.1.0 (android; api v1)" || d.LastSeenAt == nil {
+		t.Fatalf("token does not authenticate, or the pairing was not recorded: %+v %v %v", d, ok, err)
 	}
 	// Neither the code nor the token is logged.
 	logs := e.logs.String()
@@ -366,12 +370,15 @@ func TestBearerAuth(t *testing.T) {
 	unauth("unknown token", probe("Bearer "+unknown))
 	unauth("token with a changed character", probe("Bearer "+pr.Token[:10]+flip(pr.Token[10])+pr.Token[11:]))
 
-	rec := probe("Bearer "+pr.Token, func(r *http.Request) { r.Header.Set("User-Agent", "qmember-app/0.1.0 (android; api v1)") })
+	// A newer app version (pairing recorded 0.1.0): the middleware records it.
+	e.clock.Advance(time.Second)
+	rec := probe("Bearer "+pr.Token, func(r *http.Request) { r.Header.Set("User-Agent", "qmember-app/0.2.0 (android; api v1)") })
 	if rec.Code != 200 || rec.Body.String() != pr.Device.ID {
 		t.Fatalf("valid token = %d %s", rec.Code, rec.Body)
 	}
 	// The last request and User-Agent are recorded for the device list.
-	if d, _, _ := e.store.Authenticate(context.Background(), pr.Token); d.LastSeenAt == nil || d.LastUserAgent != "qmember-app/0.1.0 (android; api v1)" {
+	if d, _, _ := e.store.Authenticate(context.Background(), pr.Token); d.LastSeenAt == nil ||
+		!d.LastSeenAt.Equal(e.clock.Now().Truncate(time.Second)) || d.LastUserAgent != "qmember-app/0.2.0 (android; api v1)" {
 		t.Fatalf("last seen not recorded: %+v", d)
 	}
 	if rec := probe("bearer  " + pr.Token); rec.Code != 200 {
