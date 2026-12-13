@@ -5,7 +5,8 @@
   "license": "Apache-2.0",
   "main": "index.ts",
   "scripts": {
-    "start": "expo start",
+    "start": "EXPO_NO_TELEMETRY=1 expo start",
+    "android": "EXPO_NO_TELEMETRY=1 expo run:android",
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "check:permissions": "node scripts/check-permissions.mjs",

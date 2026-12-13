@@ -34,9 +34,11 @@ app/
 
 ## Commands
 
-Telemetry stays off. Set `EXPO_NO_TELEMETRY=1` in your shell profile; CI sets it too. Use
-`npx expo install <package>` to add dependencies, so versions match the SDK, give each new
-direct dependency a line in `dependency-allowlist.json`, and commit `package-lock.json`.
+Telemetry stays off. The npm scripts that run the Expo CLI (`npm start`, `npm run android`)
+set `EXPO_NO_TELEMETRY=1` themselves, and a test fails on any that doesn't. For `npx expo` by
+hand, set it in your shell profile; CI sets it too. Use `npx expo install <package>` to add
+dependencies, so versions match the SDK, give each new direct dependency a line in
+`dependency-allowlist.json`, and commit `package-lock.json`.
 
 ```sh
 export EXPO_NO_TELEMETRY=1
@@ -60,7 +62,7 @@ Nothing below has been run yet; the scaffold only has to typecheck and pass its 
    port 8781 and the viewer plane (playback, printed codes) on 8780.
 2. **Debug build.** Generate the Android project locally and build a debug APK:
    `npx expo prebuild --platform android`, then Gradle `assembleDebug` (or
-   `npx expo run:android`). The generated `android/` folder is git-ignored and regenerated
+   `npm run android`, which runs `expo run:android`). The generated `android/` folder is git-ignored and regenerated
    whenever the config changes. Install the APK on a phone over USB or as a file. No Expo
    cloud service is involved.
 3. **Metro.** `npm start` runs the Metro dev server, and the debug build loads its JavaScript
