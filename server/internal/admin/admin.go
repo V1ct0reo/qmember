@@ -2,10 +2,13 @@
 // the HTML admin UI under /admin/ (session cookie, ADR 0007). Its routes
 // never overlap the viewer plane's; it serves no /m/ routes.
 //
-// Served: GET /api/v1/health, POST /api/v1/devices/pair, tus uploads on
-// /api/v1/uploads, finalise (POST /api/v1/memories), the memory list (GET
-// /api/v1/memories), and the admin UI (login, pairing code, devices, memory
-// list). Routes that need a device token are registered with handleDevice.
+// Served: GET /api/v1/health, POST /api/v1/devices/pair (code or invite),
+// tus uploads on /api/v1/uploads, finalise (POST /api/v1/memories), the
+// memory list (GET /api/v1/memories), /api/v1/me and /api/v1/members, the
+// albums on /api/v1/groups, the invite landing page /invite/{token}, and the
+// admin UI (login, members, invites, pairing code, devices, memory list).
+// Routes that need a device token are registered with handleDevice; what a
+// device's member may see is the visibility rule of api.md §3.9 (view).
 // Health advertises the features the caller says are served, so an app
 // never enables UI for the others.
 package admin
@@ -14,11 +17,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -57,6 +62,14 @@ type Options struct {
 	// Default one per 12 s, burst 5.
 	LoginRate  rate.Limit
 	LoginBurst int
+	// InviteRate and InviteBurst bound the invite landing page per client
+	// address (api.md §3.11). Default one per 3 s, burst 20.
+	InviteRate  rate.Limit
+	InviteBurst int
+	// AdminAddrs are the addresses the admin plane actually bound, for the
+	// invite links' address when the config has no admin_base_url (a :0
+	// port becomes the kernel's choice). Default: the configured ones.
+	AdminAddrs []string
 	// SessionIdle and SessionMax end an admin session that saw no request
 	// for SessionIdle, or that is older than SessionMax. Default 30 minutes
 	// and 12 hours.
@@ -74,13 +87,18 @@ type Options struct {
 }
 
 type server struct {
-	opts       Options
-	log        *slog.Logger
-	now        func() time.Time
-	auth       *auth.Store
-	pairLimit  *keyedLimiter
-	loginLimit *keyedLimiter
-	session    auth.SessionPolicy
+	opts        Options
+	log         *slog.Logger
+	now         func() time.Time
+	auth        *auth.Store
+	pairLimit   *keyedLimiter
+	loginLimit  *keyedLimiter
+	inviteLimit *keyedLimiter
+	// inviteBase is the address invite links carry; inviteProblem, when
+	// set, is why no invite may be made with it (api.md §3.11).
+	inviteBase, inviteProblem string
+	invite                    *template.Template
+	session                   auth.SessionPolicy
 	// kdf admits one Argon2id computation (64 MiB) at a time, so parallel
 	// logins cannot add up to an out-of-memory on a modest box (ADR 0007).
 	kdf     chan struct{}
@@ -91,6 +109,10 @@ type server struct {
 	// ingest is shared by every finalise, so its per-sha256 lock
 	// serialises them (api.md §3.4).
 	ingest *ingest.Ingester
+	// meta serialises every rewrite of an existing sidecar (a memory's
+	// groups or also_uploaded_by, an album's group.json), so concurrent
+	// read-modify-writes never lose each other's change.
+	meta sync.Mutex
 }
 
 // New returns the admin plane's handler.
@@ -124,6 +146,15 @@ func newServer(opts Options) (*server, error) {
 	if opts.LoginBurst == 0 {
 		opts.LoginBurst = 5
 	}
+	if opts.InviteRate == 0 {
+		opts.InviteRate = rate.Every(3 * time.Second)
+	}
+	if opts.InviteBurst == 0 {
+		opts.InviteBurst = 20
+	}
+	if opts.Config.InviteAppScheme == "" {
+		opts.Config.InviteAppScheme = dataroot.DefaultInviteAppScheme
+	}
 	if opts.SessionIdle == 0 {
 		opts.SessionIdle = 30 * time.Minute
 	}
@@ -134,20 +165,30 @@ func newServer(opts Options) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	invite, err := loadInvitePage()
+	if err != nil {
+		return nil, err
+	}
 	s := &server{
-		opts:       opts,
-		log:        opts.Log,
-		now:        opts.Now,
-		auth:       auth.NewStore(opts.Index.DB()),
-		pairLimit:  newKeyedLimiter(opts.PairRate, opts.PairBurst),
-		loginLimit: newKeyedLimiter(opts.LoginRate, opts.LoginBurst),
-		session:    auth.SessionPolicy{Idle: opts.SessionIdle, Max: opts.SessionMax},
-		kdf:        make(chan struct{}, 1),
-		pages:      pages,
-		mux:        http.NewServeMux(),
+		opts:        opts,
+		log:         opts.Log,
+		now:         opts.Now,
+		auth:        auth.NewStore(opts.Index.DB()),
+		pairLimit:   newKeyedLimiter(opts.PairRate, opts.PairBurst),
+		loginLimit:  newKeyedLimiter(opts.LoginRate, opts.LoginBurst),
+		inviteLimit: newKeyedLimiter(opts.InviteRate, opts.InviteBurst),
+		invite:      invite,
+		session:     auth.SessionPolicy{Idle: opts.SessionIdle, Max: opts.SessionMax},
+		kdf:         make(chan struct{}, 1),
+		pages:       pages,
+		mux:         http.NewServeMux(),
 	}
 	if s.log == nil {
 		s.log = slog.Default()
+	}
+	s.inviteBase, s.inviteProblem = InviteBase(opts.Config, opts.AdminAddrs)
+	if s.inviteProblem != "" {
+		s.log.Warn("invites can't be made until the admin address is fixed", "problem", s.inviteProblem)
 	}
 	if s.uploads, err = uploads.New(opts.Root); err != nil {
 		return nil, err
@@ -173,6 +214,9 @@ func newServer(opts Options) (*server, error) {
 	mux.HandleFunc("/api/v1/devices/pair", methodNotAllowed("POST"))
 	s.routeUploads()
 	s.routeMemories()
+	s.routeMembers()
+	s.routeAlbums()
+	s.routeInvite()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "No such endpoint.", nil)
 	})
@@ -332,7 +376,8 @@ func (s *statusRecorder) WriteHeader(code int) {
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 // accessLog logs method, path and status. Never the query, headers or body:
-// tokens, pairing codes and Upload-Metadata stay out of the logs (api.md §2.7).
+// tokens, pairing codes and Upload-Metadata stay out of the logs, and the
+// path of an invite page is redacted (api.md §2.7).
 func accessLog(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := &statusRecorder{ResponseWriter: w}
@@ -340,7 +385,7 @@ func accessLog(log *slog.Logger, next http.Handler) http.Handler {
 		if rec.status == 0 {
 			rec.status = http.StatusOK
 		}
-		p := r.URL.Path
+		p := redactAdminPath(r.URL.Path)
 		if len(p) > 128 {
 			p = p[:128] + "…"
 		}

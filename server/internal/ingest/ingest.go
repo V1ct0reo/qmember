@@ -64,6 +64,9 @@ type Request struct {
 	OriginalFilename string
 	Title            string
 	Note             string
+	// UploadedBy is the uploader's member handle (ADR 0023 §3). Empty means
+	// the owner, as for `qmember import`.
+	UploadedBy string
 }
 
 // Result is the memory a request ended in.
@@ -197,6 +200,9 @@ func validate(req *Request) error {
 		}
 	}
 	req.OriginalFilename = CleanFilename(req.OriginalFilename)
+	if req.UploadedBy == "" {
+		req.UploadedBy = sidecar.UploadedByOwner
+	}
 	return nil
 }
 
@@ -341,7 +347,7 @@ func (in *Ingester) store(ctx context.Context, req Request, sum string, size int
 		Note:                req.Note,
 		RecordedAtPrecision: req.Precision,
 		IngestedAt:          ingestedAt,
-		UploadedBy:          sidecar.UploadedByOwner,
+		UploadedBy:          req.UploadedBy,
 		Groups:              []string{},
 		LinkState:           sidecar.LinkState{State: sidecar.StateActive, ChangedAt: ingestedAt},
 	}

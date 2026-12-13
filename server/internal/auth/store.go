@@ -144,23 +144,43 @@ func (s *Store) DeleteSession(ctx context.Context, cookieValue string) error {
 type ActiveCode struct {
 	ExpiresAt    time.Time
 	AttemptsLeft int
+	// Member is the handle of the member a device paired with it belongs to.
+	Member string
 }
 
-// MintPairingCode creates a new pairing code, valid for PairingTTL with
-// PairingAttempts attempts, and makes it the only active one: the old code,
-// if any, stops working. It returns the 8 symbols; only their hash is stored.
+// MintPairingCode creates a new pairing code for the owner (MintPairingCodeFor).
 func (s *Store) MintPairingCode(ctx context.Context, now time.Time) (code string, expires time.Time, err error) {
+	return s.MintPairingCodeFor(ctx, OwnerHandle, now)
+}
+
+// MintPairingCodeFor creates a new pairing code, valid for PairingTTL with
+// PairingAttempts attempts, for the given member (ADR 0023 §2: the owner
+// picks the member), and makes it the only active one: the old code, if
+// any, stops working. It returns the 8 symbols; only their hash is stored.
+// An unknown or revoked member is ErrUnknownMember.
+func (s *Store) MintPairingCodeFor(ctx context.Context, member string, now time.Time) (code string, expires time.Time, err error) {
 	code, err = NewPairingCode()
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	expires = now.Add(PairingTTL)
-	_, err = s.db.ExecContext(ctx, `INSERT INTO pairing_code (id, code_sha256, created_at, expires_at, attempts_left)
-		VALUES (1, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET code_sha256 = excluded.code_sha256, created_at = excluded.created_at,
-		  expires_at = excluded.expires_at, attempts_left = excluded.attempts_left`,
-		hashHex(code), unix(now), unix(expires), PairingAttempts)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
+		return "", time.Time{}, err
+	}
+	defer tx.Rollback()
+	if err := activeMember(ctx, tx, member); err != nil {
+		return "", time.Time{}, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO pairing_code (id, code_sha256, created_at, expires_at, attempts_left, member)
+		VALUES (1, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET code_sha256 = excluded.code_sha256, created_at = excluded.created_at,
+		  expires_at = excluded.expires_at, attempts_left = excluded.attempts_left, member = excluded.member`,
+		hashHex(code), unix(now), unix(expires), PairingAttempts, member)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return "", time.Time{}, err
 	}
 	return code, fromUnix(unix(expires)), nil
@@ -171,7 +191,8 @@ func (s *Store) MintPairingCode(ctx context.Context, now time.Time) (code string
 func (s *Store) ActivePairingCode(ctx context.Context, now time.Time) (*ActiveCode, error) {
 	var expires int64
 	var left int
-	err := s.db.QueryRowContext(ctx, `SELECT expires_at, attempts_left FROM pairing_code WHERE id = 1`).Scan(&expires, &left)
+	var member string
+	err := s.db.QueryRowContext(ctx, `SELECT expires_at, attempts_left, member FROM pairing_code WHERE id = 1`).Scan(&expires, &left, &member)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -181,7 +202,7 @@ func (s *Store) ActivePairingCode(ctx context.Context, now time.Time) (*ActiveCo
 	if unix(now) >= expires || left <= 0 {
 		return nil, nil
 	}
-	return &ActiveCode{ExpiresAt: fromUnix(expires), AttemptsLeft: left}, nil
+	return &ActiveCode{ExpiresAt: fromUnix(expires), AttemptsLeft: left, Member: member}, nil
 }
 
 // Pair redeems a typed pairing code for a new device (api.md §3.2). The
@@ -192,7 +213,8 @@ func (s *Store) ActivePairingCode(ctx context.Context, now time.Time) (*ActiveCo
 // redeem one code. On success the code is gone (single use), and the token
 // is returned once; only its hash is stored. The pairing request is the
 // device's first request: its time and User-Agent are recorded as the
-// last seen (api.md §2.1).
+// last seen (api.md §2.1). The device belongs to the member the code was
+// minted for (Device.Member).
 func (s *Store) Pair(ctx context.Context, typed, deviceName, userAgent string, now time.Time) (string, Device, error) {
 	code, ok := NormalisePairingCode(typed)
 	if !ok {
@@ -203,10 +225,10 @@ func (s *Store) Pair(ctx context.Context, typed, deviceName, userAgent string, n
 		return "", Device{}, err
 	}
 	defer tx.Rollback()
-	var stored string
+	var stored, member string
 	var expires int64
 	var left int
-	err = tx.QueryRowContext(ctx, `SELECT code_sha256, expires_at, attempts_left FROM pairing_code WHERE id = 1`).Scan(&stored, &expires, &left)
+	err = tx.QueryRowContext(ctx, `SELECT code_sha256, expires_at, attempts_left, member FROM pairing_code WHERE id = 1`).Scan(&stored, &expires, &left, &member)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", Device{}, ErrPairingCodeInvalid
 	}
@@ -232,6 +254,32 @@ func (s *Store) Pair(ctx context.Context, typed, deviceName, userAgent string, n
 		return invalid(`UPDATE pairing_code SET attempts_left = ? WHERE id = 1`, left-1)
 	}
 
+	if _, err := tx.ExecContext(ctx, `DELETE FROM pairing_code WHERE id = 1`); err != nil {
+		return "", Device{}, err
+	}
+	if err := activeMember(ctx, tx, member); errors.Is(err, ErrUnknownMember) {
+		// The member was revoked after the code was minted (revoking deletes
+		// their code, so this is belt and braces): the code is used up.
+		if err := tx.Commit(); err != nil {
+			return "", Device{}, err
+		}
+		return "", Device{}, ErrPairingCodeInvalid
+	} else if err != nil {
+		return "", Device{}, err
+	}
+	token, d, err := insertDevice(ctx, tx, member, deviceName, userAgent, now)
+	if err != nil {
+		return "", Device{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", Device{}, err
+	}
+	return token, d, nil
+}
+
+// insertDevice creates a device of member inside tx and returns its token
+// (shown once; only the hash is stored).
+func insertDevice(ctx context.Context, tx *sql.Tx, member, deviceName, userAgent string, now time.Time) (string, Device, error) {
 	token, err := NewDeviceToken()
 	if err != nil {
 		return "", Device{}, err
@@ -240,18 +288,12 @@ func (s *Store) Pair(ctx context.Context, typed, deviceName, userAgent string, n
 	if err != nil {
 		return "", Device{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM pairing_code WHERE id = 1`); err != nil {
-		return "", Device{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (id, name, token_sha256, paired_at, last_seen_at, last_user_agent)
-		VALUES (?, ?, ?, ?, ?, ?)`, id, deviceName, hashHex(token), unix(now), unix(now), userAgent); err != nil {
-		return "", Device{}, err
-	}
-	if err := tx.Commit(); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (id, name, token_sha256, paired_at, last_seen_at, last_user_agent, member)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, id, deviceName, hashHex(token), unix(now), unix(now), userAgent, member); err != nil {
 		return "", Device{}, err
 	}
 	at := fromUnix(unix(now))
-	return token, Device{ID: id, Name: deviceName, PairedAt: at, LastSeenAt: &at, LastUserAgent: userAgent}, nil
+	return token, Device{ID: id, Name: deviceName, PairedAt: at, LastSeenAt: &at, LastUserAgent: userAgent, Member: member}, nil
 }
 
 // ---- devices ----
@@ -264,21 +306,24 @@ type Device struct {
 	LastSeenAt    *time.Time
 	LastUserAgent string
 	RevokedAt     *time.Time
+	// Member is the handle of the member the device belongs to.
+	Member string
 }
 
 // Revoked reports whether the device was revoked.
 func (d Device) Revoked() bool { return d.RevokedAt != nil }
 
-const deviceColumns = `id, name, paired_at, last_seen_at, last_user_agent, revoked_at`
+const deviceColumns = `d.id, d.name, d.paired_at, d.last_seen_at, d.last_user_agent, d.revoked_at, d.member`
 
 type scanner interface{ Scan(dest ...any) error }
 
-func scanDevice(sc scanner) (Device, error) {
+// scanDevice scans deviceColumns, then extra destinations.
+func scanDevice(sc scanner, extra ...any) (Device, error) {
 	var d Device
 	var paired int64
 	var seen, revoked sql.NullInt64
 	var ua sql.NullString
-	if err := sc.Scan(&d.ID, &d.Name, &paired, &seen, &ua, &revoked); err != nil {
+	if err := sc.Scan(append([]any{&d.ID, &d.Name, &paired, &seen, &ua, &revoked, &d.Member}, extra...)...); err != nil {
 		return Device{}, err
 	}
 	d.PairedAt = fromUnix(paired)
@@ -294,22 +339,33 @@ func scanDevice(sc scanner) (Device, error) {
 	return d, nil
 }
 
-// Authenticate returns the device whose token this is. Unknown, malformed
-// and revoked tokens all give ok == false; err is only for database faults.
+// Authenticate returns the device whose token this is (AuthenticateMember
+// without the member).
 func (s *Store) Authenticate(ctx context.Context, token string) (d Device, ok bool, err error) {
+	d, _, ok, err = s.AuthenticateMember(ctx, token)
+	return d, ok, err
+}
+
+// AuthenticateMember returns the device whose token this is and the member
+// it belongs to. Unknown, malformed and revoked tokens, and the token of a
+// device whose member was revoked, all give ok == false; err is only for
+// database faults.
+func (s *Store) AuthenticateMember(ctx context.Context, token string) (d Device, m Member, ok bool, err error) {
 	if !WellFormedToken(token) {
-		return Device{}, false, nil
+		return Device{}, Member{}, false, nil
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT `+deviceColumns+` FROM devices
-		WHERE token_sha256 = ? AND revoked_at IS NULL`, hashHex(token))
-	d, err = scanDevice(row)
+	row := s.db.QueryRowContext(ctx, `SELECT `+deviceColumns+`, `+memberColumns+`
+		FROM devices d JOIN members m ON m.handle = d.member
+		WHERE d.token_sha256 = ? AND d.revoked_at IS NULL AND m.revoked_at IS NULL`, hashHex(token))
+	var mc memberCols
+	d, err = scanDevice(row, mc.dest()...)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Device{}, false, nil
+		return Device{}, Member{}, false, nil
 	}
 	if err != nil {
-		return Device{}, false, err
+		return Device{}, Member{}, false, err
 	}
-	return d, true, nil
+	return d, mc.member(), true, nil
 }
 
 // Touch records a device's latest request and User-Agent (api.md §2.1).
@@ -321,7 +377,7 @@ func (s *Store) Touch(ctx context.Context, id string, now time.Time, userAgent s
 
 // Devices lists every device, revoked ones included, oldest first.
 func (s *Store) Devices(ctx context.Context) ([]Device, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+deviceColumns+` FROM devices ORDER BY paired_at, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+deviceColumns+` FROM devices d ORDER BY d.paired_at, d.id`)
 	if err != nil {
 		return nil, err
 	}

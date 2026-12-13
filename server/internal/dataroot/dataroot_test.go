@@ -161,3 +161,36 @@ func TestFreeSpaceGuard(t *testing.T) {
 		t.Fatalf("FreeBytes = %d, %v", free, err)
 	}
 }
+
+// admin_base_url and invite_app_scheme (api.md §3.11): syntax only here;
+// which hosts an invite may name is the admin plane's check.
+func TestConfigInviteKeys(t *testing.T) {
+	cfg, err := ParseConfig(nil)
+	if err != nil || cfg.AdminBaseURL != "" || cfg.InviteAppScheme != "qmember-dev" {
+		t.Fatalf("defaults = %+v %v", cfg, err)
+	}
+	cfg, err = ParseConfig([]byte(DefaultConfigTOML))
+	if err != nil || cfg.InviteAppScheme != "qmember-dev" {
+		t.Fatalf("the default config.toml = %+v %v", cfg, err)
+	}
+	cfg, err = ParseConfig([]byte("admin_base_url = \"http://box.lan:8781\"\ninvite_app_scheme = \"qmember\""))
+	if err != nil || cfg.AdminBaseURL != "http://box.lan:8781" || cfg.InviteAppScheme != "qmember" {
+		t.Fatalf("valid keys = %+v %v", cfg, err)
+	}
+	for _, bad := range []string{
+		`admin_base_url = "box.lan:8781"`,
+		`admin_base_url = "http://box.lan:8781/"`,
+		`admin_base_url = "http://box.lan:8781/admin"`,
+		`admin_base_url = "ftp://box.lan"`,
+		`admin_base_url = "http://user@box.lan:8781"`,
+		`admin_base_url = "http://box.lan:8781?x=1"`,
+		`invite_app_scheme = ""`,
+		`invite_app_scheme = "http"`,
+		`invite_app_scheme = "Qmember"`,
+		`invite_app_scheme = "qmember://"`,
+	} {
+		if _, err := ParseConfig([]byte(bad)); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}

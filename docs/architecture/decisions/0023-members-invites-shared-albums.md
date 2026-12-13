@@ -5,8 +5,9 @@
 - the first step of §9;
 - the private and overlay IP addresses in §7.
 
-Whether host names may use plain HTTP (§7) is open: OPEN-QUESTIONS #28. The details marked
-*proposed* are settled in `api.md` by the branch that builds them, contract first.
+Host names over plain HTTP (§7): decided by the owner on 2026-12-13, OPEN-QUESTIONS #28
+(b), private name suffixes only. The details marked *proposed* are settled in `api.md`
+§3.2 and §3.8–§3.11 by the branch that builds them (M1b steps 2–3), contract first.
 
 ## Context
 
@@ -56,7 +57,8 @@ The owner invites a person from the admin page. A *proposed* shape:
   configuration or from the `--admin-listen` address, never from the request's `Host`
   header (*proposed*). An owner who opens `/admin/` via `127.0.0.1` would otherwise mint links
   that send the invitee's phone to itself. The admin page refuses to make an invite whose
-  address is loopback. It is a small page on the
+  address is loopback, a wildcard, or a host the app refuses over plain HTTP (§7). As built:
+  the config key `admin_base_url`, else the first admin listen address (api.md §3.11). It is a small page on the
   admin plane, because the invitee's phone has to reach that plane for the API anyway. The
   page:
   - says who is invited;
@@ -151,11 +153,12 @@ The dev build profile and debug builds accept `http://` only when the host is on
   or `fc00::/7`;
 - an IP literal in `100.64.0.0/10`, the range NetBird and other overlay networks use.
 
-**Host names are open** (OPEN-QUESTIONS #28): a NetBird DNS name, a router's `.lan` name or
-an mDNS `.local` name. An app can't see which address a name resolves to before it connects,
-so the choice is between refusing names over plain HTTP, allowing a short list of private
-name suffixes, and allowing any name as M1 does. Until the owner decides, M1's behaviour
-stands: any host the user types in.
+**Host names: only with a private suffix** (owner decision 2026-12-13, OPEN-QUESTIONS #28
+(b)). A host name is accepted over plain HTTP only when it ends in `.local`, `.lan`,
+`.home.arpa`, `.internal` or the NetBird DNS domain `.netbird.cloud`. An app can't see which
+address a name resolves to before it connects; the suffix list keeps NetBird names, router
+names and mDNS names working, while a link to an arbitrary internet host needs HTTPS. Any
+other name, and a public IP address, needs HTTPS.
 
 The rule covers:
 

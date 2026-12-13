@@ -28,12 +28,21 @@ description = "Qmember device bearer token"
 regex = '''\bqmd_[A-Za-z0-9_-]{43}(?:[^A-Za-z0-9_-]|$)'''
 keywords = ["qmd_"]
 
+# Invite tokens (api.md §3.11, ADR 0023 §2): `qmi_` + 43 base64url characters. Single use and
+# short-lived, but a leaked open one lets a stranger pair a phone.
+[[rules]]
+id = "qmember-invite-token"
+description = "Qmember invite token"
+regex = '''\bqmi_[A-Za-z0-9_-]{43}(?:[^A-Za-z0-9_-]|$)'''
+keywords = ["qmi_"]
+
 [allowlist]
 description = "Documentation placeholders, committed templates and the made-up test token"
 regexes = [
   '''example\.invalid''',
   # The app's test fixtures use this obviously fake token; real tokens are random.
   '''qmd_TESTTOKEN''',
+  '''qmi_TESTTOKEN''',
 ]
 # Templates with placeholder values are meant to be committed (see .gitignore).
 paths = [

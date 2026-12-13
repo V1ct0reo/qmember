@@ -63,8 +63,9 @@ the sidecar exists, the media file is complete.
 | `source` | string | – | **Owner-only.** Provenance, e.g. `"VHS tape 'Christmas 87', digitised 2026"`. |
 | `owner_note` | string | – | **Owner-only.** Private context never shown to viewers. |
 | `ingested_at` | string | ✔ | ISO-8601 with offset, server clock: when the sidecar was first written. |
-| `uploaded_by` | string | ✔ | Uploader identity. `"owner"` for every upload in v1, from the app or from an admin session. Reserved because a second uploader is plausible (OPEN-QUESTIONS #12): it then names that person. Never a device ID, because device records live in SQLite and are re-created on re-pairing. |
-| `groups` | array of string | ✔ | Group ULIDs; `[]` until groups exist (M2). **Scope note:** membership is rendered on the memory page as the group *title in text only*, never a link to `/g/…` — capability scope must not escalate upward (ADR 0007). |
+| `uploaded_by` | string | ✔ | Uploader identity: the **handle** of the member who uploaded it (ADR 0023 §3; OPEN-QUESTIONS #12, decided). `"owner"` for the archive owner's uploads, for `qmember import` and the admin page, and for every memory written before M1b. Never a device ID, because device records live in SQLite and are re-created on re-pairing. |
+| `also_uploaded_by` | array of string | – | *v1.x, added for M1b (ADR 0023 §6).* Handles of other members who later uploaded the same bytes (the same SHA-256): one memory per file, but each of them counts as an uploader. Absent when empty. |
+| `groups` | array of string | ✔ | Group ULIDs; `[]` when the memory is in no group. Groups exist from M1b, as albums (ADR 0023 §5). **Scope note:** membership is rendered on the memory page as the group *title in text only*, never a link to `/g/…` — capability scope must not escalate upward (ADR 0007). |
 | `link_state` | object | ✔ | **The system of record for revocation**, §1.4. The DB row is a cache. |
 | `derivative` | object | – | State of the web copy (ADR 0006): `{"status": "none"\|"done"\|"failed", "file": "<path>", "ffmpeg_version": "…", "attempts": n}`. **Absent** means no decision has been made yet; with `transcode = "off"` (the development default, ADR 0022 §5) it stays absent, and the sweep treats absent as "check". `"none"`: the probe says the original is already web-ready, so no copy is needed. `"done"`: `file` exists; it is `derived/<ULID>/web.mp4` or `derived/<ULID>/web.m4a`. `"failed"`, after N retries, is a served-from-original state, alerted via `/healthz`, never a silent queue entry. `ffmpeg_version` records what produced the copy (ADR 0010 drift tracking). |
 | `print_batches` | array of string | – | IDs of label-sheet print runs this memory's QR appeared in — recorded at print time so "gate everything on that stolen sheet" is a selectable set forever (ADR 0007). Cheap now, impossible to retrofit onto paper. Non-empty means the slug is frozen (ADR 0003). The full record of each physical label (exact URL, host, placement) lives in the print ledger, §3. |
@@ -120,7 +121,7 @@ decides it per template later:
   `recorded_at_precision`) or `date_label`, `people`, `place`, `duration_seconds`, group
   titles (text only, ADR 0007).
 - **Owner-only** (admin UI and app, never rendered on `/m/`, `/g/`, `/s/`): `source`,
-  `owner_note`, `original_filename`, `uploaded_by`, `print_batches`, technical fields.
+  `owner_note`, `original_filename`, `uploaded_by`, `also_uploaded_by`, `print_batches`, technical fields.
 - New fields default to **owner-only** unless this table says otherwise.
 
 ### 1.4 `link_state` object
@@ -220,7 +221,9 @@ memory lives under `media/2026/12/`, where it was ingested, not under 1987.
 
 ## 2. `group.json` — `qmember/group/v1`
 
-At `groups/<ULID>/group.json`. Groups arrive in M2; the format is frozen now with the rest.
+At `groups/<ULID>/group.json`. The format was frozen with the rest. Groups arrive in M1b as
+albums (ADR 0023 §5), with the two v1.x fields at the end of the table; group pages and
+printing stay in M2.
 
 | Field | Type | Req | Meaning |
 |---|---|---|---|
@@ -234,6 +237,8 @@ At `groups/<ULID>/group.json`. Groups arrive in M2; the format is frozen now wit
 | `order` | array of string | – | Memory ULIDs in display order — a printed page tells a story in sequence. **A display hint only:** membership truth stays in each memory's `groups` array; members missing from `order` are appended by `recorded_at` (memories with `null` last); ULIDs in `order` that are not members are ignored. |
 | `sealed_at` | string | – | Set when the group's code is first printed (ADR 0014). From then on, membership changes require a confirmation naming where the code is glued (OPEN-QUESTIONS #21). |
 | `print_batches` | array of string | – | As for memories |
+| `owner` | string | – | *v1.x, added for M1b (ADR 0023 §5).* Handle of the member who created the group (an album) and may rename, share and edit it. Absent means the archive's owner, `"owner"`. |
+| `shared_with` | array of string | – | *v1.x, added for M1b.* Handles of the members the group is shared with, sorted. Absent means `[]`. Who sees what is an app concern (api.md §3.9); the viewer page `/g/<slug>` stays a capability URL like every slug link. |
 
 Membership lives in each memory's `groups` array (one direction, no duplication). The group
 page re-evaluates each member's own `link_state` at render time and **omits** removed members
@@ -281,6 +286,9 @@ disposable by design and live in SQLite only.
   meaning or path base. A breaking change mints `qmember/memory/v2`. Servers that write v2
   must keep **reading** v1 forever, and `qmember reindex` must accept a tree containing both.
   There is no in-place sidecar rewrite ritual — coexistence is the design.
+- **v1.x additions so far** (2026-12-13, M1b, ADR 0023): `also_uploaded_by` in
+  `memory.json`; `owner` and `shared_with` in `group.json`. `uploaded_by` names a member's
+  handle, the meaning it was reserved for.
 
 ## 5. What is deliberately NOT in the sidecar
 
@@ -313,7 +321,7 @@ Linux host, a bind mount on a NAS). Nothing inside it knows where it is.
 │   └── memory.json             the sidecar, written last (§1)                           M1
 ├── derived/<ULID>/             web.mp4 or web.m4a, poster.jpg; regenerable but
 │                               backed up (ADR 0005, 0006)                               M2
-├── groups/<ULID>/group.json    group sidecars (§2)                                      M2
+├── groups/<ULID>/group.json    group sidecars (§2), as albums                           M1b
 ├── labels/<ULID>/label.json    print ledger, one per physical label (§3)                M2
 ├── labels/batches/<batch>/     sheet.html + the SVGs exactly as printed (ADR 0014)      M2
 ├── app-updates/<runtimeVersion>/<updateId>/

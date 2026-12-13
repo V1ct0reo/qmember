@@ -12,10 +12,14 @@ media routes, `GET /api/v1/health`; (second slice) the admin password, the admin
 behind a local session, the typed pairing code and `POST /api/v1/devices/pair` with device
 tokens; (third slice) tus uploads, finalise, the memory list and `qmember verify`.
 
-## What M1 still lacks
+M1b steps 2 and 3 ([ADR 0023](../docs/architecture/decisions/0023-members-invites-shared-albums.md),
+api.md §3.8–§3.11) are built too: members, invite links with a landing page and a QR code,
+albums (groups) and the visibility rule. See [Members, invites and albums](#members-invites-and-albums).
 
-Health reports `"features": ["pairing", "uploads", "memories"]`: the app can pair, upload
-and list. Not built yet:
+## What is still missing
+
+Health reports `"features": ["pairing", "uploads", "memories", "invites", "members",
+"albums"]`. Not built yet:
 
 - Removing and restoring a memory on the admin page (the link-state action of ADR 0007).
 - Re-minting the slug when `recorded_at` is corrected before the first print: there is no
@@ -132,10 +136,58 @@ How it behaves:
   a proxy (ADR 0007).
 - **Where it lives:** the admin password hash, sessions, the pairing code and the paired
   devices are tables in `db/qmember.db`, stored as hashes only. They are not rebuildable from
-  the sidecars (ADR 0005): `qmember reindex` keeps them, but if `db/` is lost, or reindex
-  has to set an unreadable database aside (it says so), set the password again and pair
-  every phone again. No memory is affected.
+  the sidecars (ADR 0005): `qmember reindex` keeps them. It sets the database aside (and
+  says so) only when it was written by a newer qmember or SQLite reports it corrupt; any
+  other failure to open it stops reindex and leaves the file alone. If `db/` is lost or set
+  aside, set the password again, create the members again and pair every phone again. No
+  memory is affected.
 - Neither the password, the pairing code nor a token is ever logged.
+
+## Members, invites and albums
+
+M1b (ADR 0023): the family tries the app. A **member** is a person; every phone belongs to
+one. The owner is the member `owner` from the start, and every phone paired before M1b
+belongs to them.
+
+- **Members** are managed on the admin page: add one with a handle (lowercase, never changes
+  and is never reused) and a display name; rename; revoke. Revoking a member revokes all of
+  their phones (the next request gets 401), their open invites and their pairing code.
+- **Invite someone** on the admin page: pick the member and a validity (7 days by default, at
+  most 30). The page shows the link once, as text to send by messenger and as a QR code to
+  scan with the phone's camera. The link works once. The landing page it opens names the
+  invitee and has an **Open in Qmember** button, a `qmember-dev://join?server=…&invite=…`
+  deep link. From the command line, also on a server you reach over SSH:
+
+  ```sh
+  go run ./cmd/qmember admin invite anna --display-name Anna --data ../dev-data
+  go run ./cmd/qmember admin members --data ../dev-data
+  ```
+
+  `invite` creates the member when the handle is new, then prints the link and a QR code for
+  the terminal (`--no-qr` to skip it; `--days N`).
+- **The invite address.** A link carries the admin plane's address as the phones reach it:
+  `admin_base_url` in `config/config.toml` (for example `"http://box.lan:8781"`), or else
+  the first admin listen address. Never the address your browser used for `/admin/`. The
+  admin page and the CLI refuse to make an invite, and say why, while that address is
+  - loopback (`127.0.0.1`, `localhost`) or a wildcard: the invitee's phone would try to
+    reach itself; bind the admin plane to the LAN or NetBird address, or set
+    `admin_base_url`;
+  - over plain `http://`, a host the app refuses (OPEN-QUESTIONS #28): a public IP address,
+    or a name that doesn't end in `.local`, `.lan`, `.home.arpa`, `.internal` or
+    `.netbird.cloud`.
+- **The deep link's scheme** is `invite_app_scheme` (default `qmember-dev`, the dev build;
+  `qmember` for production builds).
+- **Typed codes** still work: the admin page (and `admin pairing-code --member <handle>`)
+  asks which member the phone belongs to; the default is the owner.
+- **What a member sees** (api.md §3.9): their own uploads (`uploaded_by`, or
+  `also_uploaded_by` when they uploaded bytes someone else already had), and the albums they
+  own or that are shared with them, with the memories in them. The owner sees everything.
+  Albums are group sidecars, `groups/<ULID>/group.json`, with `owner` and `shared_with`;
+  `reindex` rebuilds them. Slug links on the viewer plane are unchanged: whoever holds one
+  can play it.
+- Members, invites and paired phones live in `db/qmember.db` like the other auth tables;
+  the archive's files name members by handle only. Losing the database loses display names
+  and pairings, never who uploaded what.
 
 ## Upload a clip by hand
 
@@ -257,7 +309,9 @@ not compare the index with the sidecars; `reindex` rebuilds the index from them.
 go run ./cmd/qmember verify --data ../dev-data    # the archive scrub above
 go run ./cmd/qmember reindex --data ../dev-data   # rebuild the memory index and INDEX.csv from the sidecars
 go run ./cmd/qmember admin set-password --data ../dev-data
-go run ./cmd/qmember admin pairing-code --data ../dev-data
+go run ./cmd/qmember admin pairing-code --data ../dev-data [--member <handle>]
+go run ./cmd/qmember admin invite <handle> --data ../dev-data [--display-name <name>] [--days <n>]
+go run ./cmd/qmember admin members --data ../dev-data
 go run ./cmd/qmember version
 ```
 
@@ -291,29 +345,29 @@ prompt does not echo. On a busy machine, `go test -p 2 ./...` limits parallel bu
 
 | Path | What |
 |---|---|
-| `cmd/qmember/` | `serve`, `import`, `reindex`, `verify`, `admin set-password`, `admin pairing-code`, `version` |
+| `cmd/qmember/` | `serve`, `import`, `reindex`, `verify`, `admin set-password`, `admin pairing-code`, `admin invite`, `admin members`, `version` |
 | `internal/slug/` | Slug mint, check character, normalisation (ADR 0003) |
 | `internal/ulid/` | ULIDs for memory directories |
 | `internal/dataroot/` | Data-root layout, `config/config.toml`, atomic writes, free-space guard |
-| `internal/sidecar/` | `memory.json` v1, tree scan |
+| `internal/sidecar/` | `memory.json` and `group.json` v1, tree scans |
 | `internal/ingest/` | Hash, ffprobe type gate, fsync-ordered ingest, `import` |
 | `internal/uploads/` | The tus upload area in `var/incoming/`: `Upload-Metadata`, ownership, expiry and sweep |
 | `internal/verify/` | The read-only archive scrub behind `qmember verify` |
 | `internal/index/` | SQLite index (`PRAGMA user_version` migrations), reindex, `INDEX.csv` |
 | `internal/linkstate/` | The resolver in front of every `/m/` route (ADR 0007) |
 | `internal/viewer/` | Viewer plane: pages, media, `/c`, headers, miss rate limit |
-| `internal/admin/` | Admin plane: `/api/v1/health`, `/api/v1/devices/pair`, the bearer middleware, tus `/api/v1/uploads`, `/api/v1/memories` (finalise, list), the `/admin/` UI, fail-closed listen check |
-| `internal/auth/` | Admin password (Argon2id), sessions, pairing codes, device tokens |
+| `internal/admin/` | Admin plane: `/api/v1/health`, `/api/v1/devices/pair`, the bearer middleware, tus `/api/v1/uploads`, `/api/v1/memories` (finalise, list), `/api/v1/me`, `/api/v1/members`, `/api/v1/groups` (albums) and the visibility rule, `/invite/{token}`, the invite address check, QR codes, the `/admin/` UI, fail-closed listen check |
+| `internal/auth/` | Admin password (Argon2id), sessions, pairing codes, members, invites, device tokens |
 | `internal/testmedia/` | ffmpeg-generated test clips |
 | `migrations/` | Sequential SQL, embedded (ADR 0012) |
 | `web/` | Page templates and stylesheets, viewer and `admin/` (no script, no inline style) |
 
 Dependencies: `modernc.org/sqlite`, `github.com/BurntSushi/toml` (config),
 `golang.org/x/time` (rate limits), `golang.org/x/crypto` (Argon2id) and
-`github.com/tus/tusd/v2` (the tus protocol, used as a library with its file store). One more
-is a direct requirement in `go.mod`: `golang.org/x/exp`, because tusd's `Config.Logger` has the
-type of its `slog` package, and the server imports it to pass tusd a logger that forwards
-tusd's errors into the server's own log (`internal/admin/uploads.go`). tusd needs that module
-anyway, so it adds no code to the build, but it is not on ADR 0004's list; the owner has yet
-to accept it.
+`github.com/tus/tusd/v2` (the tus protocol, used as a library with its file store),
+`github.com/piglig/go-qr` (the one QR encoder of ADR 0014, for invite links) and
+`golang.org/x/exp`, a direct requirement because tusd's `Config.Logger` has the type of its
+`slog` package: the server passes tusd a logger that forwards tusd's errors into the server's
+own log (`internal/admin/uploads.go`). tusd needs that module anyway, so it adds no code; the
+owner accepted it as "what tusd needs" (OPEN-QUESTIONS #27, ADR 0004).
 `vendor/` is not committed yet (see above).

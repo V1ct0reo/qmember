@@ -125,7 +125,7 @@ func TestAdminCLIWithRunningServer(t *testing.T) {
 	var health struct {
 		Features []string `json:"features"`
 	}
-	if resp.StatusCode != 200 || json.Unmarshal(b, &health) != nil || strings.Join(health.Features, ",") != "pairing,uploads,memories" {
+	if resp.StatusCode != 200 || json.Unmarshal(b, &health) != nil || strings.Join(health.Features, ",") != "pairing,uploads,memories,invites,members,albums" {
 		t.Fatalf("health = %d %s", resp.StatusCode, b)
 	}
 
@@ -329,5 +329,95 @@ func TestSetPasswordCLI(t *testing.T) {
 		if _, _, code := runCLI(t, args...); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
 		}
+	}
+}
+
+var inviteLinkRe = regexp.MustCompile(`(?m)^(http://[^ ]+/invite/(qmi_[A-Za-z0-9_-]{43}))$`)
+
+// `qmember admin invite` and `qmember admin members` (the owner runs the
+// server on another machine): the invite address is checked before
+// anything is created; a new handle becomes a member; the link works once.
+func TestInviteAndMembersCLI(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "data")
+	if _, errOut, code := runCLI(t, "admin", "members", "--data", data); code != 0 {
+		t.Fatal(errOut)
+	}
+	// No usable address (the default config has none): refused, nothing made.
+	_, errOut, code := runCLI(t, "admin", "invite", "anna", "--data", data)
+	if code != 1 || !strings.Contains(errOut, "admin_base_url") {
+		t.Fatalf("invite without an address: %d %s", code, errOut)
+	}
+	_, errOut, code = runCLI(t, "admin", "invite", "anna", "--data", data, "--admin-listen", "127.0.0.1:8781")
+	if code != 1 || !strings.Contains(errOut, "loopback") {
+		t.Fatalf("invite with a loopback address: %d %s", code, errOut)
+	}
+	ix, store := openDB(t, data)
+	if _, found, _ := store.Member(context.Background(), "anna"); found {
+		t.Fatal("a refused invite created the member")
+	}
+	ix.Close()
+
+	// From --admin-listen (an overlay address), and a new member.
+	out, errOut, code := runCLI(t, "admin", "invite", "anna", "--data", data, "--display-name", "Anna", "--days", "3",
+		"--admin-listen", "100.64.0.10:8781")
+	m := inviteLinkRe.FindStringSubmatch(out)
+	if code != 0 || m == nil || !strings.HasPrefix(m[1], "http://100.64.0.10:8781/invite/") ||
+		!strings.Contains(out, "new member anna (Anna)") || !strings.Contains(out, "█") {
+		t.Fatalf("invite: %d\n%s\n%s", code, out, errOut)
+	}
+	if strings.Contains(errOut, m[2]) {
+		t.Fatal("the token went to standard error")
+	}
+	// From admin_base_url in the config.
+	if err := os.WriteFile(filepath.Join(data, "config", "config.toml"), []byte(`admin_base_url = "http://box.lan:8781"`+"\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	out2, errOut, code := runCLI(t, "admin", "invite", "anna", "--data", data, "--no-qr")
+	m2 := inviteLinkRe.FindStringSubmatch(out2)
+	if code != 0 || m2 == nil || !strings.HasPrefix(m2[1], "http://box.lan:8781/invite/") || strings.Contains(out2, "new member") ||
+		strings.Contains(out2, "█") {
+		t.Fatalf("second invite: %d\n%s\n%s", code, out2, errOut)
+	}
+
+	ctx := context.Background()
+	ix, store = openDB(t, data)
+	inv, mem, err := store.LookupInvite(ctx, m[2], time.Now())
+	if err != nil || mem.Handle != "anna" || mem.DisplayName != "Anna" || time.Until(inv.ExpiresAt) > 72*time.Hour {
+		t.Fatalf("lookup = %+v %+v %v", inv, mem, err)
+	}
+	if _, _, _, err := store.RedeemInvite(ctx, m[2], "Anna's phone", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ix.Close()
+
+	// A pairing code for a member.
+	out, _, code = runCLI(t, "admin", "pairing-code", "--data", data, "--member", "anna")
+	if code != 0 || pairingCodeRe.FindStringSubmatch(out) == nil || !strings.Contains(out, "for a phone of anna") {
+		t.Fatalf("pairing-code --member: %d %s", code, out)
+	}
+	if _, errOut, code := runCLI(t, "admin", "pairing-code", "--data", data, "--member", "nobody"); code != 1 || errOut == "" {
+		t.Fatalf("pairing-code for nobody: %d %s", code, errOut)
+	}
+
+	out, _, code = runCLI(t, "admin", "members", "--data", data)
+	if code != 0 || !regexp.MustCompile(`(?m)^owner\s+Owner\s+owner\s+0\s+0\s+active$`).MatchString(out) ||
+		!regexp.MustCompile(`(?m)^anna\s+Anna\s+member\s+1\s+1\s+active$`).MatchString(out) {
+		t.Fatalf("members:\n%s", out)
+	}
+
+	// A revoked member can't be invited again, and bad input is refused.
+	ix, store = openDB(t, data)
+	store.RevokeMember(ctx, "anna", time.Now())
+	ix.Close()
+	if _, errOut, code := runCLI(t, "admin", "invite", "anna", "--data", data); code != 1 || !strings.Contains(errOut, "revoked") {
+		t.Fatalf("invite a revoked member: %d %s", code, errOut)
+	}
+	for _, args := range [][]string{{"Anna"}, {"ben", "--days", "31"}, {"ben", "--days", "0"}} {
+		if _, _, code := runCLI(t, append([]string{"admin", "invite", "--data", data}, args...)...); code != 1 {
+			t.Errorf("invite %v = %d", args, code)
+		}
+	}
+	if _, _, code := runCLI(t, "admin", "invite", "--data", data); code != 2 {
+		t.Errorf("invite without a handle = %d", code)
 	}
 }

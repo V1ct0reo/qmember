@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -13,6 +14,11 @@ import (
 
 // GiB is the unit of min_free_gb and max_upload_gb.
 const GiB int64 = 1 << 30
+
+// DefaultInviteAppScheme is the dev build's URL scheme (ADR 0023 §2).
+const DefaultInviteAppScheme = "qmember-dev"
+
+var schemeRe = regexp.MustCompile(`^[a-z][a-z0-9+.-]{0,31}$`)
 
 // Dev ports (ADR 0022 §3): 8080–8082 and 8888 are taken on the dev box.
 const (
@@ -32,6 +38,13 @@ type Config struct {
 	// AdminListen are the admin plane's listen addresses. Empty means the
 	// admin plane refuses to start (fail-closed, ADR 0009).
 	AdminListen []string `toml:"admin_listen"`
+	// AdminBaseURL is the admin plane's address as the family's phones
+	// reach it, for invite links (api.md §3.11). Empty: the first admin
+	// listen address. Never derived from a request's Host header.
+	AdminBaseURL string `toml:"admin_base_url"`
+	// InviteAppScheme is the custom URL scheme of the app build that invite
+	// links open (qmember-dev during M1b, qmember in production).
+	InviteAppScheme string `toml:"invite_app_scheme"`
 	// MinFreeGB is the free-space guard (ADR 0022 §5), in GiB.
 	MinFreeGB int64 `toml:"min_free_gb"`
 	// MaxUploadGB is the largest accepted upload (api.md §3.1), in GiB.
@@ -44,10 +57,11 @@ type Config struct {
 // is absent.
 func DefaultConfig() Config {
 	return Config{
-		ViewerListen: []string{fmt.Sprintf("127.0.0.1:%d", DefaultViewerPort)},
-		MinFreeGB:    15,
-		MaxUploadGB:  16,
-		Transcode:    "off",
+		ViewerListen:    []string{fmt.Sprintf("127.0.0.1:%d", DefaultViewerPort)},
+		InviteAppScheme: DefaultInviteAppScheme,
+		MinFreeGB:       15,
+		MaxUploadGB:     16,
+		Transcode:       "off",
 	}
 }
 
@@ -69,6 +83,17 @@ viewer_base_url = ""
 # While this list is empty the admin plane refuses to start (fail-closed).
 # Example: admin_listen = ["127.0.0.1:8781"]
 admin_listen = []
+
+# The admin plane's address as the family's phones reach it, used in invite
+# links (http://<host>:<port>, no trailing slash). Empty: the first
+# admin_listen address. Over plain http the host must be a private IP address
+# or a name ending in .local, .lan, .home.arpa, .internal or .netbird.cloud;
+# never a loopback address. Example: admin_base_url = "http://box.lan:8781"
+admin_base_url = ""
+
+# The URL scheme of the app build that invite links open: "qmember-dev" for
+# the dev build (M1b), "qmember" for production builds.
+invite_app_scheme = "qmember-dev"
 
 # Free-space guard: refuse new uploads when less than this many GiB would be
 # left on the data root's filesystem (ADR 0022 §5).
@@ -134,6 +159,16 @@ func (c Config) Validate() error {
 		return fmt.Errorf("%s: transcode = %q is not implemented yet; use \"off\"", ConfigFile, c.Transcode)
 	default:
 		return fmt.Errorf("%s: transcode must be \"off\", \"qsv\" or \"software\"", ConfigFile)
+	}
+	if c.AdminBaseURL != "" {
+		u, err := url.Parse(c.AdminBaseURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Hostname() == "" ||
+			(u.Path != "" && u.Path != "/") || strings.HasSuffix(c.AdminBaseURL, "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+			return fmt.Errorf("%s: admin_base_url must be an http(s) origin such as http://box.lan:8781, without a path or trailing slash", ConfigFile)
+		}
+	}
+	if !schemeRe.MatchString(c.InviteAppScheme) || c.InviteAppScheme == "http" || c.InviteAppScheme == "https" {
+		return fmt.Errorf("%s: invite_app_scheme must be a URL scheme such as \"qmember-dev\" or \"qmember\"", ConfigFile)
 	}
 	if c.ViewerBaseURL != "" {
 		u, err := url.Parse(c.ViewerBaseURL)

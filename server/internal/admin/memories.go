@@ -48,6 +48,7 @@ type MemoryObject struct {
 	OriginalFilename    string            `json:"original_filename,omitempty"`
 	IngestedAt          string            `json:"ingested_at"`
 	UploadedBy          string            `json:"uploaded_by"`
+	AlsoUploadedBy      []string          `json:"also_uploaded_by,omitempty"`
 	Groups              []string          `json:"groups"`
 	LinkState           sidecar.LinkState `json:"link_state"`
 	// BackedUpAt is always null until backups exist (M3).
@@ -87,7 +88,7 @@ func memoryObject(m *sidecar.Memory) MemoryObject {
 		DateLabel: m.DateLabel, People: m.People, Place: m.Place, Source: m.Source, OwnerNote: m.OwnerNote,
 		DurationSeconds: m.DurationSeconds, SizeBytes: m.SizeBytes, SHA256: m.SHA256,
 		OriginalFilename: m.OriginalFilename, IngestedAt: m.IngestedAt, UploadedBy: m.UploadedBy,
-		Groups: groups, LinkState: m.LinkState,
+		AlsoUploadedBy: m.AlsoUploadedBy, Groups: groups, LinkState: m.LinkState,
 		Paths: MemoryPaths{Page: page, Media: page + "/media", Original: page + "/original"},
 	}
 }
@@ -98,20 +99,31 @@ func (s *server) routeMemories() {
 	s.mux.HandleFunc("/api/v1/memories", methodNotAllowed("GET, HEAD, POST"))
 }
 
-// listMemories serves GET /api/v1/memories (api.md §3.5): every memory,
-// removed ones included, ordered by id, from the index (the sidecars'
-// cache; a link-state change writes the sidecar first, the index second).
+// listMemories serves GET /api/v1/memories (api.md §3.5): every memory the
+// caller can see (§3.9), removed ones included, ordered by id, from the
+// index (the sidecars' cache; a sidecar change writes the sidecar first,
+// the index second).
 func (s *server) listMemories(w http.ResponseWriter, r *http.Request) {
+	mem, _ := MemberFrom(r.Context())
+	v, err := s.viewFor(r.Context(), mem)
+	if err != nil {
+		s.log.Error("listing memories failed", "err", err)
+		internalError(w)
+		return
+	}
 	mems, err := s.opts.Index.List(r.Context())
 	if err != nil {
 		s.log.Error("listing memories failed", "err", err)
 		internalError(w)
 		return
 	}
-	out := MemoryList{Count: len(mems), Memories: make([]MemoryObject, 0, len(mems))}
+	out := MemoryList{Memories: make([]MemoryObject, 0, len(mems))}
 	for _, m := range mems {
-		out.Memories = append(out.Memories, memoryObject(m))
+		if v.memoryVisible(m) {
+			out.Memories = append(out.Memories, v.object(m))
+		}
 	}
+	out.Count = len(out.Memories)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -215,17 +227,19 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	dev, _ := DeviceFrom(ctx)
+	mem, _ := MemberFrom(ctx)
 
 	defer s.ingest.Lock(req.sha256)()
 
-	// 2. Idempotency: the archive has these bytes already.
+	// 2. Idempotency: the archive has these bytes already. A member who
+	// isn't one of its uploaders becomes one (ADR 0023 §6).
 	if m, found, err := s.ingest.Existing(ctx, req.sha256); err != nil {
 		s.log.Error("finalise: idempotency check failed", "err", err)
 		internalError(w)
 		return
 	} else if found {
 		s.dropDuplicateUpload(ctx, dev, req)
-		writeJSON(w, http.StatusOK, MemoryResponse{Memory: memoryObject(m)})
+		s.answerExisting(w, r, m, mem)
 		return
 	}
 
@@ -283,6 +297,7 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 		OriginalFilename: u.Meta.Filename,
 		Title:            req.title,
 		Note:             req.note,
+		UploadedBy:       mem.Handle,
 	})
 	var hm *ingest.HashMismatchError
 	var ue *ingest.UnsupportedError
@@ -331,13 +346,49 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 		internalError(w)
 		return
 	}
-	status := http.StatusCreated
 	if !res.Created {
-		status = http.StatusOK
-	} else {
-		s.log.Info("memory created", "id", res.Memory.ID, "device", dev.ID)
+		s.answerExisting(w, r, res.Memory, mem)
+		return
 	}
-	writeJSON(w, status, MemoryResponse{Memory: memoryObject(res.Memory)})
+	s.log.Info("memory created", "id", res.Memory.ID, "device", dev.ID)
+	// The answer is written even if the client has gone (api.md §3.4).
+	v, err := s.viewFor(context.WithoutCancel(ctx), mem)
+	if err != nil {
+		s.log.Error("finalise: memory created, reading the albums failed", "id", res.Memory.ID, "err", err)
+		internalError(w)
+		return
+	}
+	writeJSON(w, http.StatusCreated, MemoryResponse{Memory: v.object(res.Memory)})
+}
+
+// answerExisting is finalise's 200 for bytes the archive already holds
+// (api.md §3.4 step 2): the caller's member is added to also_uploaded_by
+// unless they are an uploader already, so the memory is visible to them.
+func (s *server) answerExisting(w http.ResponseWriter, r *http.Request, m *sidecar.Memory, mem auth.Member) {
+	ctx := context.WithoutCancel(r.Context())
+	if !m.UploadedByHandle(mem.Handle) {
+		updated, err := s.updateMemory(ctx, m.Dir(), func(m *sidecar.Memory) bool {
+			if m.UploadedByHandle(mem.Handle) {
+				return false
+			}
+			m.AlsoUploadedBy = append(m.AlsoUploadedBy, mem.Handle)
+			return true
+		})
+		if err != nil {
+			s.log.Error("finalise: adding a further uploader failed", "id", m.ID, "member", mem.Handle, "err", err)
+			internalError(w)
+			return
+		}
+		s.log.Info("memory has a further uploader", "id", m.ID, "member", mem.Handle)
+		m = updated
+	}
+	v, err := s.viewFor(ctx, mem)
+	if err != nil {
+		s.log.Error("finalise: reading the albums failed", "err", err)
+		internalError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, MemoryResponse{Memory: v.object(m)})
 }
 
 // ownUpload finds the device's upload and checks that it is complete (api.md

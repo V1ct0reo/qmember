@@ -1,6 +1,7 @@
 # Qmember — HTTP API v1: the contract between server and app
 
-**Status:** draft for M1 (2026-12-13). This is the one contract between the Go server and the
+**Status:** draft for M1, with the M1b additions for members, invite links, albums and the
+visibility rule (2026-12-13). This is the one contract between the Go server and the
 Android app ([ADR 0004](decisions/0004-go-single-static-binary.md), "Independence from the
 app"). Neither side imports the other's code, so the app may rely on what is written here and
 on nothing else. It becomes an OpenAPI file once the endpoints exist; until then this text is
@@ -11,8 +12,9 @@ MUST, SHOULD and MAY are used as in RFC 2119. Examples use `dev.example.invalid`
 development box, `example.invalid` for a future public domain, and slugs from the ADR 0003
 test vectors.
 
-Scope: ROADMAP M1 ("Dev skeleton"). Paths that later milestones need are reserved in §6, not
-specified.
+Scope: ROADMAP M1 ("Dev skeleton") and M1b steps 2–3 ("Family testing": members, invite links,
+albums and the visibility rule, ADR 0023). Paths that later milestones need are reserved in
+§6, not specified.
 
 ---
 
@@ -23,7 +25,7 @@ specified.
 | Plane | Serves | Auth | Development (M1) | Production (M3, informative) |
 |---|---|---|---|---|
 | **viewer** | `/`, `/c`, `/m/{slug}` + `/media`, `/original`, `/static/…`, `/robots.txt` (§4). Reserved: `/g/…`, `/s/…`, `/m/{slug}/poster.jpg` (§6). | None. Capability URLs, GET and HEAD only. | Port **8780** on the dev box's LAN and NetBird addresses (ADR 0022 §3, §5). Plain HTTP. | `https://example.invalid`, Caddy → `127.0.0.1`. |
-| **admin** | `/api/v1/…` (this document, §3). Also `/admin/…` (HTML admin UI, session cookie) and `/healthz` (ops, ADR 0017); neither is part of this contract. | Device bearer token (§2.4); a few endpoints need none. | Port **8781** on the explicitly configured private address(es) only, fail-closed, never a wildcard (ADR 0009, ADR 0022 §4). Plain HTTP over the overlay. | `https://admin.example.invalid`, resolving to the overlay address (ADR 0021, ADR 0022 §4). |
+| **admin** | `/api/v1/…` (this document, §3). Also `/invite/{token}` (the invite landing page, §3.11), `/admin/…` (HTML admin UI, session cookie) and `/healthz` (ops, ADR 0017); the last two are not part of this contract. | Device bearer token (§2.4); a few endpoints need none. | Port **8781** on the explicitly configured private address(es) only, fail-closed, never a wildcard (ADR 0009, ADR 0022 §4). Plain HTTP over the overlay. | `https://admin.example.invalid`, resolving to the overlay address (ADR 0021, ADR 0022 §4). |
 
 - **The planes never share a route, not even under `--plane=all`.** Development runs both
   planes in one process, but on two listeners with two separate muxes. The viewer plane
@@ -47,9 +49,18 @@ specified.
   for example `http://dev.example.invalid:8781` (the dev box's NetBird DNS name or address,
   or a LAN address if the admin plane is bound to one). The app talks to that host only.
 - **Only debug builds and the dev profile may use plain HTTP, and only to that one configured
-  host** (ADR 0021, ADR 0022 §4). From M1b, an IP address used over plain HTTP must be a
-  private or overlay one, or `localhost` (ADR 0023 §7; not built yet). Whether host names,
-  such as NetBird DNS names, still qualify is open (OPEN-QUESTIONS #28).
+  host** (ADR 0021, ADR 0022 §4). From M1b the host must also be a private one (ADR 0023 §7;
+  OPEN-QUESTIONS #28, decided (b)):
+  - `localhost`, or an IP literal in `127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`,
+    `192.168.0.0/16`, `fc00::/7` or `100.64.0.0/10` (the range NetBird and other overlay
+    networks use);
+  - or a host name that ends in one of the private suffixes `.local`, `.lan`, `.home.arpa`,
+    `.internal` or `.netbird.cloud` (NetBird's default DNS domain).
+
+  Any other name, and any public IP address, needs HTTPS. The app enforces the rule for the
+  address the user types, for the server address in an invite link (§3.11) and for
+  `viewer_base_url`. The server only avoids minting invite links that the app would refuse
+  (§3.11).
   Preview builds (M2) allow cleartext to the one dev hostname baked into the APK; production
   builds (M3) refuse cleartext entirely.
 - Prefer the NetBird address. Over the overlay, WireGuard encrypts the plain HTTP. Over the
@@ -137,7 +148,9 @@ Every error the server itself generates has this body:
 | 400 | `invalid_metadata` | tus creation: an `Upload-Metadata` value is missing or invalid. `details.key` names it. | Permanent for this upload. Fix the value, create a new upload. |
 | 401 | `unauthenticated` | Missing, unknown or revoked device token. Sent with `WWW-Authenticate: Bearer`. | Pause the queue and prompt the user to re-pair (ADR 0007). Keep every local item. |
 | 401 | `pairing_code_invalid` | Pairing: the code is wrong, expired, used or exhausted, or no code is active. | Let the user retype, or ask the admin for a new code. |
-| 404 | `not_found` | Unknown route or resource. | Permanent. |
+| 401 | `invite_invalid` | Pairing with an invite (§3.2): the invite is wrong, malformed, expired, used or revoked, or its member was revoked. | Tell the user the invite no longer works, and to ask the owner for a new one. |
+| 403 | `forbidden` | The caller can see the album or memory but may not make this change (§3.10). | Permanent for this request. Don't retry it unchanged. |
+| 404 | `not_found` | Unknown route or resource, or one the caller may not see (§3.9). The two answers are identical. | Permanent. |
 | 404 | `upload_not_found` | Finalise, or tus `HEAD`/`PATCH`/`DELETE`: the upload is unknown, expired, cancelled, already finalised or belongs to another device. | Create a new upload from scratch. |
 | 405 | `method_not_allowed` | Wrong method for the path. | Permanent (a bug). |
 | 409 | `upload_incomplete` | Finalise before all bytes arrived. `details.offset`, `details.length`. | `HEAD`, resume `PATCH`, finalise again. |
@@ -145,7 +158,7 @@ Every error the server itself generates has this body:
 | 422 | `hash_mismatch` | Finalise: the bytes the server received don't hash to the declared SHA-256. `details.declared`, `details.received`. **The server has deleted the upload.** | Upload once more from scratch. If it fails again, mark the item failed and keep the local copy. |
 | 422 | `unsupported_media` | Finalise: the ffprobe type gate rejected the file. `details.reason` (§3.4). **The server has deleted the upload.** | Permanent. Tell the user this file type isn't accepted. |
 | 429 | `rate_limited` | Too many requests. `Retry-After` gives seconds. | Wait, then retry. |
-| 500 | `internal` | Server fault. | Retry with backoff. Every M1 endpoint is safe to retry. |
+| 500 | `internal` | Server fault. | Retry with backoff. Every endpoint is safe to retry, except that a retried `POST /api/v1/groups` may create a second album (§3.10). |
 | 503 | `unavailable` | The server is starting or rebuilding its index. `Retry-After` gives seconds. | Retry later. |
 | 507 | `insufficient_storage` | tus creation refused by the free-space guard, or the disk filled up during finalise. `details.available_bytes`. | Queued state "server is out of space" (ADR 0022 §5). Retry later. |
 
@@ -165,8 +178,14 @@ Network errors and timeouts are queued states: retry with backoff (ADR 0016).
   app prompts re-pairing (ADR 0005 classes device tokens as re-creatable).
 - The app keeps the token in the Android Keystore (`expo-secure-store`), never logs it, and
   sends it only to the configured admin base URL, never to the viewer plane.
-- **Scope:** a device can upload, finalise and list. It cannot delete a memory or change a
-  link state (ADR 0007); no endpoint for either exists in the device API.
+- **Scope:** a device can upload, finalise, list, and organise albums within the rules of
+  §3.10. It cannot delete a memory or change a link state (ADR 0007); no endpoint for either
+  exists in the device API.
+- **Members (M1b, ADR 0023 §3).** Every device belongs to exactly one member, a person
+  (§3.8). The member is fixed when the device pairs: by the invite (§3.11), or by the owner's
+  choice when they create a typed code. What a request may see and do is decided per member
+  (§3.9, §3.10), not per device. Revoking a member revokes all of their devices: the next
+  request of each gets 401 `unauthenticated`.
 - M1 accepts only bearer tokens on `/api/v1`. Admin-session cookies on `/api/v1` arrive with
   the browser upload page (M2, ADR 0007).
 
@@ -182,8 +201,11 @@ Network errors and timeouts are queued states: retry with backoff (ADR 0016).
 - `features`: a list of capability names. The app enables UI by **feature presence**, never
   by comparing versions, and ignores names it doesn't know. **A server lists only what it
   actually serves.** A complete M1 server reports `["pairing", "uploads", "memories"]`; an
-  earlier development build reports fewer (the first slice reports `[]`). Names reserved for later milestones: `groups`,
-  `memory_edit`, `qr`, `shares`, `app_updates`, `apk_updates`.
+  earlier development build reports fewer (the first slice reports `[]`). An M1b server adds
+  `"invites"` (pairing with an invite, §3.2, §3.11), `"members"` (`/me` and `/members`, §3.8)
+  and `"albums"` (the album endpoints and the visibility rule, §3.9, §3.10). Names reserved
+  for later milestones: `groups` (group pages and printing, M2), `memory_edit`, `qr`,
+  `shares`, `app_updates`, `apk_updates`.
 
 ### 2.6 Compatibility rule
 
@@ -210,19 +232,22 @@ enums as stated in §3.6, handle unknown error codes by their HTTP status (§2.3
 feature-detect through `features`.
 
 **Extensible enums:** `link_state.state`, `kind`, `recorded_at_precision`, `features`,
-`error.code`, and `details.reason` of `unsupported_media`.
+`error.code`, `details.reason` of `unsupported_media`, and a member's `role`.
 
 ### 2.7 Rate limits and logging
 
-- `POST /api/v1/devices/pair` is rate-limited per client address (ADR 0015). The viewer
-  plane rate-limits slug misses (§4.1). Other M1 endpoints have no rate limit. Exceeding a
-  limit gives 429 with `Retry-After`.
-- **Logging (ADR 0007, ADR 0021):** the server never logs tokens, pairing codes,
+- `POST /api/v1/devices/pair` is rate-limited per client address (ADR 0015), with one limit
+  for codes and invites together. So is the invite landing page `GET /invite/{token}`
+  (§3.11). The viewer plane rate-limits slug misses (§4.1). Other endpoints have no rate
+  limit. Exceeding a limit gives 429 with `Retry-After`.
+- **Logging (ADR 0007, ADR 0021):** the server never logs device tokens, invite tokens, pairing codes,
   `Upload-Metadata` values, or full slugs. Viewer access-log paths are redacted after path
   cleaning: every segment after an `m`, `g` or `s` segment is elided except `media`,
   `original` and `poster.jpg`, and any segment that normalises to a slug or holds a code-like
   run (12 or more letters and digits including a digit) is masked wherever it appears. Query
-  strings (`/c?code=`) are never logged. The app logs no slug, token or hostname.
+  strings (`/c?code=`) are never logged. On the admin plane, the path of an invite landing page is
+  logged as `/invite/…`, and any path segment that holds a `qmi_` or `qmd_` token is masked.
+  The app logs no slug, token or hostname.
 
 ---
 
@@ -239,8 +264,17 @@ feature-detect through `features`.
 | `DELETE` | `/api/v1/uploads/{upload_id}` | bearer | tus termination, i.e. cancel (§3.3) |
 | `POST` | `/api/v1/memories` | bearer | Finalise an upload into a memory (§3.4) |
 | `GET` | `/api/v1/memories` | bearer | Full memory list (§3.5) |
+| `GET` | `/api/v1/me` | bearer | The caller's member and device (§3.8) |
+| `GET` | `/api/v1/members` | bearer | The active members, for sharing (§3.8) |
+| `GET` | `/api/v1/groups` | bearer | The albums the caller can see (§3.10) |
+| `POST` | `/api/v1/groups` | bearer | Create an album (§3.10) |
+| `GET` | `/api/v1/groups/{id}` | bearer | One album (§3.10) |
+| `PATCH` | `/api/v1/groups/{id}` | bearer | Rename, describe, share (§3.10) |
+| `PUT` | `/api/v1/groups/{id}/memories/{memory_id}` | bearer | Put a memory into an album (§3.10) |
+| `DELETE` | `/api/v1/groups/{id}/memories/{memory_id}` | bearer | Take a memory out of an album (§3.10) |
 
-All of them are on the admin plane. Any other path under `/api/v1/` answers 404 `not_found`
+All of them are on the admin plane. So is the invite landing page `GET /invite/{token}`
+(§3.11), which is an HTML page for a person, not an API endpoint. Any other path under `/api/v1/` answers 404 `not_found`
 until it is specified.
 
 ### 3.1 `GET /api/v1/health`
@@ -285,7 +319,8 @@ admin plane, and the app never calls it.
 **Admin side (not part of this contract):** on request, the admin page shows a pairing code:
 8 Crockford base32 characters (40 bits from `crypto/rand`), displayed as `XXXX-XXXX`, valid
 for 10 minutes, single-use, invalidated after 5 failed attempts. Only one code is active at a
-time; creating a new one invalidates the old (ADR 0015).
+time; creating a new one invalidates the old (ADR 0015). From M1b the owner picks the member
+the code is for (default: the owner); the device that redeems it belongs to that member.
 
 No auth; rate-limited.
 
@@ -295,9 +330,16 @@ No auth; rate-limited.
 { "code": "ABCD-EFGH", "device_name": "Pixel 8" }
 ```
 
+or, with an invite (§3.11; feature `invites`):
+
+```json
+{ "invite": "qmi_<43 base64url characters>", "device_name": "Pixel 8" }
+```
+
 | Field | Req | Meaning |
 |---|---|---|
-| `code` | ✔ | As typed. The server normalises it like a slug: uppercase, remove hyphens and spaces, map `O`→`0` and `I`/`L`→`1`. If the result isn't exactly 8 Crockford symbols, the answer is 400 `invalid_request`, and the attempt doesn't count. |
+| `invite` | ✔ unless `code` | The invite token from the invite link (§3.11), as received. Exactly one of `code` and `invite` is sent: both, or neither, is 400 `invalid_request` (`details.field` is `"invite"` for both, `"code"` for neither). A string that is not a working invite, for whatever reason, is 401 `invite_invalid`. An invite is used up by the first pairing that redeems it, also when two requests race for it. |
+| `code` | ✔ unless `invite` | As typed. The server normalises it like a slug: uppercase, remove hyphens and spaces, map `O`→`0` and `I`/`L`→`1`. If the result isn't exactly 8 Crockford symbols, the answer is 400 `invalid_request`, and the attempt doesn't count. |
 | `device_name` | – | Label for the admin's device list. Plain text, at most 64 characters. Default `"Android device"`. |
 
 **201**
@@ -310,16 +352,21 @@ No auth; rate-limited.
     "name": "Pixel 8",
     "paired_at": "2026-12-12T15:31:07+01:00"
   },
-  "viewer_base_url": "http://dev.example.invalid:8780"
+  "viewer_base_url": "http://dev.example.invalid:8780",
+  "member": { "handle": "anna", "display_name": "Anna", "role": "member" }
 }
 ```
+
+`member` (M1b) is the member the new device belongs to (§3.8): the invite's member, or for a
+typed code the member the owner chose, by default the owner.
 
 The app stores the token (§2.4) and the device ID. It then calls health for the versions and
 features.
 
 **Errors:** 400 `invalid_request`; 401 `pairing_code_invalid` (one answer for wrong, expired,
-used and exhausted codes and for "no active code", so the endpoint reveals nothing); 429
-`rate_limited`. Every well-formed wrong attempt counts against the active code's 5 attempts.
+used and exhausted codes and for "no active code", so the endpoint reveals nothing); 401 `invite_invalid` (one answer for a wrong, malformed, expired, used or revoked invite, and for
+an invite whose member was revoked); 429 `rate_limited`. Every well-formed wrong attempt
+counts against the active code's 5 attempts; an invite attempt never touches the code.
 
 Pairing the same phone again creates a new device record. The old one stays until the admin
 revokes it.
@@ -444,13 +491,16 @@ Turns a complete upload into a memory and returns it with its slug. Bearer auth.
 | `note` | – | Plain text, at most 4000 characters. |
 
 The date comes from the upload's `recorded_at` and `recorded_at_precision` (§3.3), not from
-this body. Group membership is M2 (§6).
+this body. Album membership is set afterwards (§3.10).
 
 **What the server does, in this order** (the order is part of the contract):
 
 1. Validate the body. Fails with 400 `invalid_request`.
 2. **Idempotency:** if a memory with this `sha256` already exists, answer **200** with that
-   memory, unchanged. The index is asked first; when it has no row for the hash, the sidecars
+   memory, unchanged, with one exception (M1b, ADR 0023 §6): when the caller's member is
+   neither its `uploaded_by` nor in its `also_uploaded_by`, the member is added to
+   `also_uploaded_by` first, sidecar first and index second like every sidecar write. That
+   makes the memory visible to them (§3.9), with its title and note. The index is asked first; when it has no row for the hash, the sidecars
    are (a memory whose index row was lost is still found, and its row is written again). The request's `title` and `note` are ignored, and the link state is
    untouched: a removed memory stays removed. If `upload_id` names a complete upload of this
    device with the same declared hash, the server deletes that upload.
@@ -467,7 +517,8 @@ this body. Group membership is M2 (§6).
    stream and no video stream other than cover art).
 7. Ingest with the fsync ordering of ADR 0005, mint the slug from `recorded_at` at its
    precision (ADR 0003; sidecar-schema §1.1), write the sidecar last, update the index and
-   `INDEX.csv`. Ingest finishes even when the client has gone away meanwhile.
+   `INDEX.csv`. Ingest finishes even when the client has gone away meanwhile. The new
+   memory's `uploaded_by` is the handle of the caller's member.
 8. Answer **201** with the new memory. If the memory was written but its index row was not,
    answer 500 instead (§3.5 promises every memory); the retry gets 200 through step 2.
 
@@ -502,7 +553,8 @@ this body. Group membership is M2 (§6).
 }
 ```
 
-The memory object is specified in §3.6. **201 and 200 both mean "the archive has these
+The memory object is specified in §3.6; its `groups` lists only the albums the caller can see
+(§3.9). **201 and 200 both mean "the archive has these
 bytes".** The app marks the item uploaded, stores the memory, and **keeps its local copy**:
 local deletion is offered only once `backed_up_at` is set (ADR 0013, ADR 0021).
 
@@ -590,7 +642,8 @@ Bearer auth. **200**
 }
 ```
 
-- **Every memory in the archive, removed ones included.** No pagination, no filters, no
+- **Every memory the caller can see (§3.9), removed ones included.** For the owner that is
+  every memory in the archive. No pagination, no filters, no
   `since` cursor: full-list sync (ADR 0013, kept by ADR 0021). Ordered by `id` ascending,
   which is ingest order. `count` equals the array's length.
 - The app **replaces its local mirror in one transaction, keyed by `id`**, never by slug: a
@@ -623,8 +676,9 @@ The fields have the same names and meanings as in the sidecar (`sidecar-schema.m
 | `sha256` | string | always | Lowercase hex. |
 | `original_filename` | string | optional | Owner-only in the sidecar, so the owner's app may show it. |
 | `ingested_at` | string | always | |
-| `uploaded_by` | string | always | `"owner"` for every v1 upload. |
-| `groups` | array of string | always | Group ULIDs. Always `[]` in M1. |
+| `uploaded_by` | string | always | The handle of the member who uploaded it (§3.8). `"owner"` for the owner's uploads, for `qmember import` and for every memory from before M1b. |
+| `also_uploaded_by` | array of string | optional | Handles of other members who finalised the same bytes later (§3.4 step 2). Omitted when empty. |
+| `groups` | array of string | always | IDs of the albums (§3.10) that hold the memory **and that the caller can see** (§3.9). `[]` when none. |
 | `link_state` | object | always | `{state, changed_at, notice_text?}`, as in the sidecar. Extensible: **an unknown `state` is treated like `removed`**, i.e. not playable. |
 | `backed_up_at` | string or null | always | When the memory was first in a successful offsite backup. **Always `null` until backups exist (M3).** The app offers deleting its local copy only when this is set, and only on explicit user action (ADR 0013, ADR 0021). |
 | `paths` | object | always | Viewer paths, relative to `viewer_base_url`: `page`, `media`, `original` (§3.7). |
@@ -651,6 +705,253 @@ Not exposed: `schema`, `original_file`, `probed_container`, `derivative` and `pr
   attachment`).
 - `paths.page` is the page a printed code opens. The M1 app doesn't share links. Sharing
   arrives in M2 as separate share links, never as the page URL (ADR 0020 §5).
+
+### 3.8 Members: `GET /api/v1/me` and `GET /api/v1/members`
+
+Feature `members`. A member is a person (ADR 0023 §3), and every device belongs to exactly
+one member (§2.4). The owner is the first member.
+
+**The member object**
+
+```json
+{ "handle": "anna", "display_name": "Anna", "role": "member" }
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `handle` | string | `[a-z][a-z0-9-]{0,31}`. Unique, immutable and never reused, not even after the member is revoked. The archive's own files name members by handle only (`uploaded_by`, `also_uploaded_by`, an album's `owner` and `shared_with`). The archive's owner is always `owner`. |
+| `display_name` | string | Plain text, 1 to 64 characters. The owner can change it. Show it rather than the handle where there is room. |
+| `role` | string | `owner` for exactly one member, the handle `owner`; `member` for everyone else. Extensible: treat an unknown role like `member`. |
+
+#### `GET /api/v1/me`
+
+Bearer auth. **200**
+
+```json
+{
+  "member": { "handle": "anna", "display_name": "Anna", "role": "member" },
+  "device": {
+    "id": "01M9NAMB64H3M6P0R2S8T4V5W7",
+    "name": "Pixel 8",
+    "paired_at": "2026-12-12T15:31:07+01:00"
+  }
+}
+```
+
+`device` is the calling device, with the fields of the pairing response (§3.2). **Errors:**
+401 `unauthenticated`.
+
+#### `GET /api/v1/members`
+
+Bearer auth. **200**
+
+```json
+{
+  "members": [
+    { "handle": "owner", "display_name": "Owner", "role": "owner" },
+    { "handle": "anna", "display_name": "Anna", "role": "member" }
+  ]
+}
+```
+
+- The **active** members: a revoked member is omitted. In the order they were created, so
+  the owner comes first.
+- The app offers them when the user shares an album (§3.10). Every member may call it: the
+  family's names are not secret within the family.
+- **Errors:** 401 `unauthenticated`.
+
+Members are created, renamed and revoked on the admin page (`/admin/`, the owner only), or
+created with `qmember admin invite`. The device API has no endpoint for that.
+
+### 3.9 Visibility: what a member sees (ADR 0023 §4)
+
+A memory is **visible** to the caller when the caller's member
+
+- has the role `owner`: the owner sees every memory; or
+- is its `uploaded_by`, or is in its `also_uploaded_by`; or
+- can see an album that holds it.
+
+An album (§3.10) is visible to the caller when the caller's member has the role `owner`, is
+the album's `owner`, or is in its `shared_with`.
+
+The rule applies to every `/api/v1` route that names or lists memories or albums:
+
+- `GET /api/v1/memories` lists the visible memories only (§3.5).
+- Finalise answers with the memory it made or found (§3.4). A member who finalises bytes that
+  are already in the archive becomes one of its uploaders, so the answer is always visible.
+- A memory object's `groups` lists the visible albums only (§3.6).
+- The album endpoints (§3.10) answer **404 `not_found`** for an album or a memory the caller
+  can't see, exactly as for one that doesn't exist. **403 `forbidden`** means the caller can
+  see it but may not make that change.
+
+The viewer plane does not change (ADR 0023 §4): a slug link plays for whoever holds it.
+Visibility decides which links a member's app learns, not what a link opens.
+
+A server without the `albums` feature has no visibility rule: every paired device acts as the
+owner (ADR 0023 §9).
+
+### 3.10 Albums: `/api/v1/groups` (ADR 0023 §5)
+
+Feature `albums`. An album is a group of sidecar-schema §2 (`groups/<ULID>/group.json`) with
+two v1.x fields, `owner` and `shared_with`. Which memories are in it is recorded in each
+memory's `groups` array, not in the album. The group page `/g/{slug}` and printing stay in M2
+(§6), but the slug is minted now and does not change later.
+
+**The album object**
+
+```json
+{
+  "id": "01M9QBZ3K4D7N8P2R5S6T9V0WX",
+  "slug": "20261213-2VB5DNH6AWH0D",
+  "title": "Christmas 2026",
+  "description": "The whole family at Grandma's.",
+  "owner": "anna",
+  "shared_with": ["ben"],
+  "created_at": "2026-12-13T18:02:41+01:00",
+  "memory_ids": ["01M9NB4PXRV8N2QK4R7T1W9XAB"],
+  "link_state": { "state": "active", "changed_at": "2026-12-13T18:02:41+01:00" }
+}
+```
+
+| Field | Type | Present | Meaning |
+|---|---|---|---|
+| `id` | string | always | ULID. Stable forever, the app's key. |
+| `slug` | string | always | The album's own canonical slug (sidecar-schema §2), minted at creation with the creation date. The M1b app doesn't show it. |
+| `title` | string | always | Plain text, 1 to 200 characters. |
+| `description` | string | optional | Plain text, at most 4000 characters. |
+| `owner` | string | always | The handle of the member who created it. |
+| `shared_with` | array of string | always | Handles of the members it is shared with, sorted, without duplicates and without the album's `owner`. `[]` when it isn't shared. |
+| `created_at` | string | always | |
+| `memory_ids` | array of string | always | The IDs of the memories in it, in display order (sidecar-schema §2): the group's `order` first, then the others by `recorded_at` (unknown dates last), then by `id`. Whoever can see the album can see each of them (§3.9). |
+| `link_state` | object | always | `{state, changed_at, notice_text?}`, as for memories (§3.6). Always `active` in M1b. |
+
+**Who may do what**
+
+| Action | Allowed for |
+|---|---|
+| See it (`GET`, and in the list) | The archive's owner, the album's owner, and the members in `shared_with`. |
+| Create one (`POST`) | Every member. The creator becomes the album's `owner`. |
+| Rename, describe, share and unshare (`PATCH`) | The album's owner and the archive's owner. |
+| Put a memory in (`PUT`) | Whoever can see the album, for a memory they uploaded (`uploaded_by` or `also_uploaded_by`). The archive's owner, for any memory. |
+| Take a memory out (`DELETE`) | The album's owner and the archive's owner. |
+
+So nobody can pass on a memory that was only shared with them. Deleting an album is not part
+of M1b.
+
+Every album route checks in this order: an album the caller can't see, 404; a memory the
+caller can't see, 404; a change the caller may not make, 403 `forbidden`; then the body,
+400 `invalid_request`. An `{id}` or `{memory_id}` that isn't a ULID is 404.
+
+The server writes a membership change to the memory's sidecar (`groups`) and an album change
+to `group.json`, each time sidecar first and index second (ADR 0005). After a membership
+change the memory's `groups` (§3.6) changes too; the app reads the list (§3.5) again, or
+updates its mirror from the answer.
+
+#### `GET /api/v1/groups`
+
+Bearer auth. **200**
+
+```json
+{ "count": 1, "groups": [ { "id": "01M9QBZ3K4D7N8P2R5S6T9V0WX", "…": "…" } ] }
+```
+
+The albums the caller can see, as album objects, ordered by `id` (creation order). `count`
+equals the array's length. Full list, no pagination, like §3.5. **Errors:** 401.
+
+#### `POST /api/v1/groups`
+
+Bearer auth. **Request**
+
+```json
+{ "title": "Christmas 2026", "description": "The whole family at Grandma's." }
+```
+
+| Field | Req | Meaning |
+|---|---|---|
+| `title` | ✔ | Plain text, 1 to 200 characters after surrounding white space is removed. |
+| `description` | – | Plain text, at most 4000 characters. |
+
+**201** `{"group": <album>}`, with `owner` the caller's member, `shared_with` `[]` and
+`memory_ids` `[]`. Every call creates a new album: the app sends it once per tap of the user.
+**Errors:** 400 `invalid_request` (`details.field`); 401.
+
+#### `GET /api/v1/groups/{id}`
+
+Bearer auth. **200** `{"group": <album>}`. **Errors:** 401; 404.
+
+#### `PATCH /api/v1/groups/{id}`
+
+Bearer auth. **Request:** any of these fields; absent or `null` ones stay as they are.
+
+```json
+{ "title": "Christmas 2026 at Grandma's", "shared_with": ["ben", "carla"] }
+```
+
+| Field | Meaning |
+|---|---|
+| `title` | As for creation; it can't be emptied. |
+| `description` | As for creation. `""` removes the description. |
+| `shared_with` | Replaces the whole list. The server drops duplicates and the album owner's own handle, and sorts it. Every handle must name a member who exists (a revoked member's handle is accepted; that member has no working device). Anything else is 400 `invalid_request` with `details.field` `"shared_with"`. |
+
+**200** `{"group": <album>}`. **Errors:** 400; 401; 403 `forbidden` (not the album's owner
+or the archive's owner); 404.
+
+#### `PUT /api/v1/groups/{id}/memories/{memory_id}`
+
+Bearer auth, no body. Puts the memory into the album. Idempotent: if it is already in, nothing
+changes and the answer is the same. **200** `{"group": <album>}`. **Errors:** 401; 403
+`forbidden` (a member's memory that the caller didn't upload); 404.
+
+#### `DELETE /api/v1/groups/{id}/memories/{memory_id}`
+
+Bearer auth. Takes the memory out of the album; the memory itself stays in the archive.
+Idempotent: a memory that isn't in the album gives the same answer. **200**
+`{"group": <album>}`. **Errors:** 401; 403 `forbidden` (not the album's owner or the
+archive's owner); 404.
+
+### 3.11 Invite links (ADR 0023 §2)
+
+Feature `invites`. The owner invites a person from the admin page, or with `qmember admin
+invite <handle>` on the server. An invite is for one member and works once.
+
+- **The token:** `qmi_` followed by 43 base64url characters (32 bytes from `crypto/rand`). The
+  server stores only its SHA-256 and shows the token once, at creation, as a link and as a QR
+  code. It is valid for 7 days by default, at most 30. The owner can revoke an open invite;
+  revoking the member ends their open invites too.
+- **The link:** `<admin base>/invite/<token>`, for example
+  `http://dev.example.invalid:8781/invite/qmi_<43 characters>`. The admin base is the config's
+  `admin_base_url`, or else the admin plane's first listen address (`admin_listen` or
+  `--admin-listen`, with the port it bound), never a request's `Host` header. The server
+  refuses to mint an invite, and the admin page and the CLI say why, when that base's host is:
+  - a loopback address, `localhost` or a wildcard address: the invitee's phone would try to
+    reach itself;
+  - over plain `http://`, a host the app refuses (§1.2): a public IP address, or a name without
+    one of the private suffixes.
+
+#### `GET /invite/{token}`: the landing page
+
+On the admin plane, because the invitee's phone has to reach that plane for the API anyway.
+HTML for a person; the app never calls it. `GET` and `HEAD`; other methods get 405.
+
+- **An open invite: 200**, a page that names the invitee (their display name) and who invited
+  them, with:
+  - an **Open in Qmember** link to
+    `<scheme>://join?server=<admin base, percent-encoded>&invite=<token>`. The scheme is the
+    config's `invite_app_scheme`: `qmember-dev` by default during M1b, which the dev build
+    registers; `qmember` for production builds;
+  - a fallback: how to get the app, then open the link again on the phone; and the server
+    address to type, with a pairing code from the owner.
+- **Anything else: 404**, one friendly "this invite no longer works" page, the same for an
+  unknown, malformed, expired, used or revoked invite and for a revoked member.
+- Opening the page does not use the invite up; pairing does (§3.2).
+- Like every admin page: no script (`Content-Security-Policy`), `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`.
+  Rate-limited per client address: over the limit, 429 with `Retry-After` and a short page.
+  The token never reaches the access log (§2.7).
+
+**The app's part:** it receives `server` and `invite` from the deep link, applies the
+plain-HTTP rule of §1.2 to `server`, calls health (§3.1), and pairs with
+`{"invite": "<token>", "device_name": "…"}` (§3.2).
 
 ---
 
@@ -813,7 +1114,7 @@ milestone that builds it.
 | `GET /g/{slug}` | viewer | M2 | Groups; members re-evaluated, removed ones omitted (ADR 0007, 03-key-flows §(c)) |
 | `GET /m/{slug}/poster.jpg` | viewer | M2 | Derivatives (ADR 0006) |
 | `GET /s/{token}` and `/s/{token}/media`, `/original`, `/poster.jpg` | viewer | M2 | Share links (ADR 0020 §5) |
-| `POST /api/v1/groups`, `GET /api/v1/groups`, `/api/v1/groups/{id}` | admin | M2 | Groups (03-key-flows §(b)) |
+| Deleting a group, sealing and printing it, its link-state changes | admin | M2 | Groups (03-key-flows §(b)). The album endpoints themselves are §3.10 (M1b). |
 | `PATCH /api/v1/memories/{id}` | admin | M2 | Edit title, date and precision, people, place. A date change re-mints the slug until the first print (ADR 0003). |
 | `GET /api/v1/memories/{id}` | admin | M2 | Single memory, if needed |
 | `GET /api/v1/links/{slug}/qr.svg`, `/qr.png` | admin | M2 | The one QR encoder (ADR 0014). The `qr_url` that 03-key-flows §(a) lists in the finalise response is added to the memory object then. |
@@ -822,11 +1123,9 @@ milestone that builds it.
 | `GET /api/v1/app/apk` | admin | M2 | In-app APK updater: version, SHA-256, size (ADR 0021) |
 | `/api/v1/app/updates/…` | admin | M2 | Signed OTA manifests and assets (Expo Updates protocol, ADR 0021). The exact paths are fixed with the OTA work; this namespace is reserved for them. |
 | `/api/v1/auth…`, session cookies on `/api/v1` | admin | M2 | Browser upload page `/admin/upload` (ADR 0007, ADR 0008) |
-| `GET /invite/{token}`; an `invite` field on `POST /api/v1/devices/pair`; `GET /api/v1/me` | admin | M1b | Invite links and members (ADR 0023 §2–§3) |
-| The groups paths above, used as albums with `owner` and `shared_with`; per-member visibility on every `/api/v1` route | admin | M1b | Albums and visibility (ADR 0023 §4–§5). `/g/{slug}` and printing stay in M2. |
 
-Editing (`PATCH /api/v1/memories/{id}`) and the groups paths move up to M1b as well (ADR 0023
-§9).
+Editing (`PATCH /api/v1/memories/{id}`) moves up to M1b step 4 (ADR 0023 §9). Invite links,
+members, albums and the visibility rule (M1b steps 2 and 3) are specified in §3.8–§3.11.
 
 **Removal is not in the device API, now or later.** Removing and restoring a memory, link
 state changes, bulk removal by group or print batch, and device revocation are admin-UI
@@ -871,5 +1170,26 @@ keeping each one minimal:
     no-cache` and the sha256 as `ETag`. Normalised paths are served without a redirect, and
     emitted URLs use `/m/<canonical slug>`.
 12. qmember sets the security headers itself, so they also hold without Caddy.
-13. `title` is optional at finalise and defaults to `""`. `uploaded_by` is `"owner"` for
-    every v1 upload. `backed_up_at` is in the API now and always `null` until M3.
+13. `title` is optional at finalise and defaults to `""`. `uploaded_by` is the uploader's
+    member handle (`"owner"` for every M1 upload). `backed_up_at` is in the API now and always
+    `null` until M3.
+14. **Members (M1b):** each device keeps its own bearer token and belongs to one member. A
+    member's handle is immutable and never reused. Revoking a member revokes their devices
+    on the next request. `GET /api/v1/me` and `GET /api/v1/members` (active members) exist
+    for the app; managing members is admin-page work.
+15. **Invites:** `qmi_` tokens, stored hashed, single use also under concurrency, 7 days by
+    default and at most 30, revocable. They are redeemed on the pairing endpoint, with the
+    pairing rate limit and one 401 `invite_invalid` for every failure. The landing page is
+    on the admin plane. The link's address comes from `admin_base_url` or the admin listen
+    address, never from `Host`; loopback, wildcard and hosts the app would refuse over plain
+    HTTP are refused when the invite is made. The deep-link scheme is `invite_app_scheme`.
+16. **Visibility:** what a member can't see answers exactly like what doesn't exist (404).
+    `403 forbidden` is only for a visible album or memory that the caller may not change.
+17. **Albums are groups** with `owner` and `shared_with` (v1.x fields), the slug minted at
+    creation with that day's date. `PATCH` replaces `shared_with` as a whole; `PUT` and
+    `DELETE` of a membership are idempotent and answer with the album.
+18. **The same bytes from a second member:** 200 with the existing memory, and the member is
+    added to `also_uploaded_by` (ADR 0023 §6).
+19. **Plain HTTP to host names** (OPEN-QUESTIONS #28 (b)): only with a private suffix,
+    `.local`, `.lan`, `.home.arpa`, `.internal` or `.netbird.cloud`. The app enforces it; the
+    server refuses to mint invite links that break it.

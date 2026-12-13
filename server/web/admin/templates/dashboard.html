@@ -2,19 +2,99 @@
 {{define "content"}}
 <h1>Admin</h1>
 
+{{if .NewInvite}}
 <section>
-<h2>Pair a phone</h2>
+<h2>Invite for {{.NewInvite.Member}}</h2>
+<p>Send this link to {{.NewInvite.Member}}, or let them scan the code with the phone's camera. It works once, until {{.NewInvite.Expires}}. It is shown only now.</p>
+<p class="link">{{.NewInvite.Link}}</p>
+{{.NewInvite.QR}}
+<p class="muted">Whoever opens the link first gets in. If it went astray, revoke it below.</p>
+</section>
+{{end}}
+
+<section>
+<h2>Members</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>Handle</th><th>Name</th><th>Phones</th><th>Access</th></tr></thead>
+<tbody>
+{{range .Members}}
+<tr{{if .Revoked}} class="revoked"{{end}}>
+<td class="slug">{{.Handle}}{{if .Owner}} (owner){{end}}</td>
+<td>{{if .Revoked}}{{.DisplayName}}{{else}}<form method="post" action="/admin/members/{{.Handle}}/rename" class="inline">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="text" name="display_name" value="{{.DisplayName}}" maxlength="64" required aria-label="Display name of {{.Handle}}">
+<button type="submit" class="quiet">Rename</button>
+</form>{{end}}</td>
+<td>{{.Devices}}</td>
+<td>{{if .Revoked}}Revoked {{.RevokedAt}}{{else if .Owner}}<span class="muted">always</span>{{else}}<form method="post" action="/admin/members/{{.Handle}}/revoke">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<button type="submit" class="danger">Revoke</button>
+</form>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+<form method="post" action="/admin/members" class="row">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Handle (never changes)<input type="text" name="handle" required maxlength="32" pattern="[a-z][a-z0-9\-]{0,31}" placeholder="anna"></label>
+<label>Display name<input type="text" name="display_name" required maxlength="64" placeholder="Anna"></label>
+<button type="submit">Add member</button>
+</form>
+<p class="muted">Revoking a member revokes all of their phones and open invites. A handle is never used again.</p>
+</section>
+
+<section>
+<h2>Invite someone</h2>
+{{if .InviteProblem}}
+<p class="error">{{.InviteProblem}}</p>
+{{else}}
+<p>An invite link sets up the app on the invitee's phone. Invite links point to <code>{{.InviteBase}}</code>.</p>
+<form method="post" action="/admin/invites" class="row">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Member<select name="member">{{range .ActiveMembers}}<option value="{{.Handle}}">{{.DisplayName}} ({{.Handle}})</option>{{end}}</select></label>
+<label>Valid for (days)<input type="number" name="days" value="7" min="1" max="{{.MaxInviteDays}}" required></label>
+<button type="submit">Create invite</button>
+</form>
+{{end}}
+{{if .Invites}}
+<div class="scroll">
+<table>
+<thead><tr><th>Open invite for</th><th>Valid until</th><th></th></tr></thead>
+<tbody>
+{{range .Invites}}
+<tr>
+<td>{{.Member}}</td>
+<td>{{.Expires}}</td>
+<td><form method="post" action="/admin/invites/{{.ID}}/revoke">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<button type="submit" class="danger">Revoke</button>
+</form></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p class="muted">No invite is open.</p>
+{{end}}
+</section>
+
+<section>
+<h2>Pair a phone with a code</h2>
 {{if .NewCode}}
-<p>Type this code into the app's pairing screen:</p>
+<p>Type this code into the app's pairing screen. The phone will belong to {{.NewCodeMember}}.</p>
 <p class="code">{{.NewCode}}</p>
 <p class="muted">Valid until {{.NewCodeExpires}} (10 minutes), for one phone. Five wrong tries end it, and so does creating a new code. It is shown only now.</p>
 {{else if .Active}}
-<p>A pairing code is active until {{.Active.Expires}}, with {{.Active.AttemptsLeft}} of 5 tries left. It was shown once, when it was created. If you no longer have it, create a new one.</p>
+<p>A pairing code is active until {{.Active.Expires}}, for a phone of {{.Active.Member}}, with {{.Active.AttemptsLeft}} of 5 tries left. It was shown once, when it was created. If you no longer have it, create a new one.</p>
 {{else}}
 <p>No pairing code is active.</p>
 {{end}}
-<form method="post" action="/admin/pairing-code">
+<form method="post" action="/admin/pairing-code" class="row">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>For<select name="member">{{range .ActiveMembers}}<option value="{{.Handle}}">{{.DisplayName}} ({{.Handle}})</option>{{end}}</select></label>
 <button type="submit">{{if or .NewCode .Active}}Create a new pairing code{{else}}Create a pairing code{{end}}</button>
 </form>
 </section>
@@ -24,11 +104,12 @@
 {{if .Devices}}
 <div class="scroll">
 <table>
-<thead><tr><th>Name</th><th>Paired</th><th>Last seen</th><th>App</th><th>Access</th></tr></thead>
+<thead><tr><th>Name</th><th>Member</th><th>Paired</th><th>Last seen</th><th>App</th><th>Access</th></tr></thead>
 <tbody>
 {{range .Devices}}
 <tr{{if .Revoked}} class="revoked"{{end}}>
 <td>{{.Name}}</td>
+<td>{{.Member}}</td>
 <td>{{.PairedAt}}</td>
 <td>{{.LastSeen}}</td>
 <td class="ua">{{.UserAgent}}</td>

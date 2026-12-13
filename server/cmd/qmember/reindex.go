@@ -35,12 +35,13 @@ func cmdReindex(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		fmt.Fprintf(stderr, "qmember reindex: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "reindexed %d memories from their sidecars\n", res.Memories)
+	fmt.Fprintf(stdout, "reindexed %d memories and %d groups from their sidecars\n", res.Memories, res.Groups)
 	if res.SetAside != "" {
 		// The auth tables are not rebuildable (ADR 0005); they went with the old file.
-		fmt.Fprintf(stderr, "the old database could not be opened and was moved to %s.\n"+
-			"It holds the admin password and the paired devices: set the password again\n"+
-			"(qmember admin set-password) and pair every phone again.\n", res.SetAside)
+		fmt.Fprintf(stderr, "the old database was written by a newer qmember, or is corrupt, and was moved to %s.\n"+
+			"It holds the admin password, the members, the invites and the paired devices: set\n"+
+			"the password again (qmember admin set-password), create the members again and pair\n"+
+			"every phone again. Who uploaded what is in the sidecars and is not lost.\n", res.SetAside)
 	}
 	status := 0
 	for _, p := range res.Problems {

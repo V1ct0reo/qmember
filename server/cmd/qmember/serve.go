@@ -26,8 +26,9 @@ import (
 
 // serveFeatures are the api.md §2.5 features this build actually serves:
 // pairing (§3.2), tus uploads with finalise (§3.3, §3.4) and the memory list
-// (§3.5). A complete M1 server.
-var serveFeatures = []string{"pairing", "uploads", "memories"}
+// (§3.5), a complete M1 server; plus M1b's members (§3.8), albums with the
+// visibility rule (§3.9, §3.10) and invites (§3.11).
+var serveFeatures = []string{"pairing", "uploads", "memories", "invites", "members", "albums"}
 
 type boundListener struct {
 	plane string
@@ -183,6 +184,7 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			Features:   serveFeatures,
 			Log:        log,
 			Background: bgCtx,
+			AdminAddrs: boundAddrs(listeners, "admin"),
 		})
 		if err != nil {
 			closeAll()
@@ -284,6 +286,17 @@ func viewerLocator(ctx context.Context, root *dataroot.Root, viewerOnly bool, lo
 	}
 	return linkstate.Chain{Locators: []linkstate.Locator{linkstate.IndexLocator{Index: ro}, scan}, Log: log},
 		func() { ro.Close() }, nil
+}
+
+// boundAddrs are the addresses a plane actually bound (a :0 port resolved).
+func boundAddrs(bound []*boundListener, plane string) []string {
+	var out []string
+	for _, l := range bound {
+		if l.plane == plane {
+			out = append(out, l.ln.Addr().String())
+		}
+	}
+	return out
 }
 
 // viewerPort is the viewer's port for viewer_base_url: the first configured
