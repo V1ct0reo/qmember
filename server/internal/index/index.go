@@ -1,6 +1,8 @@
-// Package index is the SQLite index of the data root (ADR 0005): a cache of
-// the sidecars that `qmember reindex` rebuilds from them alone. It also
-// writes INDEX.csv (sidecar-schema §7).
+// Package index is the SQLite database of the data root (ADR 0005). Its
+// memories table is a cache of the sidecars that `qmember reindex` rebuilds
+// from them alone; it also writes INDEX.csv (sidecar-schema §7). The same
+// file holds the auth tables (migrations/0002_auth.sql, package auth), which
+// are not rebuildable: reindex never touches them.
 package index
 
 import (
@@ -87,6 +89,11 @@ func OpenReadOnly(ctx context.Context, r *dataroot.Root) (*Index, error) {
 
 // Close closes the database.
 func (ix *Index) Close() error { return ix.db.Close() }
+
+// DB returns the underlying database, for the tables other packages own (the
+// auth tables of package auth). It has one connection: a caller must not
+// start a query while it holds a transaction open.
+func (ix *Index) DB() *sql.DB { return ix.db }
 
 type migration struct {
 	version int
