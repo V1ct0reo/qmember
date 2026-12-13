@@ -105,6 +105,17 @@ only useful response") when gate/remove already existed.
   the slug, and the domain **name** is therefore a privacy decision (non-identifying —
   OPEN-QUESTIONS #1).
 
+> **Amendment 2026-12-13 (M1, the admin session page).** Two deviations from the *Admin*
+> bullet above, as built in `server/internal/admin/ui.go` and described in `server/README.md`.
+> (1) The cookie is `SameSite=Strict`, not `Lax`: stricter, and nothing in M1 needs the session
+> on a cross-site navigation. (2) It is `Secure`, with the `__Host-` prefix, **exactly when
+> the request arrived over TLS**. In development the admin plane speaks plain HTTP on a
+> private, fail-closed bind (ADR 0009, ADR 0022 §3–§4), and browsers refuse a `Secure` cookie
+> over plain HTTP to anything but `localhost`, so there it is not `Secure`; the overlay's
+> WireGuard (or `127.0.0.1`) is what protects it, and the page says when a connection is plain
+> HTTP. No forwarding header is trusted for the decision. The TLS-served admin listener this
+> ADR describes gets `HttpOnly; Secure; SameSite=Strict; Path=/`.
+
 ## Consequences
 
 - No public login form exists — **now true without exceptions** (the PIN POST is gone), so
