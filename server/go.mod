@@ -2,6 +2,8 @@ module github.com/V1ct0reo/qmember/server
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	github.com/BurntSushi/toml v1.6.0
 	golang.org/x/time v0.16.0
