@@ -10,8 +10,11 @@ if command -v gitleaks >/dev/null 2>&1; then
   exec gitleaks git "$ROOT" --pre-commit --staged --config "$ROOT/.gitleaks.toml" --redact --no-banner -v
 elif command -v docker >/dev/null 2>&1; then
   # The staged scan needs the index, so the repo is mounted read-write but nothing is changed.
-  exec docker run --rm -v "$ROOT":/repo -w /repo "$IMAGE" \
-    git /repo --pre-commit --staged --config /repo/.gitleaks.toml --redact --no-banner -v
+  # Both are mounted at their real paths: in a linked worktree (T3 threads, agents) `.git` is a
+  # file pointing into the main repository's git directory, which must be visible too.
+  COMMON=$(git rev-parse --path-format=absolute --git-common-dir)
+  exec docker run --rm -v "$ROOT":"$ROOT" -v "$COMMON":"$COMMON" -w "$ROOT" "$IMAGE" \
+    git "$ROOT" --pre-commit --staged --config "$ROOT/.gitleaks.toml" --redact --no-banner -v
 else
   echo "pre-commit: neither gitleaks nor docker found; refusing to commit unscanned changes." >&2
   echo "Install gitleaks (https://github.com/gitleaks/gitleaks) or docker, or use --no-verify knowingly." >&2
