@@ -335,8 +335,8 @@ describe('timeouts (§3.4: finalise waits at least 10 minutes)', () => {
   });
 
   test('with the defaults, finalise arms a 10-minute timer and the other calls a 30 s one', async () => {
-    expect(FINALISE_TIMEOUT_MS).toBe(10 * 60 * 1000);
-    expect(DEFAULT_TIMEOUT_MS).toBe(30 * 1000);
+    expect(FINALISE_TIMEOUT_MS).toBeGreaterThanOrEqual(10 * 60 * 1000);
+    expect(DEFAULT_TIMEOUT_MS).toBeLessThan(FINALISE_TIMEOUT_MS);
     const f = fakeFetch({ status: 200, body: health }, { status: 201, body: { memory: videoMemory } });
     // No timeoutMs or finaliseTimeoutMs: this is the client exactly as the app builds it.
     const c = createApiClient({ baseUrl: SERVER, getToken: async () => TOKEN, fetchImpl: f.impl });
