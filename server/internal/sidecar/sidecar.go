@@ -163,13 +163,10 @@ func (m Memory) MarshalJSON() ([]byte, error) {
 	if a.Groups == nil {
 		a.Groups = []string{}
 	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(a); err != nil {
+	out, err := marshalNoEscape(a)
+	if err != nil {
 		return nil, err
 	}
-	out := bytes.TrimRight(buf.Bytes(), "\n")
 	if len(m.Extra) == 0 {
 		return out, nil
 	}
@@ -182,7 +179,10 @@ func (m Memory) MarshalJSON() ([]byte, error) {
 	sort.Strings(keys)
 	out = out[:len(out)-1] // drop the closing brace
 	for _, k := range keys {
-		kb, _ := json.Marshal(k)
+		kb, err := marshalNoEscape(k)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, ',')
 		out = append(out, kb...)
 		out = append(out, ':')
@@ -191,10 +191,23 @@ func (m Memory) MarshalJSON() ([]byte, error) {
 	return append(out, '}'), nil
 }
 
+// marshalNoEscape is json.Marshal without HTML escaping: & < > stay literal,
+// so a title like "Tom & Jerry" reads as written in any text editor.
+func marshalNoEscape(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+}
+
 // Encode returns the sidecar as written to disk: UTF-8, 2-space indent, LF line
-// endings, a final newline, no BOM.
+// endings, a final newline, no BOM, and no HTML escaping (json.Marshal would
+// re-escape & < > in MarshalJSON's output as \u0026, \u003c, \u003e).
 func Encode(m *Memory) ([]byte, error) {
-	raw, err := json.Marshal(m)
+	raw, err := marshalNoEscape(m)
 	if err != nil {
 		return nil, err
 	}
