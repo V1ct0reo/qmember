@@ -110,20 +110,15 @@ func memoryDir(t *testing.T, in *Ingester) string {
 // the original in its directory, no memory.json.
 func TestUndoFails(t *testing.T) {
 	testmedia.Require(t)
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores the directory permission this test relies on")
-	}
 	ctx := context.Background()
 	in := newIngester(t)
 	req, sha := incomingClip(t, in, "upload-1")
-	incoming := in.Root.Abs(dataroot.IncomingDir)
-	t.Cleanup(func() { os.Chmod(incoming, dataroot.DirMode) })
 	in.SetFailpoint(func(step string) error {
 		if step != StepSyncSidecar {
 			return nil
 		}
-		// No way back into var/incoming/.
-		if err := os.Chmod(incoming, 0o550); err != nil {
+		// The way back is blocked: a directory where the file was.
+		if err := os.Mkdir(req, dataroot.DirMode); err != nil {
 			t.Fatal(err)
 		}
 		return fmt.Errorf("fsync dir: %w", syscall.EIO)
@@ -132,10 +127,7 @@ func TestUndoFails(t *testing.T) {
 	if !errors.Is(err, ErrUploadConsumed) || !errors.Is(err, syscall.EIO) {
 		t.Fatalf("err = %v, want ErrUploadConsumed and the cause", err)
 	}
-	if err := os.Chmod(incoming, dataroot.DirMode); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(req); !errors.Is(err, os.ErrNotExist) {
+	if fi, err := os.Stat(req); err != nil || !fi.IsDir() {
 		t.Fatalf("the upload is back after all: %v", err)
 	}
 	dir := memoryDir(t, in)
