@@ -48,11 +48,11 @@ the sidecar exists, the media file is complete.
 | `sha256` | string | ✔ | SHA-256 of the original, 64 lowercase hex characters. The client declares it at upload, the server verifies it at finalise (ADR 0008). |
 | `original_file` | string | ✔ | Path of the master, relative to the data root, e.g. `"media/2026/12/01M9NB4PXRV8N2QK4R7T1W9XAB/original.mp4"`. Always in this sidecar's own directory and always named `original.<ext>`. The extension is **server-derived from ffprobe** (§1.2), never from the client filename (content-type hardening, ADR 0006). |
 | `original_filename` | string | – | The client's filename, kept as metadata only. Never used to derive extension or Content-Type. |
-| `kind` | string | ✔ | `"video"` or `"audio"`, probed and whitelisted (§1.2). |
+| `kind` | string | ✔ | `"video"`, `"audio"`, `"image"` or `"document"`, probed and whitelisted (§1.2). `image` and `document` are v1.x additions (ADR 0024). |
 | `content_type` | string | ✔ | The MIME type the original is served with, from the probe (§1.2), e.g. `"video/mp4"`. Never from the client. |
-| `probed_container` | string | ✔ | `<container>/<video codec>/<audio codec>`. The container is its whitelist name (§1.2); the codecs are ffprobe's `codec_name` of the first video stream (cover art excluded) and the first audio stream; `none` stands for an absent stream. Examples: `"mp4/hevc/aac"`, `"mp4/none/aac"`. For humans, and as input to the transcode decision (ADR 0006). |
+| `probed_container` | string | ✔ | `<container>/<video codec>/<audio codec>`; for images and documents `<format>/<codec or none>/none`, e.g. `"jpeg/mjpeg/none"`, `"pdf/none/none"` (§1.2). The container is its whitelist name (§1.2); the codecs are ffprobe's `codec_name` of the first video stream (cover art excluded) and the first audio stream; `none` stands for an absent stream. Examples: `"mp4/hevc/aac"`, `"mp4/none/aac"`. For humans, and as input to the transcode decision (ADR 0006). |
 | `size_bytes` | integer | ✔ | Size of the original in bytes. |
-| `duration_seconds` | number | – | From ffprobe (`format.duration`). |
+| `duration_seconds` | number | – | From ffprobe (`format.duration`). Never set for images and documents. |
 | `title` | string | ✔ | Human title. Plain text; HTML is never interpreted. May be `""` (untitled); pages then show the date instead. |
 | `note` | string | – | Free-text context for the viewer page. Plain text. |
 | `recorded_at` | string or null | ✔ | When the memory happened: ISO-8601 **with the UTC offset the client supplied**, written as `YYYY-MM-DDTHH:MM:SS±HH:MM`. For approximate dates, the earliest plausible instant (e.g. `1987-12-01T00:00:00+01:00` for "Christmas 1987"). `null` exactly when `recorded_at_precision` is `"unknown"`. |
@@ -88,9 +88,9 @@ date, and the sidecar is authoritative.
 
 ### 1.2 Probe-derived fields: the type whitelist (ADR 0006 §3)
 
-At finalise, the server runs ffprobe on the assembled upload and decides everything
-type-related from its output. The client's filename and any type the client declares are
-ignored.
+At finalise, the server first reads the start of the assembled upload (the signature
+table below), then runs ffprobe, and decides everything type-related from the bytes. The
+client's filename and any type the client declares are ignored.
 
 - **`kind`:** `video` if the file has at least one video stream that is not cover art
   (`disposition.attached_pic` is 0); otherwise `audio` if it has at least one audio stream;
@@ -111,6 +111,26 @@ included. A file ffprobe can't identify at all is rejected as `unrecognised`. Th
 cannot occur, because cover art doesn't count as video. A whitelisted container whose codecs
 a browser can't play (HEVC, AMR, …) is still accepted: making it playable is the web copy's
 job (ADR 0006 §4).
+
+**Photos and documents** (v1.x, ADR 0024). The signature check runs **before** ffprobe,
+because ffprobe reports a HEIC or AVIF photo as `mov,mp4,…` and can't read PDFs at all.
+
+| Detected by | Condition | `kind` | File, `content_type` | `probed_container` | Inline (§4.5 of api.md) |
+|---|---|---|---|---|---|
+| Signature | starts with `%PDF-` | `document` | `original.pdf`, `application/pdf` | `pdf/none/none` | yes |
+| Signature | a ZIP whose `mimetype` entry names an OpenDocument text, spreadsheet or presentation | `document` | `original.odt` / `.ods` / `.odp`, `application/vnd.oasis.opendocument.text` / `.spreadsheet` / `.presentation` | `odt/none/none` etc. | no |
+| Signature | a ZIP with `[Content_Types].xml` and `word/document.xml`, `xl/workbook.xml` or `ppt/presentation.xml` | `document` | `original.docx` / `.xlsx` / `.pptx`, the Office Open XML type | `docx/none/none` etc. | no |
+| Signature | any other ZIP | rejected, `container_not_allowed` | | | |
+| Signature | ISO-BMFF `ftyp` with major or compatible brand `heic`, `heix`, `heim`, `heis`, `mif1` or `msf1` (and no AVIF brand) | `image` | `original.heic`, `image/heic` | `heif/none/none` | no |
+| Signature | ISO-BMFF `ftyp` with brand `avif` or `avis` | `image` | `original.avif`, `image/avif` | `avif/none/none` | yes |
+| Signature | at most 16 MiB, valid UTF-8, no NUL and no control character but tab, LF, CR and FF | `document` | `original.txt`, `text/plain; charset=utf-8` | `txt/none/none` | yes |
+| ffprobe | `format_name` `jpeg_pipe` or `image2` with codec `mjpeg` | `image` | `original.jpg`, `image/jpeg` | `jpeg/mjpeg/none` | yes |
+| ffprobe | `png_pipe` with `png` | `image` | `original.png`, `image/png` | `png/png/none` | yes |
+| ffprobe | `webp_pipe` with `webp` | `image` | `original.webp`, `image/webp` | `webp/webp/none` | yes |
+| ffprobe | `gif` with `gif` | `image` | `original.gif`, `image/gif` | `gif/gif/none` | yes |
+
+Any other image format ffprobe recognises (BMP, TIFF, SVG, …) is rejected with
+`container_not_allowed`. An image or document memory has no `duration_seconds`.
 
 ### 1.3 Visibility rule
 
@@ -281,14 +301,16 @@ disposable by design and live in SQLite only.
   rendered at year precision; an unknown `kind` is offered as a download only. (Reader
   rule, clarified 2026-12-13 without changing the format: a sidecar whose `kind` is `video`
   or `audio` but whose `content_type` is not on the §1.2 whitelist for that kind is treated
-  as unreadable, so its link resolves as broken, never as playable.)
+  as unreadable, so its link resolves as broken, never as playable. The same holds for
+  `image` and `document` from v1.x on: their `content_type` must be on §1.2's table.)
 - Anything else is breaking: removing or renaming a field, or changing a field's type,
   meaning or path base. A breaking change mints `qmember/memory/v2`. Servers that write v2
   must keep **reading** v1 forever, and `qmember reindex` must accept a tree containing both.
   There is no in-place sidecar rewrite ritual — coexistence is the design.
 - **v1.x additions so far** (2026-12-13, M1b, ADR 0023): `also_uploaded_by` in
   `memory.json`; `owner` and `shared_with` in `group.json`. `uploaded_by` names a member's
-  handle, the meaning it was reserved for.
+  handle, the meaning it was reserved for. (2026-12-21, ADR 0024): the `kind` values `image`
+  and `document`, with their rows in §1.2.
 
 ## 5. What is deliberately NOT in the sidecar
 

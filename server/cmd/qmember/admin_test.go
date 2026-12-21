@@ -125,7 +125,7 @@ func TestAdminCLIWithRunningServer(t *testing.T) {
 	var health struct {
 		Features []string `json:"features"`
 	}
-	if resp.StatusCode != 200 || json.Unmarshal(b, &health) != nil || strings.Join(health.Features, ",") != "pairing,uploads,memories,invites,members,albums" {
+	if resp.StatusCode != 200 || json.Unmarshal(b, &health) != nil || strings.Join(health.Features, ",") != "pairing,uploads,memories,invites,members,albums,images,documents" {
 		t.Fatalf("health = %d %s", resp.StatusCode, b)
 	}
 

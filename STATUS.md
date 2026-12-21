@@ -1,5 +1,55 @@
 # Qmember — Status
 
+## 2026-12-21 — Photos and documents (ADR 0024); a UX study
+
+**Owner direction (2026-12-21):** memories may be audio, video, photos **or other documents**.
+That decides OPEN-QUESTIONS #22, against its recommendation (a). ADR 0024 records it.
+
+**Branch `m1b/media-kinds`:**
+- **Docs first.** ADR 0024; `sidecar-schema.md` §1.2 gets the photo and document rows;
+  `api.md` §2.5, §3.4, §3.6, §3.7 and §4.5 change; OPEN-QUESTIONS #22 is decided and #29
+  (location data in photos before the viewer is public) is new.
+- **Server.**
+  - The type gate checks the file's signature before ffprobe. That covers PDF, OpenDocument
+    and Office Open XML (by their ZIP entries), HEIC and AVIF (by the `ftyp` brand, which
+    ffprobe would report as MP4), and plain UTF-8 text. ffprobe confirms JPEG, PNG, WebP and
+    GIF.
+  - New kinds `image` and `document`. Each type is inline (JPEG, PNG, WebP, GIF, AVIF, PDF,
+    text) or download-only (HEIC, office files).
+  - The viewer page shows an `<img>`, an "Open the document" link, or the format's name and
+    the download.
+  - `/health` lists `images` and `documents`.
+- **App.**
+  - "Take a photo" uses the camera app and saves to Pictures/Qmember. "Choose a photo" uses
+    the Photo Picker. "Choose a document" uses the Storage Access Framework. All three appear
+    only when the server lists the features.
+  - The player shows photos with `Image`, opens documents in the browser, and offers the
+    download for the rest. The library labels each memory video, audio, photo or document.
+  - No new permission and no new dependency.
+- **Checked:**
+  - server tests with real ffmpeg, including signature tests and an import of every image
+    format; a mutation check showed the import test fails when the signature check is off;
+  - `go vet`;
+  - Jest (346 tests), `tsc`, the dependency allowlist;
+  - the contract test, now 12 tests. The new one uploads a JPEG and a PDF through the API
+    and fetches them from the viewer, and `qmember verify` passes on the result.
+- **Not checked:** HEIC and AVIF from a real phone (only synthetic `ftyp` boxes); whether the
+  Photo Picker really strips location data (OPEN-QUESTIONS #29); `staticcheck` and
+  `govulncheck` (not installed on this box; CI runs them).
+
+**UX study** (not in the repo): three independent design directions (Claude Sonnet, Opus
+and Fable) answer the same ten stories as clickable phone mocks with a design language each.
+They live in the owner's artifact folder (`qmember-ux-studie`), with a gallery to compare
+them story by story. The brief deliberately freed them from the current UI and flows.
+
+### Next actions
+
+1. **Owner:** try photos and documents on a phone against the dev server, and look through
+   the UX study; pick a direction (or parts of several) for the real frontend.
+2. M1b step 4: thumbnails (now for photos and PDFs too), editing title, note and date,
+   sorting and grouping.
+3. Before M3: OPEN-QUESTIONS #29, a web copy of each photo without location data.
+
 ## 2026-12-14 — M1b steps 1–3: native uploads, members and invites, shared albums
 
 Built on a Windows machine (WSL for the server, an Android 16 emulator for the app).

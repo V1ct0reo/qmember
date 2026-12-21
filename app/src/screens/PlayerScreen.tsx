@@ -1,15 +1,19 @@
-// Plays a memory through the viewer plane: viewer_base_url + paths.media, with no
+// Plays or shows a memory through the viewer plane: viewer_base_url + paths.media, with no
 // Authorization header (api.md §3.7). The players use HTTP range requests for seeking.
+// Photos are shown with React Native's Image; documents open in the phone's browser, the
+// way a printed code opens them; HEIC photos and office files are downloads (ADR 0024).
 
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Linking, StyleSheet, View } from 'react-native';
 
 import {
   displayTitle,
   formatDuration,
   formatRecordedDate,
   isActive,
+  kindLabel,
   playbackKind,
   resolveViewerUrl,
   type Memory,
@@ -45,9 +49,48 @@ function AudioPlayback({ url }: { url: string }) {
   );
 }
 
+function PhotoView({ url, title }: { url: string; title: string }) {
+  const [failed, setFailed] = useState(false);
+  const [ratio, setRatio] = useState(4 / 3);
+  if (failed) {
+    return <ErrorText>The photo could not be loaded. Try opening it in the browser below.</ErrorText>;
+  }
+  return (
+    <Image
+      source={{ uri: url }}
+      accessibilityLabel={title}
+      style={[local.photo, { aspectRatio: ratio }]}
+      resizeMode="contain"
+      onLoad={(e) => {
+        const { width, height } = e.nativeEvent.source;
+        if (width > 0 && height > 0) setRatio(Math.max(0.5, Math.min(2, width / height)));
+      }}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+function OpenInBrowser({ url, title }: { url: string; title: string }) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <Button
+        title={title}
+        kind="secondary"
+        onPress={() => {
+          setError(null);
+          Linking.openURL(url).catch(() => setError('No app on this phone can open it.'));
+        }}
+      />
+      {error !== null && <ErrorText>{error}</ErrorText>}
+    </>
+  );
+}
+
 function Details({ memory }: { memory: Memory }) {
   return (
     <>
+      <KeyValue label="Kind" value={kindLabel(memory) ?? memory.kind} />
       <KeyValue label="Date" value={formatRecordedDate(memory)} />
       {memory.duration_seconds !== undefined && (
         <KeyValue label="Duration" value={formatDuration(memory.duration_seconds)} />
@@ -96,12 +139,14 @@ export function PlayerScreen({ route, navigation }: ScreenProps<'Player'>) {
   }
 
   let url: string | null = null;
+  let original: string | null = null;
   let problem: string | null = null;
   if (app.viewerBaseUrl === null || app.serverOrigin === null) {
     problem = 'The viewer address is not known yet. Go back and pull down to refresh.';
   } else {
     try {
       url = resolveViewerUrl(app.viewerBaseUrl, memory.paths.media, app.serverOrigin, URL_POLICY);
+      original = resolveViewerUrl(app.viewerBaseUrl, memory.paths.original, app.serverOrigin, URL_POLICY);
     } catch (e) {
       problem = describeError(e);
     }
@@ -111,8 +156,17 @@ export function PlayerScreen({ route, navigation }: ScreenProps<'Player'>) {
     <Screen>
       <Heading>{title}</Heading>
       {problem !== null && <ErrorText>{problem}</ErrorText>}
-      {url !== null && (kind === 'video' ? <VideoPlayback url={url} /> : <AudioPlayback url={url} />)}
-      <Muted>Plays from the server&apos;s viewer address, like a printed code does.</Muted>
+      {url !== null && kind === 'video' && <VideoPlayback url={url} />}
+      {url !== null && kind === 'audio' && <AudioPlayback url={url} />}
+      {url !== null && kind === 'image' && <PhotoView url={url} title={title} />}
+      {url !== null && kind === 'document' && <OpenInBrowser url={url} title="Open the document" />}
+      {kind === 'download' && (
+        <Body>This file is archived as it is. Phones and browsers may not show it here; download it to open it.</Body>
+      )}
+      {original !== null && (kind === 'image' || kind === 'document' || kind === 'download') && (
+        <OpenInBrowser url={original} title="Download the original" />
+      )}
+      <Muted>Opens from the server&apos;s viewer address, like a printed code does.</Muted>
       <Details memory={memory} />
     </Screen>
   );
@@ -121,4 +175,5 @@ export function PlayerScreen({ route, navigation }: ScreenProps<'Player'>) {
 const local = StyleSheet.create({
   video: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000' },
   audio: { gap: 12 },
+  photo: { width: '100%', backgroundColor: '#111', borderRadius: 4 },
 });

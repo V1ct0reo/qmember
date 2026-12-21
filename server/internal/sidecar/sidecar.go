@@ -29,28 +29,53 @@ const FileName = "memory.json"
 // never "Z" (sidecar-schema §1, api.md §2.1).
 const TimeLayout = "2006-01-02T15:04:05-07:00"
 
-// Kinds.
+// Kinds. image and document are v1.x additions (ADR 0024).
 const (
-	KindVideo = "video"
-	KindAudio = "audio"
+	KindVideo    = "video"
+	KindAudio    = "audio"
+	KindImage    = "image"
+	KindDocument = "document"
 )
 
 // contentTypes is the content_type column of the type whitelist
-// (sidecar-schema §1.2), per kind.
+// (sidecar-schema §1.2), per kind. The value says whether the type is
+// inline: handed to a browser under its own name to play or show. HEIC and
+// office files are archived and offered as downloads only (ADR 0024 §4).
 var contentTypes = map[string]map[string]bool{
 	KindVideo: {"video/mp4": true, "video/webm": true, "video/ogg": true},
 	KindAudio: {"audio/mp4": true, "audio/webm": true, "audio/mpeg": true, "audio/wav": true, "audio/flac": true, "audio/ogg": true},
+	KindImage: {"image/jpeg": true, "image/png": true, "image/webp": true, "image/gif": true, "image/avif": true, "image/heic": false},
+	KindDocument: {
+		"application/pdf":                                                           true,
+		"text/plain; charset=utf-8":                                                 true,
+		"application/vnd.oasis.opendocument.text":                                   false,
+		"application/vnd.oasis.opendocument.spreadsheet":                            false,
+		"application/vnd.oasis.opendocument.presentation":                           false,
+		"application/vnd.openxmlformats-officedocument.wordprocessingml.document":   false,
+		"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":         false,
+		"application/vnd.openxmlformats-officedocument.presentationml.presentation": false,
+	},
 }
 
 // WhitelistedType reports whether contentType is on the type whitelist for
-// kind (sidecar-schema §1.2). It is false for every kind but video and audio.
-func WhitelistedType(kind, contentType string) bool { return contentTypes[kind][contentType] }
+// kind (sidecar-schema §1.2). It is false for every kind this version
+// doesn't know.
+func WhitelistedType(kind, contentType string) bool {
+	_, ok := contentTypes[kind][contentType]
+	return ok
+}
 
-// Inline reports whether the original may be handed to a browser to play:
-// its kind is video or audio and its content_type is on that kind's
-// whitelist. Any other memory (a kind this version doesn't know) is offered
-// as a download only (sidecar-schema §4).
-func (m *Memory) Inline() bool { return WhitelistedType(m.Kind, m.ContentType) }
+// KnownKind reports whether kind is one this version writes and checks.
+func KnownKind(kind string) bool {
+	_, ok := contentTypes[kind]
+	return ok
+}
+
+// Inline reports whether the original may be handed to a browser to play or
+// show: its kind and content_type are a whitelist row marked inline. Any
+// other memory (a kind this version doesn't know, a HEIC photo, an office
+// file) is offered as a download only (sidecar-schema §1.2, §4).
+func (m *Memory) Inline() bool { return contentTypes[m.Kind][m.ContentType] }
 
 // Link states (sidecar-schema §1.4). Any other value is treated as removed.
 const (
@@ -260,7 +285,7 @@ var (
 
 // Validate checks the invariants every v1 reader relies on. It accepts
 // unknown values of extensible enums (kind, link_state.state, precision); a
-// video or audio memory must carry a whitelisted content_type.
+// memory of a known kind must carry a content_type whitelisted for it.
 func (m *Memory) Validate() error {
 	fail := func(format string, a ...any) error {
 		return fmt.Errorf("sidecar %s: %s", m.ID, fmt.Sprintf(format, a...))
@@ -286,7 +311,7 @@ func (m *Memory) Validate() error {
 	if m.Kind == "" || m.ContentType == "" || m.ProbedContainer == "" {
 		return fail("kind, content_type and probed_container are required")
 	}
-	if (m.Kind == KindVideo || m.Kind == KindAudio) && !WhitelistedType(m.Kind, m.ContentType) {
+	if KnownKind(m.Kind) && !WhitelistedType(m.Kind, m.ContentType) {
 		// The probe only ever writes whitelisted types (sidecar-schema §1.2);
 		// anything else was not written by the type gate.
 		return fail("content_type %q is not on the %s whitelist", m.ContentType, m.Kind)

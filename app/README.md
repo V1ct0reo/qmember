@@ -5,9 +5,11 @@ React Native and Expo (TypeScript), as decided in
 nothing with the Go server except the HTTP contract in
 [`docs/architecture/api.md`](../docs/architecture/api.md).
 
-**Status: M1b steps 1–3.** The app connects to a server and pairs with a typed code or an
-invite link, lists the memories this member can see and plays one. It records video (with
-the phone's camera app) and audio, picks existing files, and uploads them through the native
+**Status: M1b steps 1–3, plus photos and documents (ADR 0024).** The app connects to a
+server and pairs with a typed code or an invite link, lists the memories this member can see
+and plays or shows one. It records video and takes photos (with the phone's camera app),
+records audio, picks existing videos, audio files, photos and documents (PDF, plain text,
+OpenDocument, Office Open XML), and uploads them through the native
 upload module: resumable, in the background, Wi-Fi by default with a per-item mobile-data
 override. Members create albums, share them with other members and put their own uploads in
 (ADR 0023).
@@ -253,10 +255,10 @@ over-the-air update must never break a transfer half-way (ADR 0021).
   - `Scheduling.kt`: a user-initiated data transfer job on Android 14+, WorkManager with a
     `dataSync` foreground service on Android 10 to 13; network type unmetered unless an
     item allows mobile data (ADR 0016); one progress notification without names or hosts.
-  - `QmemberUploadModule.kt`: the JS functions, the pickers (Photo Picker for videos, the
-    Storage Access Framework for audio, both with a persistable read grant), video recording
-    through the camera app into Movies/Qmember, and moving an `expo-audio` recording into
-    Recordings/Qmember.
+  - `QmemberUploadModule.kt`: the JS functions, the pickers (Photo Picker for videos and
+    photos, the Storage Access Framework for audio and documents, all with a persistable read
+    grant), video recording and photos through the camera app into Movies/Qmember and
+    Pictures/Qmember, and moving an `expo-audio` recording into Recordings/Qmember.
 - **Tests:** `TusApiTest.kt` checks that a stopped run and a stalled socket write both end
   the PATCH; `OriginsTest.kt` checks the plain-HTTP rule; `UploadEngineTest.kt` runs the engine and the tus client
   against a fake server (MockWebServer): resume after a dropped connection and after a

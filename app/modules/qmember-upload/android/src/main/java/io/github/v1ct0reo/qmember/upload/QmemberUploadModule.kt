@@ -28,10 +28,11 @@ import java.util.UUID
  * The native upload module (ADR 0021). The TypeScript interface is
  * `modules/qmember-upload/src/QmemberUpload.types.ts`.
  *
- * - Pickers: the Photo Picker (videos) or the Storage Access Framework (audio), with a
- *   persistable read permission; no storage permission and no copy into the cache.
- * - Recording: video through the phone's own camera app, straight into the shared Movies
- *   folder; audio is recorded by expo-audio in JS and moved here into the Music folder, so
+ * - Pickers: the Photo Picker (videos, photos) or the Storage Access Framework (audio,
+ *   documents), with a persistable read permission; no storage permission and no copy into
+ *   the cache.
+ * - Recording: video and photos through the phone's own camera app, straight into the shared
+ *   Movies or Pictures folder; audio is recorded by expo-audio in JS and moved here into the Music folder, so
  *   the local copy outlives the app's cache.
  * - The queue: UploadDatabase; the transfer: UploadEngine, run by UploadJobService (Android
  *   14+) or UploadWorker (Android 10 to 13).
@@ -86,52 +87,29 @@ class QmemberUploadModule : Module() {
     AsyncFunction("pickFile") { kind: String, promise: Promise ->
       val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject(CodedException("ERR_NO_ACTIVITY", "No activity", null))
       if (pending != null) return@AsyncFunction promise.reject(CodedException("ERR_BUSY", "A picker is already open", null))
-      val intent = if (kind == "video" && photoPickerAvailable()) {
-        Intent(MediaStore.ACTION_PICK_IMAGES).setType("video/*")
+      val intent = if ((kind == "video" || kind == "image") && photoPickerAvailable()) {
+        Intent(MediaStore.ACTION_PICK_IMAGES).setType(if (kind == "video") "video/*" else "image/*")
       } else {
         Intent(Intent.ACTION_OPEN_DOCUMENT)
           .addCategory(Intent.CATEGORY_OPENABLE)
-          .setType(if (kind == "video") "video/*" else "audio/*")
+          .apply {
+            when (kind) {
+              "video" -> setType("video/*")
+              "image" -> setType("image/*")
+              // The server decides from the bytes (ADR 0024); this only narrows the list.
+              "document" -> setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, DOCUMENT_TYPES)
+              else -> setType("audio/*")
+            }
+          }
           .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
       }
       pending = REQ_PICK to promise
       activity.startActivityForResult(intent, REQ_PICK)
     }
 
-    AsyncFunction("recordVideo") { promise: Promise ->
-      val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject(CodedException("ERR_NO_ACTIVITY", "No activity", null))
-      if (pending != null) return@AsyncFunction promise.reject(CodedException("ERR_BUSY", "The camera is already open", null))
-      val ctx = context
-      val name = "Qmember_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date()) + ".mp4"
-      val values = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-        put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-        put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/Qmember")
-      }
-      val uri = ctx.contentResolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-        ?: return@AsyncFunction promise.reject(CodedException("ERR_STORAGE", "Could not create the video file", null))
-      val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
-        .putExtra(MediaStore.EXTRA_OUTPUT, uri)
-        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      // Started directly: since Android 11, resolveActivity() can't see the camera app without
-      // a <queries> entry, and the start itself says whether there is one.
-      recordingUri = uri
-      recordingStartedMs = System.currentTimeMillis()
-      pending = REQ_RECORD to promise
-      try {
-        activity.startActivityForResult(intent, REQ_RECORD)
-      } catch (e: android.content.ActivityNotFoundException) {
-        pending = null
-        recordingUri = null
-        ctx.contentResolver.delete(uri, null, null)
-        promise.reject(CodedException("ERR_NO_CAMERA", "No camera app on this phone", e))
-      } catch (e: SecurityException) {
-        pending = null
-        recordingUri = null
-        ctx.contentResolver.delete(uri, null, null)
-        promise.reject(CodedException("ERR_CAMERA_PERMISSION", "Camera permission is needed", e))
-      }
-    }
+    AsyncFunction("recordVideo") { promise: Promise -> capture(promise, photo = false) }
+
+    AsyncFunction("takePhoto") { promise: Promise -> capture(promise, photo = true) }
 
     AsyncFunction("importRecording") { fileUri: String, recordedAt: String?, promise: Promise ->
       // An expo-audio recording in the app's cache: move it into the shared Music folder.
@@ -288,6 +266,50 @@ class QmemberUploadModule : Module() {
     }
   }
 
+  /**
+   * Records a video or takes a photo with the phone's own camera app, straight into the shared
+   * Movies/Qmember or Pictures/Qmember folder: the phone keeps its own copy (ADR 0021, ADR 0024).
+   */
+  private fun capture(promise: Promise, photo: Boolean) {
+    val activity = appContext.currentActivity ?: return promise.reject(CodedException("ERR_NO_ACTIVITY", "No activity", null))
+    if (pending != null) return promise.reject(CodedException("ERR_BUSY", "The camera is already open", null))
+    val ctx = context
+    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
+    val values = ContentValues().apply {
+      put(MediaStore.MediaColumns.DISPLAY_NAME, "Qmember_" + stamp + if (photo) ".jpg" else ".mp4")
+      put(MediaStore.MediaColumns.MIME_TYPE, if (photo) "image/jpeg" else "video/mp4")
+      put(MediaStore.MediaColumns.RELATIVE_PATH, if (photo) "Pictures/Qmember" else "Movies/Qmember")
+    }
+    val collection = if (photo) {
+      MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    } else {
+      MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    }
+    val uri = ctx.contentResolver.insert(collection, values)
+      ?: return promise.reject(CodedException("ERR_STORAGE", "Could not create the file", null))
+    val intent = Intent(if (photo) MediaStore.ACTION_IMAGE_CAPTURE else MediaStore.ACTION_VIDEO_CAPTURE)
+      .putExtra(MediaStore.EXTRA_OUTPUT, uri)
+      .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // Started directly: since Android 11, resolveActivity() can't see the camera app without
+    // a <queries> entry, and the start itself says whether there is one.
+    recordingUri = uri
+    recordingStartedMs = System.currentTimeMillis()
+    pending = REQ_RECORD to promise
+    try {
+      activity.startActivityForResult(intent, REQ_RECORD)
+    } catch (e: android.content.ActivityNotFoundException) {
+      pending = null
+      recordingUri = null
+      ctx.contentResolver.delete(uri, null, null)
+      promise.reject(CodedException("ERR_NO_CAMERA", "No camera app on this phone", e))
+    } catch (e: SecurityException) {
+      pending = null
+      recordingUri = null
+      ctx.contentResolver.delete(uri, null, null)
+      promise.reject(CodedException("ERR_CAMERA_PERMISSION", "Camera permission is needed", e))
+    }
+  }
+
   private fun photoPickerAvailable(): Boolean =
     Build.VERSION.SDK_INT >= 33 || (Build.VERSION.SDK_INT >= 30 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2)
 
@@ -376,6 +398,18 @@ class QmemberUploadModule : Module() {
   companion object {
     private const val REQ_PICK = 0x5155
     private const val REQ_RECORD = 0x5156
+
+    /** The document picker's types (ADR 0024): PDF, plain text, OpenDocument, Office Open XML. */
+    private val DOCUMENT_TYPES = arrayOf(
+      "application/pdf",
+      "text/plain",
+      "application/vnd.oasis.opendocument.text",
+      "application/vnd.oasis.opendocument.spreadsheet",
+      "application/vnd.oasis.opendocument.presentation",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    )
   }
 }
 

@@ -81,6 +81,8 @@ ffmpeg -hide_banner -loglevel error -nostdin -y \
   -f lavfi -i testsrc=size=160x120:rate=10:duration=2 \
   -f lavfi -i sine=frequency=440:duration=2 \
   -c:v mpeg4 -c:a aac -shortest -f mp4 "$tmp/clip.mp4"
+ffmpeg -hide_banner -loglevel error -nostdin -y \
+  -f lavfi -i testsrc=size=160x120:rate=1 -frames:v 1 -f image2 -c:v mjpeg "$tmp/photo.jpg"
 
 say "starting qmember serve --plane=all"
 "$bin" serve --plane=all --data "$data" \
@@ -122,6 +124,7 @@ say "running the contract test (app/src/api/__tests__/contract.live.test.ts)"
   QMEMBER_CONTRACT_ADMIN_URL="http://$admin_addr" \
     QMEMBER_CONTRACT_PAIRING_CODE="$pairing_code" \
     QMEMBER_CONTRACT_CLIP="$tmp/clip.mp4" \
+    QMEMBER_CONTRACT_PHOTO="$tmp/photo.jpg" \
     timeout 300 ./node_modules/.bin/jest --ci --forceExit --config jest.contract.config.js \
     --json --outputFile="$tmp/jest.json"
 )

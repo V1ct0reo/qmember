@@ -2,7 +2,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
-import { displayTitle, formatDuration, formatRecordedDate, isActive, playbackKind, type Memory } from '../api';
+import { displayTitle, formatDuration, formatRecordedDate, isActive, kindLabel, type Memory } from '../api';
 import type { ScreenProps } from '../navigation';
 import { useAppState } from '../state/AppState';
 import { Body, Button, ErrorText, Heading, Muted, Screen } from '../ui';
@@ -10,8 +10,7 @@ import { libraryNotice } from './libraryNotice';
 
 function statusLine(memory: Memory): string {
   const parts: string[] = [];
-  const kind = playbackKind(memory);
-  parts.push(kind ?? 'unsupported type');
+  parts.push(kindLabel(memory) ?? 'unsupported type');
   const duration = formatDuration(memory.duration_seconds);
   if (duration) parts.push(duration);
   if (memory.title !== '') parts.push(formatRecordedDate(memory));
