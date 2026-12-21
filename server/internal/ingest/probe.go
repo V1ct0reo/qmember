@@ -38,10 +38,11 @@ var ErrUnsupported = errors.New("unsupported media")
 
 func (e *UnsupportedError) Is(target error) bool { return target == ErrUnsupported }
 
-// ProbeResult is everything type-related, decided from ffprobe's output and
-// never from the client's filename (sidecar-schema §1.2).
+// ProbeResult is everything type-related, decided from the file's signature
+// or ffprobe's output and never from the client's filename (sidecar-schema
+// §1.2).
 type ProbeResult struct {
-	Kind            string // video | audio
+	Kind            string // video | audio | image | document
 	Ext             string // without the dot
 	ContentType     string
 	ProbedContainer string // <container>/<video codec>/<audio codec>
@@ -74,10 +75,14 @@ type Prober struct {
 // ingested without the type gate.
 var ErrNoFFprobe = errors.New("ffprobe not found; it is required for the type gate (install ffmpeg)")
 
-// Probe runs ffprobe on the file at path and applies the type whitelist of
-// sidecar-schema §1.2. ffprobe runs without a shell, reads only through the
-// file protocol, and is bounded by a timeout (ADR 0006 §9).
+// Probe applies the type whitelist of sidecar-schema §1.2 to the file at
+// path: first the signature check for photos and documents (ADR 0024), then
+// ffprobe. ffprobe runs without a shell, reads only through the file
+// protocol, and is bounded by a timeout (ADR 0006 §9).
 func (p Prober) Probe(ctx context.Context, path string) (*ProbeResult, error) {
+	if res, err := sniff(path); err != nil || res != nil {
+		return res, err
+	}
 	bin := p.Path
 	if bin == "" {
 		bin = "ffprobe"
@@ -117,7 +122,34 @@ func (p Prober) Probe(ctx context.Context, path string) (*ProbeResult, error) {
 // webmCodecs are the only codecs allowed in Matroska/WebM.
 var webmCodecs = map[string]bool{"vp8": true, "vp9": true, "av1": true, "vorbis": true, "opus": true}
 
+// stillImages are ffprobe's still-image demuxers that are on the whitelist,
+// each with the one codec it must report (sidecar-schema §1.2, ADR 0024).
+var stillImages = map[string]struct{ codec, name, ext, contentType string }{
+	"jpeg_pipe": {"mjpeg", "jpeg", "jpg", "image/jpeg"},
+	"image2":    {"mjpeg", "jpeg", "jpg", "image/jpeg"},
+	"png_pipe":  {"png", "png", "png", "image/png"},
+	"webp_pipe": {"webp", "webp", "webp", "image/webp"},
+	"gif":       {"gif", "gif", "gif", "image/gif"},
+}
+
+// classifyImage handles a still image ffprobe recognised. ok is false when
+// the format isn't one of the whitelisted still-image demuxers.
+func classifyImage(out *ffprobeOutput) (res *ProbeResult, ok bool, err error) {
+	img, known := stillImages[out.Format.FormatName]
+	if !known {
+		return nil, false, nil
+	}
+	if len(out.Streams) != 1 || out.Streams[0].CodecType != "video" || out.Streams[0].CodecName != img.codec {
+		return nil, true, &UnsupportedError{Reason: ReasonContainerNotAllowed, Detail: out.Format.FormatName}
+	}
+	// No duration_seconds, not even for an animated GIF (sidecar-schema §1.2).
+	return still("image", img.ext, img.contentType, img.name+"/"+img.codec+"/none"), true, nil
+}
+
 func classify(out *ffprobeOutput) (*ProbeResult, error) {
+	if res, ok, err := classifyImage(out); ok {
+		return res, err
+	}
 	var videoCodec, audioCodec string
 	for _, s := range out.Streams {
 		switch s.CodecType {

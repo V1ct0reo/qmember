@@ -203,7 +203,9 @@ Network errors and timeouts are queued states: retry with backoff (ADR 0016).
   actually serves.** A complete M1 server reports `["pairing", "uploads", "memories"]`; an
   earlier development build reports fewer (the first slice reports `[]`). An M1b server adds
   `"invites"` (pairing with an invite, §3.2, §3.11), `"members"` (`/me` and `/members`, §3.8)
-  and `"albums"` (the album endpoints and the visibility rule, §3.9, §3.10). Names reserved
+  and `"albums"` (the album endpoints and the visibility rule, §3.9, §3.10). A server that
+  accepts photos lists `"images"`, and one that accepts documents lists `"documents"`
+  (ADR 0024; the whitelist is sidecar-schema §1.2). Names reserved
   for later milestones: `groups` (group pages and printing, M2), `memory_edit`, `qr`,
   `shares`, `app_updates`, `apk_updates`.
 
@@ -511,10 +513,11 @@ this body. Album membership is set afterwards (§3.10).
    differs from it: 422 `hash_mismatch`. The upload is deleted. `details.received` is the
    SHA-256 of the received bytes; `details.declared` is the declaration that disagrees with
    it: the body's `sha256`, or the creation's when the body's matches the bytes.
-6. ffprobe type gate (ADR 0006 §3; the whitelist is sidecar-schema §1.2): 422
-   `unsupported_media`. The upload is deleted. `details.reason` is `unrecognised` (ffprobe
-   can't identify the file), `container_not_allowed`, or `no_audio_or_video` (no audio
-   stream and no video stream other than cover art).
+6. Type gate: the signature check, then ffprobe (ADR 0006 §3, ADR 0024; the whitelist is
+   sidecar-schema §1.2): 422 `unsupported_media`. The upload is deleted. `details.reason` is
+   `unrecognised` (nothing can identify the file), `container_not_allowed` (a format that
+   isn't on the whitelist, such as a BMP, an SVG or a ZIP archive), or `no_audio_or_video`
+   (a media file with no audio stream and no video stream other than cover art).
 7. Ingest with the fsync ordering of ADR 0005, mint the slug from `recorded_at` at its
    precision (ADR 0003; sidecar-schema §1.1), write the sidecar last, update the index and
    `INDEX.csv`. Ingest finishes even when the client has gone away meanwhile. The new
@@ -664,7 +667,7 @@ The fields have the same names and meanings as in the sidecar (`sidecar-schema.m
 |---|---|---|---|
 | `id` | string | always | ULID. Stable forever, **the app's key**. |
 | `slug` | string | always | Canonical slug. May change before the first print (M2). |
-| `kind` | string | always | `video` or `audio`. Extensible: an unknown kind is shown as "unsupported type" and not played. |
+| `kind` | string | always | `video`, `audio`, `image` or `document` (the last two from ADR 0024, with the features `images` and `documents`). Extensible: an unknown kind is shown as "unsupported type" and not played. |
 | `content_type` | string | always | MIME type of the original, from the probe. |
 | `title` | string | always | May be `""`. |
 | `note` | string | optional | |
@@ -690,7 +693,10 @@ Not exposed: `schema`, `original_file`, `probed_container`, `derivative` and `pr
 
 - **URL:** `viewer_base_url` + `paths.media`, e.g.
   `http://dev.example.invalid:8780/m/20261212-7Q2M9XHP4RT0M/media`. Use `expo-video` for
-  `kind: video` and `expo-audio` for `kind: audio`.
+  `kind: video` and `expo-audio` for `kind: audio`. Show an inline `kind: image` with
+  React Native's `Image`. Open an inline `kind: document` (PDF, plain text) in the phone's
+  browser. A type that isn't inline (HEIC, office files) has only `paths.original`, the
+  download (§4.5).
 - **No `Authorization` header.** The URL itself is the capability (ADR 0007), and the device
   token never goes to the viewer plane.
 - **Range requests work** (§4.6): `Accept-Ranges: bytes`, 206 for a `Range` request, 416 for
@@ -1036,16 +1042,18 @@ The link state is read from the sidecar on **every** request and never cached (A
 
 | Situation | Status | Body |
 |---|---|---|
-| `active` | 200 | HTML: title (the date if the title is empty), date at its precision or `date_label`, `note`, `people`, `place`, duration; `<video controls preload="metadata">` or `<audio controls preload="metadata">` with `src="/m/<slug>/media"`; a download link to `/m/<slug>/original`. Fields are shown per the visibility rule (sidecar-schema §1.3). |
+| `active` | 200 | HTML: title (the date if the title is empty), date at its precision or `date_label`, `note`, `people`, `place`, duration; `<video controls preload="metadata">` or `<audio controls preload="metadata">` with `src="/m/<slug>/media"`, an `<img src="/m/<slug>/media">` for an inline image, or a link to `/m/<slug>/media` for an inline document; a download link to `/m/<slug>/original`. Fields are shown per the visibility rule (sidecar-schema §1.3). |
 | `removed`, or an unknown state | 410 | The dignified notice page with `notice_text` (or a default text). No player and no link to bytes. |
 | Unknown slug | 404 | Friendly "unknown code" page. Counts as a miss. |
 | Bad check character and unknown | 404 | Friendly "looks mistyped" page. Counts as a miss. |
 
-A memory is **inline-playable** only if its `kind` is `video` or `audio` and its
-`content_type` is on the sidecar-schema §1.2 whitelist for that kind. Otherwise the page shows
-no player, `/m/{slug}/media` answers a plain 404 that does not count as a miss, and only
-`/original` is offered, as `application/octet-stream` (ADR 0006: nothing outside the probed
-whitelist is ever served inline).
+A memory is **inline** only if its `kind` and `content_type` are a row of the sidecar-schema
+§1.2 whitelist marked inline: every video and audio type; JPEG, PNG, WebP, GIF and AVIF
+images; PDF and plain-text documents (ADR 0024). Otherwise the page shows no player, says
+what kind of file it is where it knows, `/m/{slug}/media` answers a plain 404 that does not
+count as a miss, and only `/original` is offered, as `application/octet-stream` (ADR 0006:
+nothing outside the probed whitelist is ever served inline). HEIC photos and office files
+are on the whitelist but not inline.
 
 ### 4.6 `GET /m/{slug}/media`
 

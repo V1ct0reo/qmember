@@ -25,8 +25,8 @@ export type Feature = Extensible<
   | 'apk_updates'
 >;
 
-/** §3.6. Unknown kinds are shown as "unsupported type" and never played. */
-export type MemoryKind = Extensible<'video' | 'audio'>;
+/** §3.6, ADR 0024. Unknown kinds are shown as "unsupported type" and never played. */
+export type MemoryKind = Extensible<'video' | 'audio' | 'image' | 'document'>;
 
 /** §3.6, sidecar-schema §1.1. Unknown values are shown at year precision. */
 export type RecordedAtPrecision = Extensible<

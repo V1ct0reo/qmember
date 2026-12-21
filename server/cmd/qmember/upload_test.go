@@ -46,7 +46,7 @@ func TestUploadEndToEnd(t *testing.T) {
 		Features      []string `json:"features"`
 		ViewerBaseURL string   `json:"viewer_base_url"`
 	}
-	if resp.StatusCode != 200 || json.Unmarshal(b, &health) != nil || strings.Join(health.Features, ",") != "pairing,uploads,memories,invites,members,albums" {
+	if resp.StatusCode != 200 || json.Unmarshal(b, &health) != nil || strings.Join(health.Features, ",") != "pairing,uploads,memories,invites,members,albums,images,documents" {
 		t.Fatalf("health = %d %s", resp.StatusCode, b)
 	}
 

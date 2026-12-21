@@ -169,9 +169,12 @@ func (v *viewer) denyBytes(w http.ResponseWriter, r *http.Request, d linkstate.D
 type memoryData struct {
 	Heading  string
 	DateLine string
-	// Player is "video" or "audio" for an inline-playable memory, else ""
-	// (the page then offers the download only).
-	Player      string
+	// Player is "video", "audio", "image" or "document" for an inline
+	// memory, else "" (the page then offers the download only).
+	Player string
+	// Format names a file that is archived but not shown here (a HEIC
+	// photo, an office file), e.g. "Word document"; "" if unknown.
+	Format      string
 	Note        string
 	People      string
 	Place       string
@@ -195,6 +198,8 @@ func (v *viewer) memoryPage(w http.ResponseWriter, r *http.Request, a linkstate.
 	}
 	if m.Inline() {
 		d.Player, d.MediaURL = m.Kind, "/m/"+m.Slug+"/media"
+	} else {
+		d.Format = formatNames[m.ContentType]
 	}
 	if d.Heading == "" {
 		d.Heading = date
@@ -202,6 +207,18 @@ func (v *viewer) memoryPage(w http.ResponseWriter, r *http.Request, a linkstate.
 		d.DateLine = date
 	}
 	v.render(w, http.StatusOK, v.pages.memory, d)
+}
+
+// formatNames name the whitelisted types that are not inline (ADR 0024 §4),
+// so the page can say what the download is.
+var formatNames = map[string]string{
+	"image/heic": "HEIC photo",
+	"application/vnd.oasis.opendocument.text":                                   "OpenDocument text",
+	"application/vnd.oasis.opendocument.spreadsheet":                            "OpenDocument spreadsheet",
+	"application/vnd.oasis.opendocument.presentation":                           "OpenDocument presentation",
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document":   "Word document",
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":         "Excel spreadsheet",
+	"application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint presentation",
 }
 
 // DateText renders the date at its precision, or date_label when set.

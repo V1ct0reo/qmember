@@ -11,6 +11,12 @@
 <audio controls preload="metadata" src="{{.MediaURL}}">
 <p>Your browser can't play this recording here. <a href="{{.OriginalURL}}">Download it</a> instead.</p>
 </audio>
+{{else if eq .Player "image"}}
+<figure class="photo"><img src="{{.MediaURL}}" alt="{{.Heading}}"></figure>
+{{else if eq .Player "document"}}
+<p class="open"><a href="{{.MediaURL}}">Open the document</a></p>
+{{else if .Format}}
+<p>This memory is a {{.Format}}. Your browser may not be able to show it here, but you can download it and open it on your device.</p>
 {{else}}
 <p>This memory has a type this page can't play.</p>
 {{end}}

@@ -262,7 +262,7 @@ func TestValidation(t *testing.T) {
 	}
 	// A kind this version doesn't know is readable with any type, and is
 	// never inline: it is offered as a download only (sidecar-schema §4).
-	ex = strings.Replace(exampleM1, kindType("audio", "audio/mp4"), kindType("image", "text/html"), 1)
+	ex = strings.Replace(exampleM1, kindType("audio", "audio/mp4"), kindType("hologram", "text/html"), 1)
 	if m, err := Decode([]byte(ex)); err != nil || m.Inline() {
 		t.Errorf("unknown kind: err %v, inline %v", err, m != nil && m.Inline())
 	}

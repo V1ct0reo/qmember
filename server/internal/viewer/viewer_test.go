@@ -237,10 +237,10 @@ func TestOriginalIsAttachmentNamedBySlug(t *testing.T) {
 	}
 }
 
-// sidecar-schema §1.2, §4: only a video or audio memory with a whitelisted
-// content_type plays inline. A kind this version doesn't know (here an
-// "image" whose sidecar claims text/html) is never served by /media and is
-// offered as a download only, under a neutral type.
+// sidecar-schema §1.2, §4: only a memory whose kind and content_type are an
+// inline whitelist row is served inline. A kind this version doesn't know
+// (here a "hologram" whose sidecar claims text/html) is never served by
+// /media and is offered as a download only, under a neutral type.
 func TestMediaServesOnlyWhitelistedTypesInline(t *testing.T) {
 	const id = "01M9QB0000000000000000000B"
 	s, err := slug.FromParts("20261212", "HTM1HTM1HTM1")
@@ -248,7 +248,7 @@ func TestMediaServesOnlyWhitelistedTypesInline(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := newFixture(t, func(o *Options) { o.MissRate = rate.Every(1e12); o.MissBurst = 1 })
-	f.add(t, id, s, "image", "text/html", "html", "Not a video", 300)
+	f.add(t, id, s, "hologram", "text/html", "html", "Not a video", 300)
 	data := f.bytes[id]
 
 	for i := 0; i < 3; i++ { // a hit, not a miss: never rate-limited
@@ -257,16 +257,16 @@ func TestMediaServesOnlyWhitelistedTypesInline(t *testing.T) {
 			b := body(t, resp)
 			if resp.StatusCode != http.StatusNotFound || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") ||
 				resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("ETag") != "" || resp.Header.Get("Accept-Ranges") != "" {
-				t.Fatalf("%s /media of an image = %d %v", method, resp.StatusCode, resp.Header)
+				t.Fatalf("%s /media of an unknown kind = %d %v", method, resp.StatusCode, resp.Header)
 			}
 			if strings.Contains(b, string(data[:16])) || len(b) > 64 {
-				t.Fatalf("%s /media of an image: body %q", method, b)
+				t.Fatalf("%s /media of an unknown kind: body %q", method, b)
 			}
 		}
 	}
 	resp := f.do(t, "GET", "/m/"+strings.ToLower(s)+"/original")
 	if b := body(t, resp); resp.StatusCode != 200 || b != string(data) {
-		t.Fatalf("/original of an image = %d", resp.StatusCode)
+		t.Fatalf("/original of an unknown kind = %d", resp.StatusCode)
 	}
 	if got := resp.Header.Get("Content-Disposition"); got != `attachment; filename="`+s+`.html"` {
 		t.Errorf("Content-Disposition = %q", got)
@@ -278,7 +278,7 @@ func TestMediaServesOnlyWhitelistedTypesInline(t *testing.T) {
 	page := body(t, resp)
 	if resp.StatusCode != 200 || strings.Contains(page, "<video") || strings.Contains(page, "<audio") || strings.Contains(page, "/media") ||
 		!strings.Contains(page, `href="/m/`+s+`/original"`) || !strings.Contains(page, "can't play") {
-		t.Errorf("page of an image = %d:\n%s", resp.StatusCode, page)
+		t.Errorf("page of an unknown kind = %d:\n%s", resp.StatusCode, page)
 	}
 	// The whitelisted memories still play inline.
 	for _, sl := range []string{slugA, slugB} {
@@ -762,3 +762,62 @@ func TestAccessLogNeverHoldsSlugsOrCodes(t *testing.T) {
 }
 
 func newTextLogger(w io.Writer) *slog.Logger { return slog.New(slog.NewTextHandler(w, nil)) }
+
+// ADR 0024 §4, api.md §4.5–§4.7: photos and documents. Inline types are
+// served by /media under their own type and shown on the page (an <img>, or a
+// link that opens the document); HEIC photos and office files are archived
+// but only offered as downloads, and the page says what they are.
+func TestPhotosAndDocuments(t *testing.T) {
+	f := newFixture(t)
+	cases := []struct {
+		id, random, kind, ctype, ext string
+		inline                       bool
+		pageHas                      string
+	}{
+		{"01M9QC0000000000000000000A", "PH0T0PH0T0PH", "image", "image/jpeg", "jpg", true, `<img src="/m/%s/media" alt="Recipe card">`},
+		{"01M9QC0000000000000000000B", "AV1FAV1FAV1F", "image", "image/avif", "avif", true, `<img src="/m/%s/media"`},
+		{"01M9QC0000000000000000000C", "PDFPDFPDFPDF", "document", "application/pdf", "pdf", true, `<a href="/m/%s/media">Open the document</a>`},
+		{"01M9QC0000000000000000000D", "TXTTXTTXTTXT", "document", "text/plain; charset=utf-8", "txt", true, `<a href="/m/%s/media">Open the document</a>`},
+		{"01M9QC0000000000000000000E", "HE1CHE1CHE1C", "image", "image/heic", "heic", false, "This memory is a HEIC photo."},
+		{"01M9QC0000000000000000000F", "D0CXD0CXD0CX", "document", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx", false, "This memory is a Word document."},
+	}
+	for _, c := range cases {
+		s, err := slug.FromParts("20261221", c.random)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.add(t, c.id, s, c.kind, c.ctype, c.ext, "Recipe card", 200)
+		resp := f.do(t, "GET", "/m/"+s)
+		page := body(t, resp)
+		want := c.pageHas
+		if strings.Contains(want, "%s") {
+			want = strings.ReplaceAll(want, "%s", s)
+		}
+		if resp.StatusCode != 200 || !strings.Contains(page, want) || strings.Contains(page, "<video") || strings.Contains(page, "<audio") ||
+			!strings.Contains(page, `href="/m/`+s+`/original"`) || strings.Contains(page, "can't play") {
+			t.Errorf("%s page = %d, want %q:\n%s", c.ctype, resp.StatusCode, want, page)
+		}
+		if !c.inline && strings.Contains(page, "/media") {
+			t.Errorf("%s page links /media", c.ctype)
+		}
+		resp = f.do(t, "GET", "/m/"+s+"/media")
+		b := body(t, resp)
+		switch {
+		case c.inline && (resp.StatusCode != 200 || resp.Header.Get("Content-Type") != c.ctype || b != string(f.bytes[c.id]) ||
+			resp.Header.Get("Content-Disposition") != "" || resp.Header.Get("X-Content-Type-Options") != "nosniff" ||
+			!strings.Contains(resp.Header.Get("Content-Security-Policy"), "default-src 'none'")):
+			t.Errorf("%s /media = %d %v", c.ctype, resp.StatusCode, resp.Header)
+		case !c.inline && (resp.StatusCode != 404 || strings.Contains(b, string(f.bytes[c.id][:16]))):
+			t.Errorf("%s /media = %d, want 404 and no bytes", c.ctype, resp.StatusCode)
+		}
+		resp = f.do(t, "GET", "/m/"+s+"/original")
+		wantType := c.ctype
+		if !c.inline {
+			wantType = "application/octet-stream"
+		}
+		if body(t, resp) != string(f.bytes[c.id]) || resp.Header.Get("Content-Type") != wantType ||
+			resp.Header.Get("Content-Disposition") != `attachment; filename="`+s+`.`+c.ext+`"` {
+			t.Errorf("%s /original = %d %v", c.ctype, resp.StatusCode, resp.Header)
+		}
+	}
+}

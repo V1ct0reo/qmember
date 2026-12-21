@@ -1,4 +1,4 @@
-import { displayTitle, formatDuration, formatRecordedDate, isActive, isPlayable, playbackKind } from '..';
+import { displayTitle, formatDuration, formatRecordedDate, isActive, isPlayable, kindLabel, playbackKind } from '..';
 import { removedAudioMemory, videoMemory } from './fixtures';
 
 describe('playability and extensible enums (api.md §2.6, §3.6)', () => {
@@ -19,9 +19,27 @@ describe('playability and extensible enums (api.md §2.6, §3.6)', () => {
   });
 
   test('an unknown kind is "unsupported type", never played', () => {
-    const image = { ...videoMemory, kind: 'image' };
-    expect(playbackKind(image)).toBeNull();
-    expect(isPlayable(image)).toBe(false);
+    const hologram = { ...videoMemory, kind: 'hologram' };
+    expect(playbackKind(hologram)).toBeNull();
+    expect(kindLabel(hologram)).toBeNull();
+    expect(isPlayable(hologram)).toBe(false);
+  });
+
+  // ADR 0024 §4: what is shown in place mirrors the server's inline rows.
+  test.each([
+    ['image', 'image/jpeg', 'image', 'photo'],
+    ['image', 'image/avif', 'image', 'photo'],
+    ['image', 'image/heic', 'download', 'photo'],
+    ['image', 'text/html', 'download', 'photo'],
+    ['document', 'application/pdf', 'document', 'document'],
+    ['document', 'text/plain; charset=utf-8', 'document', 'document'],
+    ['document', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'download', 'document'],
+    ['audio', 'audio/mp4', 'audio', 'audio'],
+  ])('%s %s is shown as %s', (kind, content_type, expected, label) => {
+    const memory = { ...videoMemory, kind, content_type };
+    expect(playbackKind(memory)).toBe(expected);
+    expect(kindLabel(memory)).toBe(label);
+    expect(isPlayable(memory)).toBe(true);
   });
 });
 

@@ -12,6 +12,7 @@
 //   QMEMBER_CONTRACT_ADMIN_URL     the admin plane's origin, e.g. http://127.0.0.1:41234
 //   QMEMBER_CONTRACT_PAIRING_CODE  an unused pairing code, as `qmember admin pairing-code` prints it
 //   QMEMBER_CONTRACT_CLIP          path to a small MP4 (video + audio) that ffprobe accepts
+//   QMEMBER_CONTRACT_PHOTO         path to a small JPEG (ADR 0024)
 //
 // The tus requests (api.md §3.3) are plain fetch calls: in the app, the native upload module
 // speaks tus, not this client. The tests run in order and share state, like the app's path in
@@ -26,6 +27,7 @@ import {
   createApiClient,
   formatRecordedDate,
   isPlayable,
+  playbackKind,
   normalisePairingCode,
   parseServerAddress,
   resolveViewerUrl,
@@ -326,6 +328,40 @@ describeLive('contract: the app client against a real server (api.md)', () => {
 
     const list = await client.listMemories();
     expect(list.memories.filter((m) => m.sha256 === sha)).toEqual([memory]);
+  });
+
+  test('photos and documents (ADR 0024): a JPEG and a PDF become image and document memories', async () => {
+    expect(health.features).toEqual(expect.arrayContaining(['images', 'documents']));
+    const pdf = new TextEncoder().encode('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
+    const files = [
+      { bytes: new Uint8Array(readFileSync(requiredEnv('QMEMBER_CONTRACT_PHOTO'))), name: 'IMG_0001.jpg', kind: 'image', type: 'image/jpeg', shown: 'image' },
+      { bytes: pdf, name: 'Letter from 1952.pdf', kind: 'document', type: 'application/pdf', shown: 'document' },
+    ];
+    for (const f of files) {
+      const fileSha = sha256Hex(f.bytes);
+      const creationUrl = `${origin}/api/v1/uploads`;
+      const created = await tus('POST', creationUrl, {
+        'Upload-Length': String(f.bytes.length),
+        'Upload-Metadata': [`sha256 ${b64(fileSha)}`, `recorded_at_precision ${b64('unknown')}`, `filename ${b64(f.name)}`].join(','),
+      });
+      expect(created.status).toBe(201);
+      const url = new URL(created.headers.get('Location') as string, creationUrl).href;
+      const sent = await tus('PATCH', url, { 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': '0' }, f.bytes);
+      expect(sent.status).toBe(204);
+      const id = new URL(url).pathname.split('/').pop() ?? '';
+      const result = await client.finalise({ upload_id: id, sha256: fileSha, title: f.name });
+      expect(result.created).toBe(true);
+      const m = result.memory;
+      expect(m.kind).toBe(f.kind);
+      expect(m.content_type).toBe(f.type);
+      expect(m.duration_seconds).toBeUndefined();
+      expect(playbackKind(m)).toBe(f.shown);
+
+      const media = await fetch(resolveViewerUrl(health.viewer_base_url, m.paths.media, client.baseUrl, DEV));
+      expect(media.status).toBe(200);
+      expect(media.headers.get('Content-Type')).toBe(f.type);
+      expect(sha256Hex(new Uint8Array(await media.arrayBuffer()))).toBe(fileSha);
+    }
   });
 
   test('errors have the §2.2 shape, and the client maps them to the app action of §2.3', async () => {

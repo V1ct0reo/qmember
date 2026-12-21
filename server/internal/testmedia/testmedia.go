@@ -138,3 +138,13 @@ func Garbage(t testing.TB, dir, name string) string {
 	}
 	return p
 }
+
+// Still writes a one-frame still image; ffmpeg picks the format from name's
+// extension (.jpg, .png, .webp, .gif, .bmp, .tiff, …).
+func Still(t testing.TB, dir, name string) string {
+	t.Helper()
+	Require(t)
+	p := filepath.Join(dir, name)
+	run(t, dir, "-f", "lavfi", "-i", "testsrc=size=64x48:rate=1", "-frames:v", "1", p)
+	return p
+}

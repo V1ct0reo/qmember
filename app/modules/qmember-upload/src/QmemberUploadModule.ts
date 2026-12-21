@@ -30,6 +30,7 @@ const fallback: QmemberUploadModuleType = {
   configure: () => unavailable('configure'),
   pickFile: () => unavailable('pickFile'),
   recordVideo: () => unavailable('recordVideo'),
+  takePhoto: () => unavailable('takePhoto'),
   importRecording: () => unavailable('importRecording'),
   enqueueUpload: () => unavailable('enqueueUpload'),
   getUploadStatus: () => unavailable('getUploadStatus'),

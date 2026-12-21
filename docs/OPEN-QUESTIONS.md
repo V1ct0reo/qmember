@@ -14,10 +14,11 @@ direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added*
 **#12 decided** (2026-12-13): yes, invited family members (ADR 0023).
 **#28 added** (2026-12-13): plain HTTP to host names during family testing (ADR 0023 §7).
 **#27 and #28 decided** (2026-12-13, owner): #27 (a), `x/exp` accepted; #28 (b), private name suffixes.
+**#22 decided** (2026-12-21, owner): photos and documents too (ADR 0024). **#29 added**: location data in photos.
 
 **Answered so far:** #4 public · #13 Go server, independent app stack · #18 Apache-2.0 ·
 #19 date + random slug · #25 app stack (ADR 0021) · #26 names kept · #12 family members (ADR 0023) ·
-#27 `x/exp` accepted · #28 private name suffixes over plain HTTP. **Needed before M1 code:** no open question;
+#27 `x/exp` accepted · #28 private name suffixes over plain HTTP · #22 photos and documents (ADR 0024). **Needed before M1 code:** no open question;
 the remaining M0 items are documents (ROADMAP M0).
 Everything else gates later milestones; see each entry's "Blocks".
 
@@ -459,6 +460,10 @@ on paper. Choose (ii-b) if you prefer "paper never changes meaning" over conveni
 
 ## 22. Entry types beyond video and audio (added 2026-10-31)
 
+**Decided 2026-12-21 by the owner: (b), widened.** Memories may be audio, video, photos or
+documents (PDF, plain text, OpenDocument, Office Open XML). ADR 0024 has the whitelist and
+the serving rules. Location data in photos is #29.
+
 **Question.** Schema v1 allows `kind` = `video` | `audio`. Should v1 also accept still
 images (scanned letters, recipe cards, a narrated photo's picture)?
 
@@ -629,3 +634,23 @@ with nothing encrypted. That is the case the IP rule exists to stop.
 does not.
 
 **Blocks.** M1b step 2 (invites carry the server address). Not M1b step 1.
+
+## 29. Location data in photos before the viewer is public (added 2026-12-21)
+
+**Question.** Photos can carry GPS coordinates in their EXIF data. The server keeps the
+original byte-exact (its SHA-256 is its identity), and the viewer serves it (ADR 0024).
+Photos chosen through Android's picker arrive without location data. Photos taken with
+Qmember's "Take a photo" keep it when the camera app records location. What should a
+public viewer serve?
+
+**Options.**
+- (a) A derived web copy without EXIF location for every image, made at ingest, like the
+  video web copy (ADR 0006 §4). The original stays as it is and is offered only to members.
+- (b) Strip location from the original before upload, in the app. The hash is then the
+  hash of the stripped file.
+- (c) Nothing; the family accepts it.
+
+**Recommendation.** **(a)**. It keeps the archive honest and the public page safe. It needs
+no decision during family testing on the LAN and NetBird.
+
+**Blocks.** M3 (public viewer). Nothing before it.

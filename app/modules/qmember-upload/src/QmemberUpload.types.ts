@@ -12,10 +12,12 @@
 export type RecordedAtPrecision = 'exact' | 'day' | 'month' | 'year' | 'decade' | 'unknown';
 
 /**
- * Which system picker to open. `video`: the Photo Picker (videos only). `audio`: the
- * Storage Access Framework, restricted to audio types. Neither needs a storage permission.
+ * Which system picker to open. `video` and `image`: the Photo Picker (videos or photos
+ * only). `audio` and `document`: the Storage Access Framework, restricted to audio types,
+ * or to PDF, plain text, OpenDocument and Office Open XML (ADR 0024). None needs a storage
+ * permission.
  */
-export type PickKind = 'video' | 'audio';
+export type PickKind = 'video' | 'audio' | 'image' | 'document';
 
 export interface PickedFile {
   /**
@@ -130,6 +132,12 @@ export interface QmemberUploadModuleType {
    * the user backs out; `suggestedRecordedAt` is the moment recording was started.
    */
   recordVideo(): Promise<PickedFile | null>;
+  /**
+   * Takes a photo with the phone's own camera app, straight into the shared Pictures/Qmember
+   * folder (ADR 0024). Needs the CAMERA permission granted first. Resolves `null` when the
+   * user backs out.
+   */
+  takePhoto(): Promise<PickedFile | null>;
   /**
    * Moves an audio recording from the app's cache (expo-audio's `file://` URI) into the
    * shared Recordings/Qmember folder, so the local copy outlives the cache.
