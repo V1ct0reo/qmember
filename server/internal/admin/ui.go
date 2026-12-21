@@ -145,11 +145,27 @@ func (s *server) adminUI() http.Handler {
 	return adminHeaders(http.NewCrossOriginProtection().Handler(ui))
 }
 
+// adminHeaders sets the admin pages' headers. Their Referrer-Policy is
+// same-origin, not no-referrer: under no-referrer a browser sends
+// "Origin: null" with the page's own form POSTs, and over plain HTTP to a
+// LAN or overlay address it sends no Sec-Fetch-Site either (not a secure
+// context), so CrossOriginProtection would refuse every login. same-origin
+// still sends no referrer to other origins, such as the viewer's pages.
 func adminHeaders(next http.Handler) http.Handler {
+	return securityHeaders(next, "same-origin")
+}
+
+// inviteHeaders sets the invite landing page's headers: the token is in its
+// URL and the page posts no form, so it sends no referrer at all.
+func inviteHeaders(next http.Handler) http.Handler {
+	return securityHeaders(next, "no-referrer")
+}
+
+func securityHeaders(next http.Handler, referrerPolicy string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", AdminCSP)
-		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Referrer-Policy", referrerPolicy)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Robots-Tag", "noindex")
 		h.Set("Cache-Control", "no-store")

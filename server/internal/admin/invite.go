@@ -107,8 +107,8 @@ func loadInvitePage() (*template.Template, error) {
 }
 
 func (s *server) routeInvite() {
-	s.mux.Handle("GET /invite/{token}", adminHeaders(http.HandlerFunc(s.invitePage)))
-	s.mux.Handle("/invite/{token}", adminHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.mux.Handle("GET /invite/{token}", inviteHeaders(http.HandlerFunc(s.invitePage)))
+	s.mux.Handle("/invite/{token}", inviteHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "405 method not allowed", http.StatusMethodNotAllowed)
 	})))

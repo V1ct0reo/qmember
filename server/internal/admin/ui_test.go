@@ -154,7 +154,7 @@ func TestAdminLogin(t *testing.T) {
 
 	rec := b.do("GET", "/admin/login", nil)
 	h := rec.Header()
-	if rec.Code != 200 || h.Get("Content-Security-Policy") != AdminCSP || h.Get("Referrer-Policy") != "no-referrer" ||
+	if rec.Code != 200 || h.Get("Content-Security-Policy") != AdminCSP || h.Get("Referrer-Policy") != "same-origin" ||
 		h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Cache-Control") != "no-store" ||
 		!strings.HasPrefix(h.Get("Content-Type"), "text/html") {
 		t.Fatalf("login page = %d %v", rec.Code, h)
@@ -296,6 +296,13 @@ func TestAdminCSRF(t *testing.T) {
 	refused("foreign origin", b.do("POST", "/admin/pairing-code", url.Values{"csrf": {csrf}},
 		func(r *http.Request) { r.Header.Set("Origin", "http://attacker.example.invalid") }))
 
+	// What a browser sends over plain HTTP to a LAN or overlay address: no
+	// Sec-Fetch-Site (not a secure context), only Origin, which is the page's
+	// own origin because the admin pages' Referrer-Policy is same-origin.
+	if rec := b.do("POST", "/admin/pairing-code", url.Values{"csrf": {csrf}},
+		func(r *http.Request) { r.Header.Set("Origin", "http://"+adminHost) }); rec.Code != 200 {
+		t.Fatalf("same-origin POST without Sec-Fetch-Site = %d\n%s", rec.Code, rec.Body)
+	}
 	rec := b.do("POST", "/admin/pairing-code", url.Values{"csrf": {csrf}},
 		func(r *http.Request) {
 			r.Header.Set("Origin", "http://"+adminHost)

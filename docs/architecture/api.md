@@ -945,7 +945,11 @@ HTML for a person; the app never calls it. `GET` and `HEAD`; other methods get 4
   unknown, malformed, expired, used or revoked invite and for a revoked member.
 - Opening the page does not use the invite up; pairing does (§3.2).
 - Like every admin page: no script (`Content-Security-Policy`), `Cache-Control: no-store`,
-  `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`.
+  `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`. Unlike them,
+  `Referrer-Policy: no-referrer`: the token is in the URL and the page posts no form. The
+  other admin pages send `same-origin`, because under `no-referrer` a browser sends
+  `Origin: null` with their form POSTs, and over plain HTTP to a LAN or overlay address no
+  `Sec-Fetch-Site` either, so the cross-origin check would refuse every login.
   Rate-limited per client address: over the limit, 429 with `Retry-After` and a short page.
   The token never reaches the access log (§2.7).
 
