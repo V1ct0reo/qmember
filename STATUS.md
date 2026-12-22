@@ -33,14 +33,19 @@ That decides OPEN-QUESTIONS #22, against its recommendation (a). ADR 0024 record
   - Jest (346 tests), `tsc`, the dependency allowlist;
   - the contract test, now 12 tests. The new one uploads a JPEG and a PDF through the API
     and fetches them from the viewer, and `qmember verify` passes on the result.
-- **Not checked:** HEIC and AVIF from a real phone (only synthetic `ftyp` boxes); whether the
+  - the upload module's JVM tests (23, none new) after the Kotlin changes;
+  - a dev APK from this branch: `check:permissions` passes on the merged manifest, and
+    `apksigner` shows the dev key.
+- **Not checked:** the new pickers and "Take a photo" on a real phone (no unit test reaches
+  the intent code); HEIC and AVIF from a real phone (only synthetic `ftyp` boxes); whether the
   Photo Picker really strips location data (OPEN-QUESTIONS #29); `staticcheck` and
   `govulncheck` (not installed on this box; CI runs them).
 
-**UX study** (not in the repo): three independent design directions (Claude Sonnet, Opus
-and Fable) answer the same ten stories as clickable phone mocks with a design language each.
-They live in the owner's artifact folder (`qmember-ux-studie`), with a gallery to compare
-them story by story. The brief deliberately freed them from the current UI and flows.
+**UX study** (not in the repo): five independent design directions (Claude Sonnet 5.5,
+Opus 5.5, Fable 5.2, Sonnet 5.6 and Opus 5.6) answer the same ten stories as clickable phone
+mocks with a design language each. They live in the owner's artifact folder
+(`qmember-ux-studie`), with a gallery to compare them story by story. The brief deliberately
+freed them from the current UI and flows.
 
 ### Next actions
 
