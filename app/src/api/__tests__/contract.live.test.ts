@@ -36,6 +36,8 @@ import {
   type Health,
   type Memory,
 } from '..';
+import { addItems, INKS, keyOf, LABEL_COLOURS, latestPrints, TEMPLATES } from '../../model/sheet';
+import { datePatch, draftLabel, draftOf } from '../../model/time';
 import { TOKEN as UNKNOWN_TOKEN } from './fixtures';
 
 const ADMIN_URL = process.env.QMEMBER_CONTRACT_ADMIN_URL ?? '';
@@ -67,6 +69,12 @@ function requiredEnv(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is not set: run scripts/contract-test.sh`);
   return value;
+}
+
+/** The still pictures appear in the background, whenever they are ready (§3.13). */
+function withoutPoster(m: Memory): Memory {
+  const { poster: _poster, paths: { poster: _p, thumb: _t, ...paths }, ...rest } = m;
+  return { ...rest, paths };
 }
 
 /** Awaits a rejection and returns it as an ApiError. */
@@ -255,6 +263,7 @@ describeLive('contract: the app client against a real server (api.md)', () => {
     const slug = memory.slug;
     expect(slug).toMatch(/^20261212-[0-9A-HJKMNP-TV-Z]{13}$/); // the date in recorded_at's offset
     expect(memory).toEqual({
+      poster: null, // made shortly after (§3.13)
       id: expect.stringMatching(ULID),
       slug,
       kind: 'video',
@@ -275,7 +284,7 @@ describeLive('contract: the app client against a real server (api.md)', () => {
       paths: { page: `/m/${slug}`, media: `/m/${slug}/media`, original: `/m/${slug}/original` },
     });
     expect(isPlayable(memory)).toBe(true);
-    expect(formatRecordedDate(memory)).toBe('2026-12-12 15:04');
+    expect(formatRecordedDate(memory)).toBe('12 December 2026');
 
     // Finalise consumed the upload (§3.3: 404 or 410 means it is gone).
     expect([404, 410]).toContain((await tus('HEAD', uploadUrl)).status);
@@ -286,7 +295,7 @@ describeLive('contract: the app client against a real server (api.md)', () => {
     expect(list.count).toBe(list.memories.length);
     const ids = list.memories.map((m) => m.id);
     expect([...ids].sort()).toEqual(ids); // ordered by id
-    expect(list.memories.find((m) => m.id === memory.id)).toEqual(memory);
+    expect(withoutPoster(list.memories.find((m) => m.id === memory.id)!)).toEqual(withoutPoster(memory));
   });
 
   test('playback (§3.7): viewer_base_url + paths.media, no token, Range requests', async () => {
@@ -313,7 +322,7 @@ describeLive('contract: the app client against a real server (api.md)', () => {
     // title is ignored.
     const retry = await client.finalise({ upload_id: uploadId, sha256: sha, title: 'Another title' });
     expect(retry.created).toBe(false);
-    expect(retry.memory).toEqual(memory);
+    expect(withoutPoster(retry.memory)).toEqual(withoutPoster(memory));
 
     // The same file uploaded again (e.g. after HEAD said the upload was gone): 200, the same
     // memory, and the server deletes the new upload.
@@ -323,11 +332,11 @@ describeLive('contract: the app client against a real server (api.md)', () => {
     const secondId = new URL(secondUrl).pathname.split('/').pop() ?? '';
     const second = await client.finalise({ upload_id: secondId, sha256: sha, title: 'Another title' });
     expect(second.created).toBe(false);
-    expect(second.memory).toEqual(memory);
+    expect(withoutPoster(second.memory)).toEqual(withoutPoster(memory));
     expect([404, 410]).toContain((await tus('HEAD', secondUrl)).status);
 
     const list = await client.listMemories();
-    expect(list.memories.filter((m) => m.sha256 === sha)).toEqual([memory]);
+    expect(list.memories.filter((m) => m.sha256 === sha).map(withoutPoster)).toEqual([withoutPoster(memory)]);
   });
 
   test('photos and documents (ADR 0024): a JPEG and a PDF become image and document memories', async () => {
@@ -362,6 +371,95 @@ describeLive('contract: the app client against a real server (api.md)', () => {
       expect(media.headers.get('Content-Type')).toBe(f.type);
       expect(sha256Hex(new Uint8Array(await media.arrayBuffer()))).toBe(fileSha);
     }
+  });
+
+  test('writing on the back (ADR 0025, §3.12): words, a season, people and tags; the slug follows the date', async () => {
+    expect(health.features).toEqual(expect.arrayContaining(['memory_edit', 'posters', 'shelves', 'labels']));
+    const draft = { level: 'season' as const, year: 1987, month: 5, day: 1, season: 1 };
+    const changed = await client.updateMemory(memory.id, {
+      title: 'The green canoe', note: 'Paul paddled.', people: ['Ruth', 'Paul'], tags: ['Lake', 'boat'], ...datePatch(draft),
+    });
+    expect(changed).toMatchObject({
+      id: memory.id, title: 'The green canoe', note: 'Paul paddled.', note_by: 'owner', people: ['Ruth', 'Paul'], tags: ['lake', 'boat'],
+      recorded_at_precision: 'month', date_label: 'Summer 1987',
+    });
+    expect(draftLabel(draftOf(changed))).toBe('Summer 1987');
+    // Never printed yet: a new slug with the new date, and the old address is gone.
+    expect(changed.slug).toMatch(/^19870600-/);
+    expect(changed.paths.media).toContain(changed.slug);
+    expect((await fetch(resolveViewerUrl(health.viewer_base_url, memory.paths.page, client.baseUrl, DEV))).status).toBe(404);
+    // Only what is sent changes.
+    const again = await client.updateMemory(memory.id, { title: 'Low tide' });
+    expect(withoutPoster(again)).toEqual({ ...withoutPoster(changed), title: 'Low tide' });
+    const bad = await apiError(client.updateMemory(memory.id, { title: 'x'.repeat(201) }));
+    expect([bad.status, bad.code]).toEqual([400, 'invalid_request']);
+    memory = again;
+  });
+
+  test('posters (§3.13): made after the upload, with the size the tiles are laid out by', async () => {
+    let ready: Memory | undefined;
+    for (let i = 0; i < 100 && !ready; i++) {
+      ready = (await client.listMemories()).memories.find((m) => m.id === memory.id && m.poster);
+      if (!ready) await new Promise((r) => setTimeout(r, 200));
+    }
+    expect(ready?.poster).toEqual({ width: 160, height: 120 });
+    for (const path of [ready!.paths.poster, ready!.paths.thumb]) {
+      const picture = await fetch(resolveViewerUrl(health.viewer_base_url, path!, client.baseUrl, DEV));
+      expect([picture.status, picture.headers.get('Content-Type')]).toEqual([200, 'image/jpeg']);
+    }
+    memory = ready!;
+  });
+
+  test('albums on the shelf, and one QR code for a whole album (§3.10, §4.10)', async () => {
+    const shared = await client.createAlbum({ title: 'Summers at the lake' });
+    expect(shared.shelf).toBeFalsy();
+    const shelf = await client.createAlbum({ title: 'The blue album', description: 'Second shelf', shelf: true, source_id: shared.id });
+    expect(shelf).toMatchObject({ shelf: true, source_id: shared.id, description: 'Second shelf' });
+    await client.addToAlbum(shared.id, memory.id);
+    const page = await fetch(`${health.viewer_base_url}/g/${shared.slug}`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('Low tide');
+  });
+
+  test('labels, the sheet and a print (§3.14–§3.16): what the server draws is what is printed and recorded', async () => {
+    const target = { scope: 'memory' as const, id: memory.id };
+    const looks = TEMPLATES.map((t) => t.look);
+    const drawn = await client.renderLabels(looks.map((look) => ({ target, format: 'pocket' as const, look, line: 'He was twelve.' })));
+    drawn.forEach((l) => {
+      expect(l).toMatchObject({ width_mm: 50, height_mm: 76, problem: null });
+      expect(l.svg).toMatch(/^<svg /);
+      expect(l.svg).not.toMatch(/<script|<text|href=|url\(/);
+    });
+    // Every ink on every colour the editor offers has to pass.
+    const pairs = INKS.flatMap(([ink]) => LABEL_COLOURS.map(([paper]) => ({ target, format: 'pocket' as const, look: { ...looks[4], ink, paper } })));
+    for (let i = 0; i < pairs.length; i += 48) {
+      const some = await client.renderLabels(pairs.slice(i, i + 48));
+      expect(some.map((l, j) => [l.problem, pairs[i + j].look.ink, pairs[i + j].look.paper]).filter(([problem]) => problem !== null)).toEqual([]);
+    }
+
+    const { sheet, added } = addItems(await client.getSheet(), [{ target }]);
+    expect(added).toEqual([target]);
+    expect(await client.putSheet(sheet)).toEqual(sheet);
+    expect(await client.getSheet()).toEqual(sheet);
+
+    const shelf = (await client.listAlbums()).groups.find((g) => g.shelf)!;
+    const job = { items: sheet.items, format: sheet.format, look: sheet.look! };
+    const page = await client.renderPrint(job);
+    expect(page).toMatchObject({ slugs: [memory.slug], pages: 1 });
+    expect(await client.listPrints()).toEqual([]); // rendering records nothing
+    const stale = await apiError(client.recordPrint({ ...job, slugs: ['20261212-7Q2M9XHP4RT0M'] }));
+    expect([stale.status, stale.code]).toEqual([409, 'conflict']);
+    const print = await client.recordPrint({ ...job, slugs: page.slugs, note: 'Next to the canoe', shelf_id: shelf.id });
+    expect(print).toMatchObject({ note: 'Next to the canoe', printed_by: 'owner', format: 'a4-12' });
+    expect(latestPrints(await client.listPrints()).get(keyOf(target))?.print).toEqual(print);
+    expect(await client.printHtml(print.id)).toBe(page.html);
+    expect((await client.getAlbum(shelf.id)).memory_ids).toEqual([memory.id]);
+
+    // Printed: from now on the date may change, the code may not.
+    const later = await client.updateMemory(memory.id, datePatch({ level: 'year', year: 1988, month: 0, day: 1, season: 0 }));
+    expect(later.slug).toBe(memory.slug);
+    expect(later.date_label).toBeUndefined();
+    expect((await client.updatePrint(print.id, { note: '' })).note).toBeUndefined();
   });
 
   test('errors have the §2.2 shape, and the client maps them to the app action of §2.3', async () => {

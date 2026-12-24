@@ -22,12 +22,20 @@ import type {
   AlbumPatch,
   FinaliseRequest,
   Health,
+  LabelSpec,
   Me,
   Member,
   Memory,
   MemoryList,
+  MemoryPatch,
+  NewAlbum,
   PairRequest,
   PairResponse,
+  Print,
+  PrintPage,
+  PrintRequest,
+  RenderedLabel,
+  Sheet,
 } from './types';
 
 export const API_PREFIX = '/api/v1';
@@ -77,11 +85,26 @@ export interface ApiClient {
   listMembers(): Promise<Member[]>;
   /** Albums the caller can see (feature `albums`). */
   listAlbums(): Promise<AlbumList>;
-  createAlbum(title: string, description?: string): Promise<Album>;
+  createAlbum(album: NewAlbum): Promise<Album>;
   getAlbum(id: string): Promise<Album>;
   updateAlbum(id: string, patch: AlbumPatch): Promise<Album>;
   addToAlbum(albumId: string, memoryId: string): Promise<Album>;
   removeFromAlbum(albumId: string, memoryId: string): Promise<Album>;
+  /** §3.12, feature `memory_edit`: writing on the back. */
+  updateMemory(id: string, patch: MemoryPatch): Promise<Memory>;
+  /** §3.14, feature `labels`: the server draws every label (ADR 0014). 1 to 48 at a time. */
+  renderLabels(labels: LabelSpec[]): Promise<RenderedLabel[]>;
+  /** §3.15: this member's sheet in progress. */
+  getSheet(): Promise<Sheet>;
+  putSheet(sheet: Sheet): Promise<Sheet>;
+  /** §3.16: the page to hand to the printer; records nothing. */
+  renderPrint(request: PrintRequest): Promise<PrintPage>;
+  /** §3.16: it came out of the printer. Freezes the slugs. */
+  recordPrint(request: PrintRequest & { slugs: string[]; note?: string; shelf_id?: string }): Promise<Print>;
+  listPrints(): Promise<Print[]>;
+  updatePrint(id: string, patch: { note?: string; shelf_id?: string }): Promise<Print>;
+  /** The stored page of an earlier print, to print it again. */
+  printHtml(id: string): Promise<string>;
 }
 
 export function userAgentFor(appVersion: string): string {
@@ -199,6 +222,34 @@ function isAlbum(value: unknown): value is Album {
 function checkAlbum(status: number, data: unknown): Album {
   if (!isObject(data) || !isAlbum(data.group)) throw invalid(status, 'album');
   return data.group;
+}
+
+function isPrint(value: unknown): value is Print {
+  return (
+    isObject(value) &&
+    typeof value.id === 'string' &&
+    typeof value.printed_at === 'string' &&
+    Array.isArray(value.items) &&
+    value.items.every((i) => isObject(i) && isObject(i.target) && typeof i.target.id === 'string')
+  );
+}
+
+function checkPrint(status: number, data: unknown): Print {
+  if (!isObject(data) || !isPrint(data.print)) throw invalid(status, 'print');
+  return data.print;
+}
+
+function checkSheet(status: number, data: unknown): Sheet {
+  if (
+    !isObject(data) ||
+    !Array.isArray(data.items) ||
+    !data.items.every((i) => isObject(i) && isObject(i.target) && typeof i.target.id === 'string') ||
+    typeof data.format !== 'string' ||
+    typeof data.paper !== 'string'
+  ) {
+    throw invalid(status, 'sheet');
+  }
+  return data as unknown as Sheet;
 }
 
 /** Path segments from the server (IDs) are encoded, so an odd value can't change the route. */
@@ -324,10 +375,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return { count: data.groups.length, groups: data.groups };
     },
 
-    async createAlbum(title, description) {
-      const body: { title: string; description?: string } = { title };
-      if (description) body.description = description;
-      const { status, data } = await request('POST', 'groups', { auth: true, body, timeoutMs });
+    async createAlbum(album) {
+      const { status, data } = await request('POST', 'groups', { auth: true, body: album, timeoutMs });
       return checkAlbum(status, data);
     },
 
@@ -355,6 +404,63 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         timeoutMs,
       });
       return checkAlbum(status, data);
+    },
+
+    async updateMemory(id, patch) {
+      const { status, data } = await request('PATCH', `memories/${seg(id)}`, { auth: true, body: patch, timeoutMs });
+      if (!isObject(data) || !isMemory(data.memory)) throw invalid(status, 'memory');
+      return data.memory;
+    },
+
+    async renderLabels(labels) {
+      const { status, data } = await request('POST', 'labels/render', { auth: true, body: { labels }, timeoutMs });
+      if (
+        !isObject(data) ||
+        !Array.isArray(data.labels) ||
+        data.labels.length !== labels.length ||
+        !data.labels.every((l) => isObject(l) && typeof l.svg === 'string' && typeof l.width_mm === 'number' && typeof l.height_mm === 'number')
+      ) {
+        throw invalid(status, 'label');
+      }
+      return data.labels as unknown as RenderedLabel[];
+    },
+
+    async getSheet() {
+      const { status, data } = await request('GET', 'me/sheet', { auth: true, timeoutMs });
+      return checkSheet(status, data);
+    },
+
+    async putSheet(sheet) {
+      const { status, data } = await request('PUT', 'me/sheet', { auth: true, body: sheet, timeoutMs });
+      return checkSheet(status, data);
+    },
+
+    async renderPrint(print) {
+      const { status, data } = await request('POST', 'prints/render', { auth: true, body: print, timeoutMs });
+      if (!isObject(data) || typeof data.html !== 'string' || !Array.isArray(data.slugs)) throw invalid(status, 'print page');
+      return data as unknown as PrintPage;
+    },
+
+    async recordPrint(print) {
+      const { status, data } = await request('POST', 'prints', { auth: true, body: print, timeoutMs });
+      return checkPrint(status, data);
+    },
+
+    async listPrints() {
+      const { status, data } = await request('GET', 'prints', { auth: true, timeoutMs });
+      if (!isObject(data) || !Array.isArray(data.prints) || !data.prints.every(isPrint)) throw invalid(status, 'print list');
+      return data.prints;
+    },
+
+    async updatePrint(id, patch) {
+      const { status, data } = await request('PATCH', `prints/${seg(id)}`, { auth: true, body: patch, timeoutMs });
+      return checkPrint(status, data);
+    },
+
+    async printHtml(id) {
+      const { status, data } = await request('GET', `prints/${seg(id)}/html`, { auth: true, timeoutMs });
+      if (!isObject(data) || typeof data.html !== 'string') throw invalid(status, 'print page');
+      return data.html;
     },
   };
 }

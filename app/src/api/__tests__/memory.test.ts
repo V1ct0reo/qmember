@@ -48,15 +48,15 @@ describe('formatRecordedDate (sidecar-schema §1.1)', () => {
     formatRecordedDate({ recorded_at, recorded_at_precision });
 
   test('the calendar date is read in the recorded offset, not the phone time zone', () => {
-    expect(at('2026-12-12T23:30:00-08:00', 'day')).toBe('2026-12-12');
+    expect(at('2026-12-12T23:30:00-08:00', 'day')).toBe('12 December 2026');
   });
 
   test.each([
-    ['2026-12-12T15:04:12+01:00', 'exact', '2026-12-12 15:04'],
-    ['2026-12-12T00:00:00+01:00', 'day', '2026-12-12'],
+    ['2026-12-12T15:04:12+01:00', 'exact', '12 December 2026'],
+    ['2026-12-02T00:00:00+01:00', 'day', '2 December 2026'],
     ['1987-06-01T00:00:00+02:00', 'month', 'June 1987'],
     ['1987-01-01T00:00:00+01:00', 'year', '1987'],
-    ['1987-01-01T00:00:00+01:00', 'decade', '1980s'],
+    ['1987-01-01T00:00:00+01:00', 'decade', 'The 1980s'],
     // A precision a newer server may add is shown at year precision.
     ['1987-06-01T00:00:00+02:00', 'season', '1987'],
   ])('%s at %s -> %s', (recordedAt, precision, expected) => {

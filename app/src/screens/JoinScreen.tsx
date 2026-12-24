@@ -24,7 +24,7 @@ export function JoinScreen({ route, navigation }: ScreenProps<'Join'>) {
   // Opened from a link at a cold start, Join is the only screen: leaving goes to the library.
   function leave() {
     if (navigation.canGoBack()) navigation.goBack();
-    else navigation.reset({ index: 0, routes: [{ name: 'Library' }] });
+    else navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
   }
 
   if (invite === null) {
@@ -61,7 +61,7 @@ export function JoinScreen({ route, navigation }: ScreenProps<'Join'>) {
       const response = await client.pair({ invite: invite.token, device_name: name });
       await app.setServer(invite.serverOrigin, health);
       await app.completePairing(response, name, invite.serverOrigin);
-      navigation.reset({ index: 0, routes: [{ name: 'Library' }] });
+      navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
     } catch (e) {
       setError(describeError(e));
     } finally {

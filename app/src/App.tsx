@@ -6,23 +6,34 @@ import { createNavigationContainerRef, NavigationContainer } from '@react-naviga
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
-import { Linking, Pressable, Text } from 'react-native';
+import { Linking } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { LabelActionsProvider, type GoTo } from './labels/LabelActions';
 import type { RootStackParamList } from './navigation';
-import { AlbumAddScreen } from './screens/AlbumAddScreen';
 import { AlbumScreen } from './screens/AlbumScreen';
-import { AlbumsScreen } from './screens/AlbumsScreen';
+import { CaptureScreen } from './screens/CaptureScreen';
+import { ComposeScreen } from './screens/ComposeScreen';
+import { FindScreen } from './screens/FindScreen';
+import { HomeScreen } from './screens/HomeScreen';
 import { JoinScreen } from './screens/JoinScreen';
-import { LibraryScreen } from './screens/LibraryScreen';
+import { MemoryScreen } from './screens/MemoryScreen';
+import { OnTheWayScreen } from './screens/OnTheWayScreen';
 import { PairScreen } from './screens/PairScreen';
-import { PlayerScreen } from './screens/PlayerScreen';
+import { PickMemoriesScreen } from './screens/PickMemoriesScreen';
+import { PrintedScreen, PrintsScreen } from './screens/PrintsScreens';
+import { PrintOneScreen } from './screens/PrintOneScreen';
 import { RecordAudioScreen } from './screens/RecordAudioScreen';
-import { RecordScreen } from './screens/RecordScreen';
 import { ServerScreen } from './screens/ServerScreen';
-import { UploadDetailsScreen } from './screens/UploadDetailsScreen';
+import { SheetScreen } from './screens/SheetScreen';
+import { ToShelfScreen } from './screens/ToShelfScreen';
 import { UploadsScreen } from './screens/UploadsScreen';
 import { APP_SCHEME, AppStateProvider } from './state/AppState';
+import { ArchiveProvider } from './state/useArchive';
+import { ViewSettingsProvider } from './state/viewSettings';
+import { C, NEUTRAL } from './theme';
+import { ToastProvider } from './ui';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
@@ -60,40 +71,61 @@ function useInviteLinks() {
   };
 }
 
+/** The setup screens keep a plain header; all others draw their own. */
+const SETUP = {
+  headerShown: true,
+  headerShadowVisible: false,
+  headerTintColor: C.ink,
+  headerStyle: { backgroundColor: NEUTRAL.wash },
+  headerTitleStyle: { fontFamily: 'Figtree', fontWeight: '700' as const, fontSize: 17 },
+};
+
+function goTo(to: GoTo) {
+  if (!navigationRef.isReady()) return;
+  if (to.screen === 'Sheet') navigationRef.navigate('Sheet');
+  else if (to.screen === 'Printed') navigationRef.navigate('Printed', { printId: to.printId });
+  else navigationRef.navigate(to.screen, { target: to.target });
+}
+
 export default function App() {
   const onReady = useInviteLinks();
   return (
-    <SafeAreaProvider>
-      <AppStateProvider>
-        <NavigationContainer ref={navigationRef} onReady={onReady}>
-          <Stack.Navigator initialRouteName="Library">
-            <Stack.Screen
-              name="Library"
-              component={LibraryScreen}
-              options={({ navigation }) => ({
-                title: 'Qmember',
-                headerRight: () => (
-                  <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Server')} hitSlop={12}>
-                    <Text style={{ color: '#1f4e79', fontSize: 16 }}>Server</Text>
-                  </Pressable>
-                ),
-              })}
-            />
-            <Stack.Screen name="Server" component={ServerScreen} options={{ title: 'Server' }} />
-            <Stack.Screen name="Pair" component={PairScreen} options={{ title: 'Pair' }} />
-            <Stack.Screen name="Player" component={PlayerScreen} options={{ title: 'Memory' }} />
-            <Stack.Screen name="Record" component={RecordScreen} options={{ title: 'Add a memory' }} />
-            <Stack.Screen name="RecordAudio" component={RecordAudioScreen} options={{ title: 'Record audio' }} />
-            <Stack.Screen name="UploadDetails" component={UploadDetailsScreen} options={{ title: 'Details' }} />
-            <Stack.Screen name="Uploads" component={UploadsScreen} options={{ title: 'Uploads' }} />
-            <Stack.Screen name="Join" component={JoinScreen} options={{ title: 'Join' }} />
-            <Stack.Screen name="Albums" component={AlbumsScreen} options={{ title: 'Albums' }} />
-            <Stack.Screen name="Album" component={AlbumScreen} options={{ title: 'Album' }} />
-            <Stack.Screen name="AlbumAdd" component={AlbumAddScreen} options={{ title: 'Add to album' }} />
-          </Stack.Navigator>
-        </NavigationContainer>
-        <StatusBar style="dark" />
-      </AppStateProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <AppStateProvider>
+          <ArchiveProvider>
+            <ViewSettingsProvider>
+              <ToastProvider>
+                <LabelActionsProvider goTo={goTo}>
+                  <NavigationContainer ref={navigationRef} onReady={onReady}>
+                    <Stack.Navigator initialRouteName="Home" screenOptions={{ headerShown: false, contentStyle: { backgroundColor: NEUTRAL.wash }, animation: 'slide_from_right' }}>
+                      <Stack.Screen name="Home" component={HomeScreen} />
+                      <Stack.Screen name="Find" component={FindScreen} options={{ animation: 'fade' }} />
+                      <Stack.Screen name="Memory" component={MemoryScreen} />
+                      <Stack.Screen name="Album" component={AlbumScreen} />
+                      <Stack.Screen name="ToShelf" component={ToShelfScreen} />
+                      <Stack.Screen name="Capture" component={CaptureScreen} />
+                      <Stack.Screen name="RecordAudio" component={RecordAudioScreen} options={{ gestureEnabled: false }} />
+                      <Stack.Screen name="OnTheWay" component={OnTheWayScreen} />
+                      <Stack.Screen name="PickMemories" component={PickMemoriesScreen} />
+                      <Stack.Screen name="Uploads" component={UploadsScreen} />
+                      <Stack.Screen name="Sheet" component={SheetScreen} />
+                      <Stack.Screen name="Compose" component={ComposeScreen} />
+                      <Stack.Screen name="PrintOne" component={PrintOneScreen} />
+                      <Stack.Screen name="Printed" component={PrintedScreen} />
+                      <Stack.Screen name="Prints" component={PrintsScreen} />
+                      <Stack.Screen name="Server" component={ServerScreen} options={{ ...SETUP, title: 'You and your server' }} />
+                      <Stack.Screen name="Pair" component={PairScreen} options={{ ...SETUP, title: 'Connect this phone' }} />
+                      <Stack.Screen name="Join" component={JoinScreen} options={{ ...SETUP, title: 'Join' }} />
+                    </Stack.Navigator>
+                  </NavigationContainer>
+                </LabelActionsProvider>
+              </ToastProvider>
+            </ViewSettingsProvider>
+          </ArchiveProvider>
+          <StatusBar style="dark" />
+        </AppStateProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

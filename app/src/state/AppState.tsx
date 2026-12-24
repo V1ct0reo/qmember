@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import QmemberUpload, { isUploadModuleAvailable } from '../../modules/qmember-upload';
@@ -13,8 +13,11 @@ import {
   type Member,
   type Memory,
   type PairResponse,
+  type Print,
+  type Sheet,
   type UrlPolicy,
 } from '../api';
+import { EMPTY_SHEET } from '../model/sheet';
 import { allowsCleartext, buildProfileOf } from './buildProfile';
 import { createSettingsStore, type Pairing } from './settings';
 
@@ -77,6 +80,15 @@ interface AppStateValue {
   forgetPairing(): Promise<void>;
   /** Puts an album the server just returned into the local list (new or changed). */
   applyAlbum(album: Album): void;
+  /** The same for a memory whose back was written on. */
+  applyMemory(memory: Memory): void;
+  /** Earlier prints, newest first (feature `labels`). */
+  prints: Print[];
+  applyPrint(print: Print): void;
+  /** This member's sheet of labels, the same on all of their phones (feature `labels`). */
+  sheet: Sheet;
+  /** Changes it here at once and on the server shortly after. */
+  changeSheet(change: (current: Sheet) => Sheet): void;
   /** Health and the full memory list. Throws the client's errors. */
   refresh(): Promise<void>;
 }
@@ -93,6 +105,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [member, setMember] = useState<Member | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  const [prints, setPrints] = useState<Print[]>([]);
+  const [sheet, setSheet] = useState<Sheet>(EMPTY_SHEET);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,6 +159,48 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     };
   }, [loading, serverOrigin, pairing]);
 
+  // The sheet changes here first; the server gets the latest state after a short pause. While a
+  // change is on its way, a refresh doesn't put the older one back.
+  const sheetRef = useRef(sheet);
+  const unsaved = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clientRef = useRef(client);
+  clientRef.current = client;
+
+  const clearLabels = useCallback(() => {
+    if (unsaved.current) clearTimeout(unsaved.current);
+    unsaved.current = null;
+    sheetRef.current = EMPTY_SHEET;
+    setSheet(EMPTY_SHEET);
+    setPrints([]);
+  }, []);
+
+  const saveSheet = useCallback((delay: number) => {
+    if (unsaved.current) clearTimeout(unsaved.current);
+    unsaved.current = setTimeout(() => {
+      const sent = sheetRef.current;
+      clientRef.current?.putSheet(sent).then(
+        () => {
+          if (sheetRef.current === sent) unsaved.current = null;
+        },
+        // Not reachable right now: try again; the sheet stays as it is on this phone.
+        () => {
+          if (sheetRef.current === sent) saveSheet(15_000);
+        },
+      );
+    }, delay);
+  }, []);
+
+  const changeSheet = useCallback(
+    (change: (current: Sheet) => Sheet) => {
+      const next = change(sheetRef.current);
+      if (next === sheetRef.current) return;
+      sheetRef.current = next;
+      setSheet(next);
+      saveSheet(500);
+    },
+    [saveSheet],
+  );
+
   const setServer = useCallback(async (origin: string, newHealth: Health) => {
     const forgotPairing = await settings.saveServer(origin);
     const stored = await settings.loadPairing();
@@ -157,9 +213,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setAlbums([]);
       setMembers([]);
       setMember(null);
+      clearLabels();
     }
     return { forgotPairing };
-  }, []);
+  }, [clearLabels]);
 
   const completePairing = useCallback(
     async (response: PairResponse, deviceName: string, origin?: string) => {
@@ -179,8 +236,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setMemories([]);
       setAlbums([]);
       setMembers([]);
+      clearLabels();
     },
-    [serverOrigin],
+    [serverOrigin, clearLabels],
   );
 
   const forgetPairing = useCallback(async () => {
@@ -190,7 +248,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setAlbums([]);
     setMembers([]);
     setMember(null);
-  }, []);
+    clearLabels();
+  }, [clearLabels]);
 
   const applyAlbum = useCallback((album: Album) => {
     setAlbums((current) => {
@@ -200,6 +259,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       next[i] = album;
       return next;
     });
+  }, []);
+
+  const applyMemory = useCallback((memory: Memory) => {
+    setMemories((current) => (current.some((m) => m.id === memory.id) ? current.map((m) => (m.id === memory.id ? memory : m)) : [...current, memory]));
+  }, []);
+
+  const applyPrint = useCallback((print: Print) => {
+    setPrints((current) => (current.some((p) => p.id === print.id) ? current.map((p) => (p.id === print.id ? print : p)) : [print, ...current]));
   }, []);
 
   const refresh = useCallback(async () => {
@@ -218,6 +285,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setMembers(list);
       }
       if (newHealth.features.includes('albums')) setAlbums((await client.listAlbums()).groups);
+      if (newHealth.features.includes('labels')) {
+        const [earlier, saved] = await Promise.all([client.listPrints(), client.getSheet()]);
+        setPrints(earlier);
+        if (unsaved.current === null) {
+          sheetRef.current = saved;
+          setSheet(saved);
+        }
+      }
     }
   }, [client, pairing]);
 
@@ -237,6 +312,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       completePairing,
       forgetPairing,
       applyAlbum,
+      applyMemory,
+      prints,
+      applyPrint,
+      sheet,
+      changeSheet,
       refresh,
     }),
     [
@@ -254,6 +334,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       completePairing,
       forgetPairing,
       applyAlbum,
+      applyMemory,
+      prints,
+      applyPrint,
+      sheet,
+      changeSheet,
       refresh,
     ],
   );

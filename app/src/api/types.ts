@@ -18,7 +18,11 @@ export type Feature = Extensible<
   | 'invites'
   | 'members'
   | 'albums'
+  // ADR 0025:
   | 'memory_edit'
+  | 'posters'
+  | 'shelves'
+  | 'labels'
   | 'qr'
   | 'shares'
   | 'app_updates'
@@ -55,6 +59,9 @@ export type ErrorCode = Extensible<
   | 'internal'
   | 'unavailable'
   | 'insufficient_storage'
+  | 'conflict'
+  | 'not_backed_up'
+  | 'unsafe_label'
 >;
 
 /** §3.4, `details.reason` of `unsupported_media`. */
@@ -87,6 +94,13 @@ export interface Health {
     accepting: boolean;
     max_upload_bytes: number;
     available_bytes: number;
+  };
+  /** With the feature `labels` (ADR 0025). */
+  printing?: {
+    /** `backup`: nothing is printed before it is in the offsite backup. */
+    gate: Extensible<'backup' | 'off'>;
+    /** False: the address in the codes is a test address. */
+    permanent: boolean;
   };
 }
 
@@ -141,6 +155,10 @@ export interface Album {
   slug: string;
   title: string;
   description?: string;
+  /** Stands for a real album on somebody's shelf (feature `shelves`). */
+  shelf?: boolean;
+  /** The shared album a shelf album was made from. */
+  source_id?: string;
   /** The creator's handle. */
   owner: string;
   shared_with: string[];
@@ -153,6 +171,14 @@ export interface Album {
 export interface AlbumList {
   count: number;
   groups: Album[];
+}
+
+/** §3.10 `POST /groups`. */
+export interface NewAlbum {
+  title: string;
+  description?: string;
+  shelf?: boolean;
+  source_id?: string;
 }
 
 export interface AlbumPatch {
@@ -180,6 +206,102 @@ export interface FinaliseRequest {
   title?: string;
   /** At most 4000 characters. */
   note?: string;
+  /** Albums to put it into (feature `shelves`). */
+  groups?: string[];
+}
+
+/** §3.12 `PATCH /memories/{id}`. Sending the precision replaces the whole date. */
+export interface MemoryPatch {
+  title?: string;
+  note?: string;
+  recorded_at?: string;
+  recorded_at_precision?: RecordedAtPrecision;
+  date_label?: string;
+  people?: string[];
+  tags?: string[];
+}
+
+/** §3.14: what a code points to. */
+export interface Target {
+  scope: 'memory' | 'group';
+  id: string;
+}
+
+export type LabelFormat = 'pocket' | 'mini' | 'square' | 'roll' | 'a4-24' | 'a4-12' | 'a4-8';
+
+/** §3.14: how a label looks. Every field is optional for the server. */
+export interface Look {
+  template?: string;
+  dots: 'square' | 'soft' | 'round';
+  eyes: 'square' | 'round' | 'circle';
+  icon: '' | 'heart' | 'flower' | 'note' | 'play' | 'star';
+  /** `#rrggbb` or `decade`. */
+  ink: string;
+  paper: string;
+  frame: 'none' | 'line' | 'stitch' | 'soft' | 'band';
+  font: 'sans' | 'serif';
+  layout: 'auto' | 'side' | 'stack' | 'only';
+  size: number;
+  radius: number;
+  show_date: boolean;
+  show_code: boolean;
+}
+
+export interface LabelSpec {
+  target: Target;
+  title?: string;
+  line?: string;
+  format: LabelFormat;
+  look: Look;
+}
+
+export interface RenderedLabel {
+  svg: string;
+  width_mm: number;
+  height_mm: number;
+  code_mm: number;
+  module_mm: number;
+  problem: Extensible<'contrast' | 'too_small'> | null;
+}
+
+export interface SheetItem {
+  target: Target;
+  title?: string;
+  line?: string;
+  /** The album on the shelf it is meant for. */
+  shelf_id?: string;
+}
+
+/** §3.15: the sheet in progress, one per member. */
+export interface Sheet {
+  items: SheetItem[];
+  format: LabelFormat;
+  look: Look | null;
+  paper: LabelFormat;
+  last_look: Look | null;
+}
+
+export interface PrintRequest {
+  items: SheetItem[];
+  format: LabelFormat;
+  look: Look;
+}
+
+export interface PrintPage {
+  html: string;
+  slugs: string[];
+  pages: number;
+}
+
+/** §3.16: one print run, as recorded. */
+export interface Print {
+  id: string;
+  printed_at: string;
+  printed_by: string;
+  note?: string;
+  format: LabelFormat;
+  look: Look;
+  items: (Omit<SheetItem, 'target'> & { target: Target & { slug: string } })[];
 }
 
 /** §3.6 `link_state`. */
@@ -194,6 +316,9 @@ export interface MemoryPaths {
   page: string;
   media: string;
   original: string;
+  /** Still pictures (feature `posters`), present when `poster` is not null. */
+  poster?: string;
+  thumb?: string;
 }
 
 /** §3.6 the memory object. Field names and meanings match the sidecar. */
@@ -212,6 +337,12 @@ export interface Memory {
   recorded_at_precision: RecordedAtPrecision;
   date_label?: string;
   people?: string[];
+  /** Free words, lower case. */
+  tags?: string[];
+  /** Who last wrote `note`; absent: the uploader. */
+  note_by?: string;
+  /** The original's size as shown (feature `posters`); null when there is no still picture. */
+  poster?: { width: number; height: number } | null;
   place?: string;
   source?: string;
   owner_note?: string;

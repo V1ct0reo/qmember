@@ -5,14 +5,19 @@ React Native and Expo (TypeScript), as decided in
 nothing with the Go server except the HTTP contract in
 [`docs/architecture/api.md`](../docs/architecture/api.md).
 
-**Status: M1b steps 1–3, plus photos and documents (ADR 0024).** The app connects to a
-server and pairs with a typed code or an invite link, lists the memories this member can see
-and plays or shows one. It records video and takes photos (with the phone's camera app),
-records audio, picks existing videos, audio files, photos and documents (PDF, plain text,
-OpenDocument, Office Open XML), and uploads them through the native
-upload module: resumable, in the background, Wi-Fi by default with a per-item mobile-data
-override. Members create albums, share them with other members and put their own uploads in
-(ADR 0023).
+**Status: the Quilt design (ADR 0025).** The app connects to a server and pairs with a typed
+code or an invite link. Then:
+- **Library, Years, Albums, QR codes:** one overview component with four layouts, the colour of
+  each decade behind its memories, choosing a range by holding and dragging, picture size by
+  two fingers.
+- **One memory:** a card that turns over; title, date, people, tags and story are handwritten on
+  its back and changed there.
+- **Albums**, shared ones and those that stand for real ones on the shelf (ADR 0023, 0025).
+- **QR codes:** the server draws every label; the app collects them on a sheet, changes their
+  look, and hands the page to Android's print dialog.
+- **Adding:** record a voice, take photos and films, choose many pictures at once, sound files and
+  documents. The native module uploads them: resumable, in the background, Wi-Fi by default with
+  a per-item mobile-data override.
 
 Expo SDK 58 (React Native 0.88). There is no EAS project, no `expo-updates` (over-the-air
 updates arrive in M2), and no analytics, crash-reporting or telemetry SDK, ever (ADR 0013,
@@ -26,14 +31,19 @@ app/
 ├── dependency-allowlist.json  every direct dependency, with the reason it is there
 ├── index.ts                 entry point
 ├── jest.contract.config.js  Jest config of the live contract test (see below)
+├── assets/fonts/            Figtree, Fraunces, Kalam (static, subset) with their OFL licences
 ├── src/
-│   ├── App.tsx              navigation (React Navigation native stack)
+│   ├── App.tsx              providers and navigation (React Navigation native stack)
+│   ├── theme.ts, ui.tsx     the design's tokens and shared controls
 │   ├── api/                 typed /api/v1 client, written by hand from api.md, plus tests
-│   ├── state/               server address and pairing (expo-secure-store), app state
-│   ├── uploads/             queue labels, the upload form, the queue polling hook
+│   ├── model/               pure logic with tests: time, layouts and ranges, search, cards, sheet
+│   ├── state/               server address and pairing, the mirror of the archive, view settings
+│   ├── components/          overview, quilt, pictures, icons, album and selection sheets
+│   ├── memory/              front and back of a card, and the three editors
+│   ├── labels/              label previews, the flow of making and printing codes
+│   ├── uploads/             queue labels, adding files, the queue polling hook
 │   ├── albums/              who may do what with an album, names and sharing labels
-│   └── screens/             Library, Server, Pair, Join, Player, Record, RecordAudio,
-│                            UploadDetails, Uploads, Albums, Album, AlbumAdd
+│   └── screens/             one file per screen or tab
 ├── modules/qmember-upload/  local Expo module: the native upload queue (Kotlin) and its TS interface
 └── scripts/
     ├── check-permissions.mjs   enforces the ADR 0021 permission ceiling

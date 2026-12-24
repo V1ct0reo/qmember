@@ -71,7 +71,7 @@ export function PairScreen({ navigation }: ScreenProps<'Pair'>) {
       const response = await app.client.pair({ code: formatPairingCode(normalised), device_name: name });
       await app.completePairing(response, name);
       setCode('');
-      navigation.reset({ index: 0, routes: [{ name: 'Library' }] });
+      navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
     } catch (e) {
       setError(describeError(e));
     } finally {

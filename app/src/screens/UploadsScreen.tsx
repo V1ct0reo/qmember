@@ -8,7 +8,8 @@ import type { ScreenProps } from '../navigation';
 import { useAppState } from '../state/AppState';
 import { canUseMobileData, formatBytes, isFinished, statusText } from '../uploads/uploads';
 import { useUploads } from '../uploads/useUploads';
-import { Button, Muted } from '../ui';
+import { C, NEUTRAL, sans } from '../theme';
+import { Button, Muted, TopBar } from '../ui';
 
 function Row({ item, reload, onPair }: { item: UploadStatus; reload: () => Promise<void>; onPair: () => void }) {
   const run = (action: () => Promise<void>) => async () => {
@@ -29,9 +30,10 @@ function Row({ item, reload, onPair }: { item: UploadStatus; reload: () => Promi
         </View>
       )}
       <View style={local.actions}>
-        {item.waitingReason === 'not_paired' && <Button title="Pair again" onPress={onPair} />}
+        {item.waitingReason === 'not_paired' && <Button small title="Pair again" onPress={onPair} />}
         {item.waitingReason === 'unmetered_network' && canUseMobileData(item) && (
           <Button
+            small
             title={`Use mobile data${item.bytesTotal > 0 ? ` (${formatBytes(item.bytesTotal - item.bytesSent)})` : ''}`}
             kind="secondary"
             onPress={() =>
@@ -42,9 +44,9 @@ function Row({ item, reload, onPair }: { item: UploadStatus; reload: () => Promi
             }
           />
         )}
-        {item.state === 'failed' && <Button title="Try again" kind="secondary" onPress={run(() => QmemberUpload.retryUpload(item.id))} />}
-        {!isFinished(item) && <Button title="Cancel" kind="secondary" onPress={run(() => QmemberUpload.cancelUpload(item.id))} />}
-        {isFinished(item) && <Button title="Remove from list" kind="secondary" onPress={run(() => QmemberUpload.removeUpload(item.id))} />}
+        {item.state === 'failed' && <Button small title="Try again" kind="secondary" onPress={run(() => QmemberUpload.retryUpload(item.id))} />}
+        {!isFinished(item) && <Button small title="Cancel" kind="secondary" onPress={run(() => QmemberUpload.cancelUpload(item.id))} />}
+        {isFinished(item) && <Button small title="Remove from list" kind="secondary" onPress={run(() => QmemberUpload.removeUpload(item.id))} />}
       </View>
     </View>
   );
@@ -58,24 +60,26 @@ export function UploadsScreen({ navigation }: ScreenProps<'Uploads'>) {
   });
 
   return (
-    <FlatList
-      data={uploads}
-      keyExtractor={(u) => u.id}
-      contentContainerStyle={local.list}
-      ListHeaderComponent={<Button title="Add a memory" onPress={() => navigation.navigate('Record')} />}
-      ListEmptyComponent={<Muted>Nothing uploading. Recordings and chosen files appear here until they are on the server.</Muted>}
-      renderItem={({ item }) => <Row item={item} reload={reload} onPair={() => navigation.navigate('Pair')} />}
-    />
+    <View style={{ flex: 1, backgroundColor: NEUTRAL.wash }}>
+      <TopBar title="On its way" onBack={() => navigation.goBack()} />
+      <FlatList
+        data={uploads}
+        keyExtractor={(u) => u.id}
+        contentContainerStyle={local.list}
+        ListEmptyComponent={<Muted center>Nothing is on its way. What you add appears here until it is at home.</Muted>}
+        renderItem={({ item }) => <Row item={item} reload={reload} onPair={() => navigation.navigate('Pair')} />}
+      />
+    </View>
   );
 }
 
 const local = StyleSheet.create({
   list: { padding: 16, gap: 10 },
-  row: { padding: 12, borderRadius: 6, backgroundColor: '#f2f4f7', gap: 6 },
-  title: { fontSize: 17, color: '#111' },
-  meta: { fontSize: 14, color: '#555' },
-  failed: { color: '#a4161a' },
-  bar: { height: 6, borderRadius: 3, backgroundColor: '#d5dbe3', overflow: 'hidden' },
-  fill: { height: 6, backgroundColor: '#1f4e79' },
-  actions: { gap: 8 },
+  row: { padding: 14, borderRadius: 18, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, gap: 6 },
+  title: sans(16, '600'),
+  meta: { ...sans(14), color: C.ink2 },
+  failed: { color: C.alert },
+  bar: { height: 6, borderRadius: 3, backgroundColor: C.soft, overflow: 'hidden' },
+  fill: { height: 6, backgroundColor: C.plum },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });
