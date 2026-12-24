@@ -19,7 +19,6 @@ import (
 	"github.com/V1ct0reo/qmember/server/internal/auth"
 	"github.com/V1ct0reo/qmember/server/internal/sidecar"
 	"github.com/V1ct0reo/qmember/server/internal/ulid"
-	"github.com/V1ct0reo/qmember/server/internal/viewer"
 	"github.com/V1ct0reo/qmember/server/web"
 )
 
@@ -545,7 +544,7 @@ func (s *server) renderDashboard(w http.ResponseWriter, r *http.Request, sess st
 	for _, m := range mems {
 		row := memoryRow{Heading: m.Title, Slug: m.Slug, PageURL: base + "/m/" + m.Slug,
 			Removed: m.LinkState.State != sidecar.StateActive}
-		if date := viewer.DateText(m); row.Heading == "" {
+		if date := m.DateText(); row.Heading == "" {
 			row.Heading = date
 		} else {
 			row.Date = date

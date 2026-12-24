@@ -5,7 +5,9 @@
 // Served: GET /api/v1/health, POST /api/v1/devices/pair (code or invite),
 // tus uploads on /api/v1/uploads, finalise (POST /api/v1/memories), the
 // memory list (GET /api/v1/memories), /api/v1/me and /api/v1/members, the
-// albums on /api/v1/groups, the invite landing page /invite/{token}, and the
+// albums on /api/v1/groups, writing on the back (PATCH /api/v1/memories/{id}),
+// the sheet, labels and prints (/api/v1/me/sheet, /api/v1/labels/render,
+// /api/v1/prints; ADR 0025), the invite landing page /invite/{token}, and the
 // admin UI (login, members, invites, pairing code, devices, memory list).
 // Routes that need a device token are registered with handleDevice; what a
 // device's member may see is the visibility rule of api.md §3.9 (view).
@@ -123,6 +125,8 @@ type server struct {
 	meta sync.Mutex
 	// posterWake tells the poster worker about a new memory.
 	posterWake chan struct{}
+	// runs are the pages handed out for printing lately.
+	runs runs
 }
 
 // New returns the admin plane's handler.
@@ -236,6 +240,7 @@ func newServer(opts Options) (*server, error) {
 	s.routeMembers()
 	s.routeAlbums()
 	s.routeSheet()
+	s.routeLabels()
 	s.routeInvite()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "No such endpoint.", nil)
