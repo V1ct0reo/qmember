@@ -1,0 +1,21 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+<article class="album">
+<header>
+<h1>{{.Title}}</h1>
+{{if .Span}}<p class="date">{{.Span}}</p>{{end}}
+{{if .Description}}<p class="note">{{.Description}}</p>{{end}}
+</header>
+{{if .Items}}
+<ul class="tiles">
+{{range .Items}}<li><a href="{{.URL}}">
+{{if .ThumbURL}}<img src="{{.ThumbURL}}" alt="" loading="lazy">{{else}}<span class="plain">{{.Kind}}</span>{{end}}
+<strong>{{.Title}}</strong>
+{{if .Date}}<small>{{.Date}}</small>{{end}}
+</a></li>
+{{end}}</ul>
+{{else}}
+<p>There is nothing in this album yet.</p>
+{{end}}
+</article>
+{{end}}

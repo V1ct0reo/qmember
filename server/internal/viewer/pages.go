@@ -18,11 +18,15 @@ import (
 )
 
 // DefaultNotice is shown on a removed memory's page when it has no
-// notice_text. Its final wording needs the owner's sign-off (OPEN-QUESTIONS #8).
-const DefaultNotice = "This memory was removed by the family."
+// notice_text, DefaultAlbumNotice on an album's. Their final wording needs
+// the owner's sign-off (OPEN-QUESTIONS #8).
+const (
+	DefaultNotice      = "This memory was removed by the family."
+	DefaultAlbumNotice = "This album was removed by the family."
+)
 
 type pages struct {
-	home, miss, memory, gone, limited, errorPage *template.Template
+	home, miss, memory, album, gone, limited, errorPage *template.Template
 }
 
 func loadPages() (*pages, error) {
@@ -32,7 +36,7 @@ func loadPages() (*pages, error) {
 	var p pages
 	var err error
 	for name, dst := range map[string]**template.Template{
-		"home": &p.home, "miss": &p.miss, "memory": &p.memory, "gone": &p.gone,
+		"home": &p.home, "miss": &p.miss, "memory": &p.memory, "album": &p.album, "gone": &p.gone,
 		"limited": &p.limited, "error": &p.errorPage,
 	} {
 		if *dst, err = load(name); err != nil {
@@ -84,11 +88,14 @@ func (v *viewer) typedCode(w http.ResponseWriter, r *http.Request) {
 		v.miss(w, r, linkstate.Decision{Outcome: linkstate.Mistyped}, false)
 		return
 	}
-	d := v.resolver.Resolve(r.Context(), key)
+	path, d := "/m/", v.resolver.Resolve(r.Context(), key)
+	if d.Outcome.Miss() {
+		path, d = "/g/", v.resolver.ResolveGroup(r.Context(), key) // one namespace
+	}
 	switch d.Outcome {
 	case linkstate.Allow, linkstate.Gone:
-		// A removed memory still resolves; its page says it was removed.
-		w.Header().Set("Location", "/m/"+slug.Canonical(key))
+		// What was removed still resolves; its page says so.
+		w.Header().Set("Location", path+slug.Canonical(key))
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusSeeOther)
 	case linkstate.Broken:
@@ -136,15 +143,18 @@ func (v *viewer) broken(w http.ResponseWriter, r *http.Request, d linkstate.Deci
 	v.render(w, http.StatusInternalServerError, v.pages.errorPage, nil)
 }
 
-// denyPage renders every non-Allow decision for the page route.
+// denyPage renders every non-Allow decision for the page routes.
 func (v *viewer) denyPage(w http.ResponseWriter, r *http.Request, d linkstate.Decision) {
 	switch d.Outcome {
 	case linkstate.Gone:
-		notice := d.Memory.LinkState.NoticeText
-		if notice == "" {
-			notice = DefaultNotice
+		what, notice := "memory", DefaultNotice
+		if d.Group != nil {
+			what, notice = "album", DefaultAlbumNotice
 		}
-		v.render(w, http.StatusGone, v.pages.gone, struct{ Notice string }{notice})
+		if n := d.Notice(); n != "" {
+			notice = n
+		}
+		v.render(w, http.StatusGone, v.pages.gone, struct{ What, Notice string }{what, notice})
 	case linkstate.Broken:
 		v.broken(w, r, d, false)
 	default:
@@ -211,6 +221,56 @@ func (v *viewer) memoryPage(w http.ResponseWriter, r *http.Request, a linkstate.
 		d.DateLine = date
 	}
 	v.render(w, http.StatusOK, v.pages.memory, d)
+}
+
+type albumData struct {
+	Title, Description, Span string
+	Items                    []albumItem
+}
+
+type albumItem struct {
+	URL, Title, Date string
+	ThumbURL         string // "" if it has no still picture
+	Kind             string // what it is, in a word
+}
+
+// albumPage serves an album's page (api.md §4.10), what a printed album code
+// opens. It is put together anew on every request, so what was added since
+// the code was printed is there and what was removed is not (ADR 0025). It
+// links to the memories' own pages, which decide again for themselves.
+func (v *viewer) albumPage(w http.ResponseWriter, r *http.Request, a linkstate.AllowedGroup) {
+	g := a.Group()
+	mems, unreadable, err := a.Members(r.Context())
+	if err != nil {
+		v.broken(w, r, linkstate.Decision{Outcome: linkstate.Broken, Err: err}, false)
+		return
+	}
+	if unreadable > 0 {
+		v.log.Error("an album has unreadable memories (qmember verify)", "album", g.ID, "count", unreadable)
+	}
+	d := albumData{Title: g.Title, Description: g.Description, Span: sidecar.YearSpan(mems)}
+	for _, m := range mems {
+		it := albumItem{URL: "/m/" + m.Slug, Title: m.Title, Date: m.LabelDate(), Kind: kindNames[m.Kind]}
+		if m.HasPoster() {
+			it.ThumbURL = it.URL + "/" + sidecar.ThumbFile
+		}
+		if it.Kind == "" {
+			it.Kind = "Memory"
+		}
+		if it.Title == "" {
+			it.Title, it.Date = it.Date, ""
+		}
+		if it.Title == "" {
+			it.Title = it.Kind
+		}
+		d.Items = append(d.Items, it)
+	}
+	v.render(w, http.StatusOK, v.pages.album, d)
+}
+
+// kindNames are the words for a memory without a picture.
+var kindNames = map[string]string{
+	sidecar.KindVideo: "Video", sidecar.KindAudio: "Recording", sidecar.KindImage: "Photo", sidecar.KindDocument: "Document",
 }
 
 // formatNames name the whitelisted types that are not inline (ADR 0024 §4),

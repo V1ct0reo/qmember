@@ -21,6 +21,16 @@ func (l IndexLocator) Locate(ctx context.Context, key string) (string, bool, err
 	return l.Index.LookupKey(ctx, key)
 }
 
+// LocateGroup implements Locator.
+func (l IndexLocator) LocateGroup(ctx context.Context, key string) (string, bool, error) {
+	return l.Index.GroupByKey(ctx, key)
+}
+
+// Members implements Locator.
+func (l IndexLocator) Members(ctx context.Context, group string) ([]string, error) {
+	return l.Index.MemberDirs(ctx, group)
+}
+
 // ScanLocator locates memories through a slug map built from the sidecars.
 // It is what `serve --viewer-only` uses (no database at all) and the
 // fallback when the index can't be opened. On a miss it rescans the tree, at
@@ -31,7 +41,8 @@ type ScanLocator struct {
 	Log       *slog.Logger
 
 	mu       sync.Mutex
-	byKey    map[string]string
+	byKey    map[string]string // memories: slug key → directory
+	groups   map[string]string // albums: slug key → ID
 	lastScan time.Time
 }
 
@@ -67,17 +78,40 @@ func (l *ScanLocator) scanLocked() error {
 			l.Log.Warn("sidecar scan", "problem", p.Kind, "dir", p.Dir)
 		}
 	}
-	l.byKey = m
+	groups, gproblems, err := sidecar.ScanGroups(l.Root)
+	if err != nil {
+		return err
+	}
+	g := make(map[string]string, len(groups))
+	for _, gr := range groups {
+		g[slug.Key(gr.Slug)] = gr.ID
+	}
+	if l.Log != nil {
+		for _, p := range gproblems {
+			l.Log.Warn("sidecar scan", "problem", p.Kind, "dir", p.Dir)
+		}
+	}
+	l.byKey, l.groups = m, g
 	l.lastScan = time.Now()
 	return nil
 }
 
 // Locate implements Locator.
 func (l *ScanLocator) Locate(_ context.Context, key string) (string, bool, error) {
+	return l.find(key, func() map[string]string { return l.byKey })
+}
+
+// LocateGroup implements Locator.
+func (l *ScanLocator) LocateGroup(_ context.Context, key string) (string, bool, error) {
+	return l.find(key, func() map[string]string { return l.groups })
+}
+
+// find looks key up in the map in returns, and once more after a rescan.
+func (l *ScanLocator) find(key string, in func() map[string]string) (string, bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if dir, ok := l.byKey[key]; ok {
-		return dir, true, nil
+	if v, ok := in()[key]; ok {
+		return v, true, nil
 	}
 	if time.Since(l.lastScan) < l.MinRescan {
 		return "", false, nil
@@ -85,8 +119,25 @@ func (l *ScanLocator) Locate(_ context.Context, key string) (string, bool, error
 	if err := l.scanLocked(); err != nil {
 		return "", false, err
 	}
-	dir, ok := l.byKey[key]
-	return dir, ok, nil
+	v, ok := in()[key]
+	return v, ok, nil
+}
+
+// Members implements Locator. It reads the tree on every call: an album's
+// page shows what is in it now, and nothing tells this locator when a
+// memory was added. Only somebody who holds an album's code gets here.
+func (l *ScanLocator) Members(_ context.Context, group string) ([]string, error) {
+	mems, _, err := sidecar.Scan(l.Root)
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for _, m := range mems {
+		if m.InGroup(group) {
+			dirs = append(dirs, m.Dir())
+		}
+	}
+	return dirs, nil
 }
 
 // Chain asks each locator in turn and returns the first hit. An error from
@@ -99,20 +150,44 @@ type Chain struct {
 
 // Locate implements Locator.
 func (c Chain) Locate(ctx context.Context, key string) (string, bool, error) {
+	return c.first(func(l Locator) (string, bool, error) { return l.Locate(ctx, key) })
+}
+
+// LocateGroup implements Locator.
+func (c Chain) LocateGroup(ctx context.Context, key string) (string, bool, error) {
+	return c.first(func(l Locator) (string, bool, error) { return l.LocateGroup(ctx, key) })
+}
+
+// Members implements Locator: the answer of the first locator that has one.
+func (c Chain) Members(ctx context.Context, group string) (dirs []string, err error) {
+	for _, l := range c.Locators {
+		if dirs, err = l.Members(ctx, group); err == nil {
+			return dirs, nil
+		}
+		c.failed(err)
+	}
+	return nil, err
+}
+
+func (c Chain) failed(err error) {
+	if c.Log != nil {
+		c.Log.Warn("locator failed; trying the next", "err", err)
+	}
+}
+
+func (c Chain) first(ask func(Locator) (string, bool, error)) (string, bool, error) {
 	var lastErr error
 	failed := 0
 	for _, l := range c.Locators {
-		dir, found, err := l.Locate(ctx, key)
+		v, found, err := ask(l)
 		if err != nil {
 			lastErr = err
 			failed++
-			if c.Log != nil {
-				c.Log.Warn("locator failed; trying the next", "err", err)
-			}
+			c.failed(err)
 			continue
 		}
 		if found {
-			return dir, true, nil
+			return v, true, nil
 		}
 	}
 	if failed > 0 && failed == len(c.Locators) {

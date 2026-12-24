@@ -411,6 +411,36 @@ func (ix *Index) LookupKey(ctx context.Context, key string) (dir string, found b
 	return dir, true, nil
 }
 
+// GroupByKey returns the ID of the group whose slug has the given 21-symbol
+// key.
+func (ix *Index) GroupByKey(ctx context.Context, key string) (id string, found bool, err error) {
+	err = ix.db.QueryRowContext(ctx, "SELECT id FROM group_index WHERE slug_key = ?", key).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return id, err == nil, err
+}
+
+// MemberDirs returns the directories (relative) of the memories whose groups
+// hold this group.
+func (ix *Index) MemberDirs(ctx context.Context, group string) ([]string, error) {
+	rows, err := ix.db.QueryContext(ctx, `SELECT dir FROM memories
+		WHERE EXISTS (SELECT 1 FROM json_each(memories.sidecar, '$.groups') WHERE json_each.value = ?)`, group)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var dir string
+		if err := rows.Scan(&dir); err != nil {
+			return nil, err
+		}
+		out = append(out, dir)
+	}
+	return out, rows.Err()
+}
+
 // SlugTaken reports whether any memory or group uses the slug with this key
 // (they share one namespace: /c resolves both, api.md §4.4).
 func (ix *Index) SlugTaken(ctx context.Context, key string) (bool, error) {
