@@ -296,6 +296,23 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
   }, [client, pairing]);
 
+  // Thumbnails are made shortly after an upload (api.md §3.13): look again a few times for the
+  // pictures of what has just come in.
+  const looked = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (!health?.features.includes('posters')) return;
+    const waiting = memories.filter(
+      (m) => m.poster === null && (m.kind === 'image' || m.kind === 'video') &&
+        Date.now() - Date.parse(m.ingested_at) < 10 * 60_000 && (looked.current.get(m.id) ?? 0) < 5,
+    );
+    if (waiting.length === 0) return;
+    const timer = setTimeout(() => {
+      for (const m of waiting) looked.current.set(m.id, (looked.current.get(m.id) ?? 0) + 1);
+      refresh().catch(() => undefined);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [memories, health, refresh]);
+
   const value = useMemo<AppStateValue>(
     () => ({
       loading,

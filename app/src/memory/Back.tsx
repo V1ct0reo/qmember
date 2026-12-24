@@ -43,8 +43,12 @@ export function Back({ memory, size, onLine, canWrite }: { memory: Memory; size:
   const settled = fit !== null;
   // Tried from large to small in an invisible pass until everything fits.
   const onContent = (e: LayoutChangeEvent) => {
-    if (settled || box === null || trial.key !== key) return;
     const height = e.nativeEvent.layout.height;
+    // A shortened story that is still a line too long gives up one more.
+    if (fit !== null && fit.storyLines !== null && box !== null && height > box + 0.5 && fit.storyLines > 1) {
+      return keep({ ...fit, storyLines: fit.storyLines - 1 });
+    }
+    if (settled || box === null || trial.key !== key) return;
     if (height <= box + 0.5) return keep({ size: trial.size, storyLines: null });
     if (trial.size > MIN_WRITING) return setTrial({ key, size: Math.max(MIN_WRITING, trial.size - (height > box * 1.4 ? 3 : 1)) });
     // Still too much: the story shows its beginning and "read on".
@@ -106,7 +110,7 @@ export function Back({ memory, size, onLine, canWrite }: { memory: Memory; size:
       <View style={{ flex: 1, paddingHorizontal: 14, paddingTop: 8 }}>
         <View style={{ flex: 1, overflow: 'hidden' }} onLayout={(e) => setBox(e.nativeEvent.layout.height)}>
           {/* The content may be taller than the card while it is measured, so it is laid out freely. */}
-          <View style={[{ position: 'absolute', left: 0, right: 0, top: 0 }, !settled && { opacity: 0 }]} onLayout={onContent} key={`${key}${writing}${box === null}`}>{content}</View>
+          <View style={[{ position: 'absolute', left: 0, right: 0, top: 0 }, !settled && { opacity: 0 }]} onLayout={onContent} key={`${key}${writing}${box === null}${fit?.storyLines ?? ''}`}>{content}</View>
         </View>
         <Text style={[sans(11.5, '400', 1.3), styles.small]} numberOfLines={1}>
           {scan ? `Scanned ${dayText(memory.ingested_at)}, that is not when it happened` : [memory.original_filename, `from ${archive.personName(memory.uploaded_by)}, ${dayText(memory.ingested_at)}`].filter(Boolean).join(' · ')}

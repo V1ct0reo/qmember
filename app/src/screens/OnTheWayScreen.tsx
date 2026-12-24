@@ -2,7 +2,7 @@
 // be put away; the native queue goes on by itself (ADR 0021).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import QmemberUpload, { type UploadStatus } from '../../modules/qmember-upload';
 import { Icon } from '../components/Icon';
@@ -20,6 +20,9 @@ export function OnTheWayScreen({ navigation, route }: ScreenProps<'OnTheWay'>) {
   const app = useAppState();
   const archive = useArchive();
   const toast = useToast();
+  const window = useWindowDimensions();
+  const side = Math.floor((window.width - 32 - 3 * 4) / 4);
+  const cell = { width: side, height: side };
   const { refresh } = app;
   const { uploads, reload } = useUploads(() => void refresh().catch(() => undefined));
   const { uploadIds, albumId } = route.params;
@@ -105,13 +108,15 @@ export function OnTheWayScreen({ navigation, route }: ScreenProps<'OnTheWay'>) {
             {mine.slice(0, 40).map((u) => {
               const isIn = u.state === 'uploaded';
               return (
-                <View key={u.id} accessible accessibilityLabel={`${u.filename ?? 'File'}: ${statusText(u)}`} style={[styles.cell, u.state === 'uploading' && { borderWidth: 2.5, borderColor: C.coral }, u.state === 'failed' && { borderWidth: 2.5, borderColor: C.alert }]}>
+                <View key={u.id} accessible accessibilityLabel={`${u.filename ?? 'File'}: ${statusText(u)}`} style={[styles.cell, cell]}>
                   <Image source={{ uri: u.fileUri }} style={[StyleSheet.absoluteFill, { opacity: isIn ? 1 : 0.4 }]} resizeMode="cover" resizeMethod="resize" />
+                  {/* A view of its own: a border that comes and goes takes the tile's background with it. */}
+                  {(u.state === 'uploading' || u.state === 'failed') && <View style={[StyleSheet.absoluteFill, { borderRadius: 9, borderWidth: 2.5, borderColor: u.state === 'failed' ? C.alert : C.coral }]} />}
                   {isIn && <View style={styles.tick}><Icon name="check" size={14} color={C.onPlum} /></View>}
                 </View>
               );
             })}
-            {mine.length > 40 && <View style={[styles.cell, { alignItems: 'center', justifyContent: 'center' }]}><Text style={sans(16, '700')}>+{mine.length - 40}</Text></View>}
+            {mine.length > 40 && <View style={[styles.cell, cell, { alignItems: 'center', justifyContent: 'center' }]}><Text style={sans(16, '700')}>+{mine.length - 40}</Text></View>}
           </View>
         )}
         {one && <Field label="What is it?" value={title} onChangeText={setTitle} onEndEditing={() => void saveTitle()} maxLength={200} placeholder="A few words, or later" />}
@@ -141,7 +146,7 @@ const styles = StyleSheet.create({
   ok: { width: 68, height: 68, borderRadius: 24, backgroundColor: C.ok, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
   bar: { height: 8, borderRadius: 4, backgroundColor: C.soft, overflow: 'hidden' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  cell: { width: '24%', aspectRatio: 1, borderRadius: 9, overflow: 'hidden', backgroundColor: NEUTRAL.patch },
+  cell: { borderRadius: 9, overflow: 'hidden', backgroundColor: NEUTRAL.patch },
   tick: { position: 'absolute', right: 5, top: 5, width: 22, height: 22, borderRadius: 8, backgroundColor: C.plum, alignItems: 'center', justifyContent: 'center' },
   note: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: 16, backgroundColor: NEUTRAL.patch },
 });

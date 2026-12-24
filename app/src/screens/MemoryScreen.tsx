@@ -94,6 +94,12 @@ export function MemoryScreen({ route, navigation }: ScreenProps<'Memory'>) {
         <IconButton name="more" label="More" onPress={() => setOpen('more')} />
       </TopBar>
       <ScrollView ref={scroll} contentContainerStyle={{ paddingTop: 6, paddingBottom: 28 }}>
+        {/* The writing on the back is fitted before anybody turns the card, so the turn doesn't wait for it. */}
+        {!turned && (
+          <View style={{ position: 'absolute', left: -3000, opacity: 0 }} pointerEvents="none" importantForAccessibility="no-hide-descendants">
+            <Back memory={memory} size={size} canWrite={false} onLine={() => undefined} />
+          </View>
+        )}
         <Animated.View style={{ alignSelf: 'center', transform: [{ perspective: 1100 }, { rotateY: turn.interpolate({ inputRange: [-1, 0, 1], outputRange: ['-90deg', '0deg', '90deg'] }) }] }}>
           {turned ? <Back memory={memory} size={size} canWrite={writes} onLine={(l) => { setError(null); setOpen(l); }} /> : <Front memory={memory} size={size} />}
         </Animated.View>

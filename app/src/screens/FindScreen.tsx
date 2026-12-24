@@ -1,6 +1,6 @@
 // Search: words, names, years. It runs on the list the app already has.
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -23,6 +23,14 @@ export function FindScreen({ navigation }: ScreenProps<'Find'>) {
   const view = useViewSettings();
   const [text, setText] = useState('');
   const [typing, setTyping] = useState(false);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  // Back from a memory, the field has the focus but the keyboard isn't connected to it, and what
+  // is typed would be lost. Taking the focus away and giving it back connects them.
+  const clear = () => {
+    setText('');
+    input.current?.blur();
+    setTimeout(() => input.current?.focus(), 80);
+  };
   const [mine, setMine] = useState(false);
   const { chosen, setChosen, stop } = useSelection();
 
@@ -43,9 +51,9 @@ export function FindScreen({ navigation }: ScreenProps<'Find'>) {
           <IconButton name="back" label="Back" onPress={() => navigation.goBack()} />
           <View style={styles.field}>
             <Icon name="search" size={20} />
-            <TextInput autoFocus value={text} onChangeText={(v) => { setText(v); setTyping(true); }} onSubmitEditing={() => setTyping(false)} returnKeyType="search" autoCorrect={false}
+            <TextInput ref={input} autoFocus value={text} onChangeText={(v) => { setText(v); setTyping(true); }} onSubmitEditing={() => setTyping(false)} returnKeyType="search" autoCorrect={false}
               placeholder="A word, a name, a year" placeholderTextColor={C.ink2} accessibilityLabel="Search" style={styles.input} />
-            {text !== '' && <IconButton name="x" size={18} label="Clear" onPress={() => setText('')} />}
+            {text !== '' && <IconButton name="x" size={18} label="Clear" onPress={clear} />}
           </View>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', height: 54, paddingLeft: 10 }}>
@@ -67,7 +75,7 @@ export function FindScreen({ navigation }: ScreenProps<'Find'>) {
       )}
       <View style={{ flex: 1 }}>
         <Overview memories={found} layout={layout} columns={view.columns(layout)} onColumns={(n) => view.setColumns(layout, n)} headings={layout === 'gallery'}
-          onOpen={(m) => navigation.navigate('Memory', { memoryId: m.id })} chosen={chosen} onChoose={setChosen} bottom={chosen ? 110 : 40 + insets.bottom} covered={chosen ? DOCK_HEIGHT + insets.bottom : 0}
+          onOpen={(m) => { Keyboard.dismiss(); navigation.navigate('Memory', { memoryId: m.id }); }} chosen={chosen} onChoose={setChosen} bottom={chosen ? 110 : 40 + insets.bottom} covered={chosen ? DOCK_HEIGHT + insets.bottom : 0}
           header={more > 0 ? <View style={{ paddingHorizontal: 16 }}><LinkText title={`${more} more from the others`} onPress={() => setMine(false)} /></View> : undefined}
           empty={text.trim() === '' ? <Muted center>For example “lake 1987”, a name, or “recording”.</Muted> : <Muted center>Nothing for “{text.trim()}”. Try fewer words, or a year.</Muted>} />
       </View>
