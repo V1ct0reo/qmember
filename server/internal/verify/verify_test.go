@@ -280,3 +280,71 @@ func TestMembersAndAlbumsAreSound(t *testing.T) {
 		t.Fatalf("report = %+v", rep)
 	}
 }
+
+// The print ledger and the still pictures (ADR 0025): a damaged ledger file
+// is damage, a lost picture is only a note, because the server makes it
+// again.
+func TestLedgerAndPosters(t *testing.T) {
+	r := archive(t)
+	m := add(t, r, "01M9NB4PXRV8N2QK4R7T1W9XAB", "20261212-7Q2M9XHP4RT0M", 100)
+	m.Poster = &sidecar.Poster{Status: sidecar.PosterDone, Width: 4, Height: 3, Attempts: 1}
+	if err := sidecar.Write(r, m); err != nil {
+		t.Fatal(err)
+	}
+	const label, batch = "01M9QBZ3K4D7N8P2R5S6T9V0WX", "01M9QBZ3K4D7N8P2R5S6T9V0WY"
+	at := "2026-12-24T18:00:00+01:00"
+	target := sidecar.Target{Scope: "memory", ID: m.ID, Slug: m.Slug}
+	l := &sidecar.Label{Schema: sidecar.SchemaLabelV1, ID: label, Encoded: "HTTPS://EXAMPLE.INVALID/M/" + m.Slug, Host: "EXAMPLE.INVALID",
+		Target: target, PrintBatch: batch, PrintedAt: at, Status: "printed"}
+	p := &sidecar.Print{Schema: sidecar.SchemaPrintV1, ID: batch, PrintedAt: at, PrintedBy: "anna", Format: "pocket", Look: []byte("{}"),
+		Base: "https://example.invalid", Items: []sidecar.PrintItem{{LabelID: label, Target: target}}}
+	write := func(rel, content string) {
+		t.Helper()
+		if err := dataroot.MkdirAllSynced(filepath.Dir(r.Abs(rel))); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.Abs(rel), []byte(content), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := sidecar.WriteLabel(r, l); err != nil {
+		t.Fatal(err)
+	}
+	if err := sidecar.WritePrint(r, p); err != nil {
+		t.Fatal(err)
+	}
+	only := func(fs []Finding) string {
+		var out []string
+		for _, f := range fs {
+			out = append(out, f.Category)
+		}
+		sort.Strings(out)
+		return strings.Join(out, " ")
+	}
+	check := func(when string, problems, notes []string) {
+		t.Helper()
+		rep, err := Run(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if only(rep.Problems) != strings.Join(problems, " ") {
+			t.Errorf("%s: problems %v, want %v", when, rep.Problems, problems)
+		}
+		if only(rep.Notes) != strings.Join(notes, " ") {
+			t.Errorf("%s: notes %v, want %v", when, rep.Notes, notes)
+		}
+	}
+	check("without page and pictures", []string{UnreadablePrint}, []string{MissingPoster, MissingPoster})
+	write(p.Dir()+"/sheet.html", "<!doctype html>")
+	write(m.DerivedDir()+"/poster.jpg", "x")
+	write(m.DerivedDir()+"/thumb.jpg", "x")
+	check("complete", nil, nil)
+
+	os.Mkdir(r.Abs("labels/01M9QBZ3K4D7N8P2R5S6T9V0WZ"), 0o750)
+	check("interrupted", nil, []string{InterruptedPrint})
+	write(p.Dir()+"/sheet.html", "<!-- "+r.Dir()+" -->")
+	check("host path", []string{AbsolutePath}, []string{InterruptedPrint})
+	write(l.Dir()+"/label.json", "{")
+	write(p.Dir()+"/print.json", `{"schema": "qmember/print/v1"}`)
+	check("damaged", []string{UnreadableLabel, UnreadablePrint}, []string{InterruptedPrint})
+}
