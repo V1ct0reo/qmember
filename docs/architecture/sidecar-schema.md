@@ -55,10 +55,12 @@ the sidecar exists, the media file is complete.
 | `duration_seconds` | number | – | From ffprobe (`format.duration`). Never set for images and documents. |
 | `title` | string | ✔ | Human title. Plain text; HTML is never interpreted. May be `""` (untitled); pages then show the date instead. |
 | `note` | string | – | Free-text context for the viewer page. Plain text. |
+| `note_by` | string | – | *v1.x, ADR 0025.* Handle of the member who last wrote `note`. Absent: the uploader. |
 | `recorded_at` | string or null | ✔ | When the memory happened: ISO-8601 **with the UTC offset the client supplied**, written as `YYYY-MM-DDTHH:MM:SS±HH:MM`. For approximate dates, the earliest plausible instant (e.g. `1987-12-01T00:00:00+01:00` for "Christmas 1987"). `null` exactly when `recorded_at_precision` is `"unknown"`. |
 | `recorded_at_precision` | string | ✔ | `"exact"` \| `"day"` \| `"month"` \| `"year"` \| `"decade"` \| `"unknown"` (§1.1). Digitised tapes and remembered events rarely have exact timestamps; this keeps the archive from fabricating history. Viewer pages render the date at this precision. Writers always write it; readers treat an absent value as `"exact"` (the field was optional before the freeze). |
 | `date_label` | string | – | Human wording shown instead of a computed date, e.g. `"Christmas 1987"`, `"summer at the lake, early 90s"`. Plain text. |
 | `people` | array of string | – | Free-text names of who appears in or tells the memory. No identity model, no linking — just names a 2046 reader recognises. |
+| `tags` | array of string | – | *v1.x, ADR 0025.* Free words, lower case, e.g. `["lake", "boat"]`. |
 | `place` | string | – | Free-text place, e.g. `"Grandma's garden"`. Never GPS; no geocoding dependency. |
 | `source` | string | – | **Owner-only.** Provenance, e.g. `"VHS tape 'Christmas 87', digitised 2026"`. |
 | `owner_note` | string | – | **Owner-only.** Private context never shown to viewers. |
@@ -68,6 +70,7 @@ the sidecar exists, the media file is complete.
 | `groups` | array of string | ✔ | Group ULIDs; `[]` when the memory is in no group. Groups exist from M1b, as albums (ADR 0023 §5). **Scope note:** membership is rendered on the memory page as the group *title in text only*, never a link to `/g/…` — capability scope must not escalate upward (ADR 0007). |
 | `link_state` | object | ✔ | **The system of record for revocation**, §1.4. The DB row is a cache. |
 | `derivative` | object | – | State of the web copy (ADR 0006): `{"status": "none"\|"done"\|"failed", "file": "<path>", "ffmpeg_version": "…", "attempts": n}`. **Absent** means no decision has been made yet; with `transcode = "off"` (the development default, ADR 0022 §5) it stays absent, and the sweep treats absent as "check". `"none"`: the probe says the original is already web-ready, so no copy is needed. `"done"`: `file` exists; it is `derived/<ULID>/web.mp4` or `derived/<ULID>/web.m4a`. `"failed"`, after N retries, is a served-from-original state, alerted via `/healthz`, never a silent queue entry. `ffmpeg_version` records what produced the copy (ADR 0010 drift tracking). |
+| `poster` | object | – | *v1.x, ADR 0025.* The still pictures made from the original: `{"status": "done"\|"none"\|"failed", "width": 4032, "height": 3024, "ffmpeg_version": "…", "attempts": n}`. `done`: `derived/<ULID>/poster.jpg` and `thumb.jpg` exist; `width` and `height` are the original's, after its rotation is applied. `none`: this kind has no picture. Absent: not decided yet. |
 | `print_batches` | array of string | – | IDs of label-sheet print runs this memory's QR appeared in — recorded at print time so "gate everything on that stolen sheet" is a selectable set forever (ADR 0007). Cheap now, impossible to retrofit onto paper. Non-empty means the slug is frozen (ADR 0003). The full record of each physical label (exact URL, host, placement) lives in the print ledger, §3. |
 
 ### 1.1 Dates, precision and the slug's date (ADR 0003)
@@ -80,6 +83,11 @@ the sidecar exists, the media file is complete.
 | `year` | The year | 1 January, `00:00:00` | `YYYY0000` |
 | `decade` | Roughly when | 1 January of the earliest plausible year | `YYYY0000` |
 | `unknown` | No usable date | `null` | `00000000` |
+
+Seasons and "around" are wording on top of these (ADR 0025): "Summer 1987" is `month` with
+`1987-06-01` and `date_label` `"Summer 1987"` (spring 1 March, summer 1 June, autumn
+1 September, winter 1 December of the year named); "Around 1975" is `year` with `1975-01-01`
+and `date_label` `"Around 1975"`.
 
 `YYYY`, `MM` and `DD` are the calendar date **in `recorded_at`'s own offset**, not in UTC
 (ADR 0003). The server derives the slug date when it mints the slug. A later correction of
@@ -141,7 +149,7 @@ decides it per template later:
   `recorded_at_precision`) or `date_label`, `people`, `place`, `duration_seconds`, group
   titles (text only, ADR 0007).
 - **Owner-only** (admin UI and app, never rendered on `/m/`, `/g/`, `/s/`): `source`,
-  `owner_note`, `original_filename`, `uploaded_by`, `also_uploaded_by`, `print_batches`, technical fields.
+  `owner_note`, `original_filename`, `uploaded_by`, `also_uploaded_by`, `note_by`, `tags`, `poster`, `print_batches`, technical fields.
 - New fields default to **owner-only** unless this table says otherwise.
 
 ### 1.4 `link_state` object
@@ -255,7 +263,9 @@ printing stay in M2.
 | `link_state` | object | ✔ | Same object and same sidecar-first rule as memories (§1.4) |
 | `description` | string | – | Public text shown on the group page, e.g. what the album page is about. |
 | `order` | array of string | – | Memory ULIDs in display order — a printed page tells a story in sequence. **A display hint only:** membership truth stays in each memory's `groups` array; members missing from `order` are appended by `recorded_at` (memories with `null` last); ULIDs in `order` that are not members are ignored. |
-| `sealed_at` | string | – | Set when the group's code is first printed (ADR 0014). From then on, membership changes require a confirmation naming where the code is glued (OPEN-QUESTIONS #21). |
+| `shelf` | boolean | – | *v1.x, ADR 0025.* `true`: the group stands for a real album on somebody's shelf. Absent means `false`. |
+| `source_id` | string | – | *v1.x, ADR 0025.* ULID of the shared album a shelf album was made from. |
+| `sealed_at` | string | – | **Not used** (ADR 0025: a printed album stays open). Was: set when the group's code is first printed (ADR 0014). From then on, membership changes require a confirmation naming where the code is glued (OPEN-QUESTIONS #21). |
 | `print_batches` | array of string | – | As for memories |
 | `owner` | string | – | *v1.x, added for M1b (ADR 0023 §5).* Handle of the member who created the group (an album) and may rename, share and edit it. Absent means the archive's owner, `"owner"`. |
 | `shared_with` | array of string | – | *v1.x, added for M1b.* Handles of the members the group is shared with, sorted. Absent means `[]`. Who sees what is an app concern (api.md §3.9); the viewer page `/g/<slug>` stays a capability URL like every slug link. |
@@ -286,6 +296,24 @@ these files. Each print run's sheet is kept, exactly as printed, in
 | `status` | string | ✔ | `"printed"` \| `"glued"` \| `"damaged"` \| `"void"`. |
 | `placement` | object | – | `{"album": "Family album 2026", "page": "14", "glued_at": "…"}` — owner-only. Enables "remove everything in a lost album" and the album back-page index. |
 | `caption` | string | – | The human text printed next to the code. |
+| `shelf_id` | string | – | *v1.x, ADR 0025.* ULID of the shelf album this label is meant for. |
+
+### 3.1 `print.json` — `qmember/print/v1` (ADR 0025)
+
+At `labels/batches/<batch>/print.json`, one per print run; `<batch>` is a ULID. Next to it
+`sheet.html`, exactly what was sent to the printer. Written after its labels.
+
+| Field | Type | Req | Meaning |
+|---|---|---|---|
+| `schema` | string | ✔ | `"qmember/print/v1"` |
+| `id` | string | ✔ | ULID; equals the directory name. |
+| `printed_at` | string | ✔ | ISO-8601 with offset |
+| `printed_by` | string | ✔ | The member's handle. |
+| `note` | string | – | What the labels are for, in the person's words. |
+| `format` | string | ✔ | A format of api.md §3.14. |
+| `look` | object | ✔ | The look of api.md §3.14, as used. |
+| `base` | string | ✔ | The viewer address in the codes. |
+| `items` | array | ✔ | `[{"label_id", "target": {"scope", "id", "slug"}, "title", "line", "shelf_id"}]`; the last three are optional. |
 
 Share links (`/S/`, ADR 0020) are **not** in the ledger and not in any sidecar: they are
 disposable by design and live in SQLite only.
@@ -310,7 +338,9 @@ disposable by design and live in SQLite only.
 - **v1.x additions so far** (2026-12-13, M1b, ADR 0023): `also_uploaded_by` in
   `memory.json`; `owner` and `shared_with` in `group.json`. `uploaded_by` names a member's
   handle, the meaning it was reserved for. (2026-12-21, ADR 0024): the `kind` values `image`
-  and `document`, with their rows in §1.2.
+  and `document`, with their rows in §1.2. (2026-12-24, ADR 0025): `note_by`, `tags` and
+  `poster` in `memory.json`; `shelf` and `source_id` in `group.json`; `shelf_id` in
+  `label.json`; the new file `print.json`.
 
 ## 5. What is deliberately NOT in the sidecar
 
@@ -341,7 +371,7 @@ Linux host, a bind mount on a NAS). Nothing inside it knows where it is.
 ├── media/<YYYY>/<MM>/<ULID>/
 │   ├── original.<ext>          the master, byte for byte, write-once (ADR 0005/0006)    M1
 │   └── memory.json             the sidecar, written last (§1)                           M1
-├── derived/<ULID>/             web.mp4 or web.m4a, poster.jpg; regenerable but
+├── derived/<ULID>/             web.mp4 or web.m4a, poster.jpg, thumb.jpg; regenerable but
 │                               backed up (ADR 0005, 0006)                               M2
 ├── groups/<ULID>/group.json    group sidecars (§2), as albums                           M1b
 ├── labels/<ULID>/label.json    print ledger, one per physical label (§3)                M2

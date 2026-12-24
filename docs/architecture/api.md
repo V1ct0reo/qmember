@@ -206,8 +206,9 @@ Network errors and timeouts are queued states: retry with backoff (ADR 0016).
   and `"albums"` (the album endpoints and the visibility rule, §3.9, §3.10). A server that
   accepts photos lists `"images"`, and one that accepts documents lists `"documents"`
   (ADR 0024; the whitelist is sidecar-schema §1.2). Names reserved
-  for later milestones: `groups` (group pages and printing, M2), `memory_edit`, `qr`,
-  `shares`, `app_updates`, `apk_updates`.
+  for later milestones: `groups`, `qr`, `shares`, `app_updates`, `apk_updates`.
+  ADR 0025 adds `"memory_edit"` (§3.12), `"posters"` (§3.13), `"shelves"` (`shelf` albums and
+  finalise's `groups`, §3.10, §3.4) and `"labels"` (§3.14–§3.16).
 
 ### 2.6 Compatibility rule
 
@@ -266,6 +267,13 @@ feature-detect through `features`.
 | `DELETE` | `/api/v1/uploads/{upload_id}` | bearer | tus termination, i.e. cancel (§3.3) |
 | `POST` | `/api/v1/memories` | bearer | Finalise an upload into a memory (§3.4) |
 | `GET` | `/api/v1/memories` | bearer | Full memory list (§3.5) |
+| `PATCH` | `/api/v1/memories/{id}` | bearer | Write on the back: title, note, date, people, tags (§3.12) |
+| `POST` | `/api/v1/labels/render` | bearer | Draw labels (§3.14) |
+| `GET`, `PUT` | `/api/v1/me/sheet` | bearer | The caller's sheet in progress (§3.15) |
+| `POST` | `/api/v1/prints/render` | bearer | The page to hand to the printer (§3.16) |
+| `GET`, `POST` | `/api/v1/prints` | bearer | Earlier prints; record one (§3.16) |
+| `PATCH` | `/api/v1/prints/{id}` | bearer | Change a print's note (§3.16) |
+| `GET` | `/api/v1/prints/{id}/html` | bearer | The same page again (§3.16) |
 | `GET` | `/api/v1/me` | bearer | The caller's member and device (§3.8) |
 | `GET` | `/api/v1/members` | bearer | The active members, for sharing (§3.8) |
 | `GET` | `/api/v1/groups` | bearer | The albums the caller can see (§3.10) |
@@ -308,6 +316,7 @@ a large upload.
 | `viewer_base_url` | Base for the viewer paths in memory objects (§3.6, §3.7). No trailing slash. The config value if set, otherwise derived from the request's `Host` (§1.2). |
 | `uploads.max_upload_bytes` | Largest `Upload-Length` accepted. Config `max_upload_gb`, default 16 GiB. Also sent as `Tus-Max-Size` (§3.3). |
 | `uploads.available_bytes` | `max(0, free bytes on the data root's filesystem − min_free_gb)`. `min_free_gb` defaults to 15 on the dev box (ADR 0022 §5). A tus creation whose `Upload-Length` is above this value is refused with 507. |
+| `printing` | With the feature `labels`: `{"gate": "backup"\|"off", "permanent": false}`. `gate` is the config's `print_gate` (ADR 0025). `permanent` is true only when `viewer_base_url` is configured with `https://`; otherwise the app says that printed codes are for trying out. |
 | `uploads.accepting` | `available_bytes > 0`. When `false`, the app shows "server is out of space" as a queued state. |
 
 The app warns **before** uploading when a file is larger than `max_upload_bytes`, or than
@@ -492,8 +501,10 @@ Turns a complete upload into a memory and returns it with its slug. Bearer auth.
 | `title` | – | Plain text, at most 200 characters. Default `""` (untitled; the viewer page then shows the date). HTML is never interpreted. |
 | `note` | – | Plain text, at most 4000 characters. |
 
+| `groups` | – | Feature `shelves`. Album IDs, at most 20: the memory is put into each, by the rules of §3.10, also when the answer is 200. IDs that name no album the caller can see are ignored, so an album that went away never blocks an upload. |
+
 The date comes from the upload's `recorded_at` and `recorded_at_precision` (§3.3), not from
-this body. Album membership is set afterwards (§3.10).
+this body.
 
 **What the server does, in this order** (the order is part of the contract):
 
@@ -673,7 +684,8 @@ The fields have the same names and meanings as in the sidecar (`sidecar-schema.m
 | `note` | string | optional | |
 | `recorded_at` | string or null | always | `null` exactly when the precision is `unknown`. |
 | `recorded_at_precision` | string | always | Show the date at this precision. Extensible: show an unknown value at year precision. |
-| `date_label`, `people`, `place`, `source`, `owner_note` | | optional | As in the sidecar. M1 has no way to set them; M2 editing does (§6). |
+| `date_label`, `people`, `tags`, `note_by`, `place`, `source`, `owner_note` | | optional | As in the sidecar. The first four are set by §3.12. |
+| `poster` | object or null | with `posters` | `{"width": 4032, "height": 3024}`, the original's size as shown; `null` when there is no still picture (§3.13). |
 | `duration_seconds` | number | optional | From ffprobe. |
 | `size_bytes` | integer | always | |
 | `sha256` | string | always | Lowercase hex. |
@@ -684,7 +696,7 @@ The fields have the same names and meanings as in the sidecar (`sidecar-schema.m
 | `groups` | array of string | always | IDs of the albums (§3.10) that hold the memory **and that the caller can see** (§3.9). `[]` when none. |
 | `link_state` | object | always | `{state, changed_at, notice_text?}`, as in the sidecar. Extensible: **an unknown `state` is treated like `removed`**, i.e. not playable. |
 | `backed_up_at` | string or null | always | When the memory was first in a successful offsite backup. **Always `null` until backups exist (M3).** The app offers deleting its local copy only when this is set, and only on explicit user action (ADR 0013, ADR 0021). |
-| `paths` | object | always | Viewer paths, relative to `viewer_base_url`: `page`, `media`, `original` (§3.7). |
+| `paths` | object | always | Viewer paths, relative to `viewer_base_url`: `page`, `media`, `original` (§3.7), and `poster` and `thumb` when `poster` isn't null. |
 
 Not exposed: `schema`, `original_file`, `probed_container`, `derivative` and `print_batches`
 (server internals or later features).
@@ -825,6 +837,8 @@ memory's `groups` array, not in the album. The group page `/g/{slug}` and printi
 | `slug` | string | always | The album's own canonical slug (sidecar-schema §2), minted at creation with the creation date. The M1b app doesn't show it. |
 | `title` | string | always | Plain text, 1 to 200 characters. |
 | `description` | string | optional | Plain text, at most 4000 characters. |
+| `shelf` | boolean | optional | `true` for an album that stands for a real one on the shelf (ADR 0025). |
+| `source_id` | string | optional | The shared album a shelf album was made from. |
 | `owner` | string | always | The handle of the member who created it. |
 | `shared_with` | array of string | always | Handles of the members it is shared with, sorted, without duplicates and without the album's `owner`. `[]` when it isn't shared. |
 | `created_at` | string | always | |
@@ -876,6 +890,8 @@ Bearer auth. **Request**
 |---|---|---|
 | `title` | ✔ | Plain text, 1 to 200 characters after surrounding white space is removed. |
 | `description` | – | Plain text, at most 4000 characters. |
+| `shelf` | – | `true` makes a shelf album. Fixed from then on. |
+| `source_id` | – | With `shelf`: an album the caller can see, else 400 `invalid_request` (`source_id`). |
 
 **201** `{"group": <album>}`, with `owner` the caller's member, `shared_with` `[]` and
 `memory_ids` `[]`. Every call creates a new album: the app sends it once per tap of the user.
@@ -963,6 +979,125 @@ HTML for a person; the app never calls it. `GET` and `HEAD`; other methods get 4
 plain-HTTP rule of §1.2 to `server`, calls health (§3.1), and pairs with
 `{"invite": "<token>", "device_name": "…"}` (§3.2).
 
+### 3.12 `PATCH /api/v1/memories/{id}`: writing on the back (ADR 0025)
+
+Feature `memory_edit`. Bearer auth. **Whoever can see the memory (§3.9) may change it.** Any of
+these fields; absent or `null` ones stay as they are.
+
+```json
+{ "title": "Low tide", "note": "Four jumpers, in July.",
+  "recorded_at": "1987-06-01T00:00:00+02:00", "recorded_at_precision": "month",
+  "date_label": "Summer 1987", "people": ["Elsa", "Karl"], "tags": ["lake"] }
+```
+
+| Field | Meaning |
+|---|---|
+| `title` | At most 200 characters. `""` makes it untitled. |
+| `note` | At most 4000 characters. `""` removes it. When it changes, the server sets `note_by` to the caller's handle (and removes it with the note). |
+| `recorded_at`, `recorded_at_precision`, `date_label` | The date, always as a whole: sending `recorded_at_precision` replaces all three. `recorded_at` as in §3.3 (absent exactly with `unknown`), `date_label` at most 100 characters, absent or `""` for none. `recorded_at` or `date_label` without the precision is 400 `invalid_request` (`recorded_at_precision`). |
+| `people` | Replaces the list: at most 50 names of 1 to 100 characters, duplicates dropped, order kept. |
+| `tags` | Replaces the list: at most 50 of 1 to 60 characters, lower-cased, duplicates dropped. |
+
+**200** `{"memory": <memory>}`. If the slug's date part changes and the memory was never printed,
+the server mints a new slug (ADR 0003): `slug` and `paths` in the answer are new and the old
+address answers 404. A printed memory keeps its slug. Nothing is written when nothing changes.
+**Errors:** 400; 401; 404.
+
+### 3.13 Posters
+
+Feature `posters`. For photos and videos the server makes two JPEGs without metadata, shortly after
+finalise: `paths.poster` (longest side at most 1600 px) and `paths.thumb` (at most 640 px),
+served by the viewer plane (§4.9). Until they exist, and for everything without a picture,
+`poster` is `null`: the app shows the kind instead and never loads originals into a list.
+
+### 3.14 `POST /api/v1/labels/render`: drawing labels
+
+Feature `labels` (ADR 0014, ADR 0025). Bearer auth. The server draws every label; the app shows
+the SVG and never makes a code itself.
+
+```json
+{ "labels": [ { "target": { "scope": "memory", "id": "01M9…" }, "title": "The bicycle", "line": "He was twelve.",
+                "format": "pocket", "look": { "…": "…" } } ] }
+```
+
+1 to 48 labels. `target.scope` is `memory` or `group`; a target the caller can't see is 404.
+`title` absent means the target's own title, `""` none; at most 200 characters. `line` at most 200.
+
+| Format | Millimetres | |
+|---|---|---|
+| `pocket`, `mini`, `square`, `roll` | 50 × 76, 46 × 62, 62 × 62, 50 × 30 | one label on photo or label paper |
+| `a4-24`, `a4-12`, `a4-8` | 47.5 × 46, 63.3 × 69, 95 × 69 | an A4 page of 4 × 6, 3 × 4 or 2 × 4 |
+
+**The look.** Every field optional; the default in bold.
+
+| Field | Values |
+|---|---|
+| `template` | A name the app gives it, at most 40 characters; not interpreted. |
+| `dots` | **`square`**, `soft`, `round` |
+| `eyes` | **`square`**, `round`, `circle` |
+| `icon` | **`""`**, `heart`, `flower`, `note`, `play`, `star` |
+| `ink`, `paper` | `#rrggbb`, or `decade`: the deep and the wash colour of the target's decade. **`#2b1f26`**, **`#ffffff`** |
+| `frame` | **`none`**, `line`, `stitch`, `soft`, `band` |
+| `font` | **`sans`**, `serif` |
+| `layout` | **`auto`**, `side`, `stack`, `only` (the code without words) |
+| `size` | 0 to 1, from 17 mm to what the format allows. **0.75** |
+| `radius` | 0 to 5 mm. **2** |
+| `show_date`, `show_code` | **`true`** each: the date line; the address and the slug to type |
+
+**200**
+
+```json
+{ "labels": [ { "svg": "<svg …>", "width_mm": 50, "height_mm": 76, "code_mm": 32, "module_mm": 0.78, "problem": null } ] }
+```
+
+- In the order asked. `svg` is self-contained: a `viewBox` in millimetres, text as outlines, only
+  `path`, `rect`, `g`, `circle` and presentation attributes; no script, no reference, no font.
+- `problem`: `null`, `"contrast"` (under 4.5:1, or the ink lighter than the paper) or
+  `"too_small"` (a module under 0.4 mm). Such a label is drawn but can't be printed.
+- When words don't fit, the code shrinks to 20 mm, then the lettering, then the code to 17 mm, then
+  the words end in "…".
+- **Errors:** 400 `invalid_request` (`details.field`, e.g. `labels[0].look.ink`); 401; 404.
+
+### 3.15 `/api/v1/me/sheet`: the sheet in progress
+
+Feature `labels`. One per member, the same on all of their phones. `GET` and `PUT` both answer **200**:
+
+```json
+{ "items": [ { "target": { "scope": "memory", "id": "01M9…" }, "title": "…", "line": "…", "shelf_id": "01M9…" } ],
+  "format": "a4-12", "look": { "…": "…" }, "paper": "pocket", "last_look": { "…": "…" } }
+```
+
+`title`, `line` and `shelf_id` are optional, with the meanings of §3.14 and §3.16. `look` is the
+sheet's one look and `null` while it is empty; `last_look` is the look this person used last, `null`
+at first; `paper` is the format they last printed one label on. `PUT` replaces the whole; at most 200 items, a target only once. A
+new member gets an empty sheet with `a4-12` and `pocket`. Items the caller can no longer see
+are left out. The sheet is kept in SQLite only: losing it loses a list, never a memory.
+
+### 3.16 Prints (the ledger, ADR 0014 and 0025)
+
+Feature `labels`. Three steps: get the page, let Android print it, record it when the person says it came out.
+
+**`POST /api/v1/prints/render`** `{"items": […], "format": "a4-12", "look": {…}}`, items as in §3.15,
+1 to 200. **200** `{"html": "<!doctype html>…", "slugs": ["…"], "pages": 1}`: one self-contained page with
+`@page` sizes in millimetres. `slugs` are the codes in it, in the items' order. **Errors:** 400; 404 for a target;
+409 `not_backed_up` with `details.ids` when the gate is on (ADR 0014: nothing is printed before it
+is in the offsite backup); 422 `unsafe_label` with `details.index` and `details.problem`.
+
+**`POST /api/v1/prints`**: the same body plus `slugs` as received, optional `note` (at most 500
+characters) and `shelf_id`. The same checks, then the server freezes the slugs (`print_batches`), writes
+the labels and the page, and puts memories into the shelf album named by the item's `shelf_id`,
+or else the print's, where §3.10 allows it (others are skipped). **201** `{"print": <print>}`.
+409 `conflict` when a slug has changed since: render again. Repeating the request records a second print.
+
+**The print object** `{"id", "printed_at", "printed_by", "note"?, "format", "look", "items": [{"target": {"scope","id","slug"}, "title"?, "line"?, "shelf_id"?}]}`.
+
+**`GET /api/v1/prints`** `{"count", "prints"}`, newest first: the prints that hold something the caller
+can see, with only those items. A memory "has a code" when it is in one of them.
+**`PATCH /api/v1/prints/{id}`** `{"note"?, "shelf_id"?}`: whoever printed it, or the archive's owner; others 403.
+`""` removes either. A new `shelf_id` puts the memories into that album as above.
+**`GET /api/v1/prints/{id}/html`** `{"html"}`: the stored page, to print it again; records nothing.
+404 unless the caller can see every item.
+
 ---
 
 ## 4. Viewer routes (HTML and bytes)
@@ -1032,7 +1167,7 @@ names (ADR 0020 §4).
   - well-formed with a valid check character, but no such memory: 404 "unknown code" page,
     with the form;
   - a memory: **303 See Other**, `Location: /m/<canonical slug>`;
-  - a group (M2): 303 to `/g/<canonical slug>`.
+  - an album: 303 to `/g/<canonical slug>` (§4.10).
 - `/c` resolves memory and group slugs only, never share tokens (ADR 0020 §4).
 - Misses count against the miss rate limit. The `code` value is never logged.
 
@@ -1074,6 +1209,20 @@ are on the whitelist but not inline.
 Like `/media`, but always the original, with `Content-Disposition: attachment;
 filename="<canonical slug>.<ext>"` (e.g. `20261212-7Q2M9XHP4RT0M.mp4`). The client's
 `original_filename` is owner-only and never appears here. Range requests work as in §4.6.
+
+### 4.9 `GET /m/{slug}/poster.jpg` and `/thumb.jpg`
+
+The still pictures of §3.13, `image/jpeg`, with the rules of `/media` (§4.6): link state read per
+request, 410 when removed, `Cache-Control: private, no-cache`, a strong `ETag`. 404 without
+counting a miss when the memory has none.
+
+### 4.10 `GET /g/{slug}`: the album page (ADR 0025)
+
+What an album's code opens. 200, HTML, no script: title, description, the span of dates, and
+every **active** memory in it in display order, each as its thumbnail (or its kind and title)
+linking to its own `/m/` page. It is evaluated on every request, so memories added later
+appear and removed ones disappear without a trace. The album's own `link_state` guards it like a
+memory's (410, 404, miss limits). `/c` answers 303 to it. No sub-routes.
 
 ### 4.8 Everything else on the viewer plane
 
@@ -1123,20 +1272,17 @@ milestone that builds it.
 
 | Path | Plane | Milestone | Source |
 |---|---|---|---|
-| `GET /g/{slug}` | viewer | M2 | Groups; members re-evaluated, removed ones omitted (ADR 0007, 03-key-flows §(c)) |
-| `GET /m/{slug}/poster.jpg` | viewer | M2 | Derivatives (ADR 0006) |
 | `GET /s/{token}` and `/s/{token}/media`, `/original`, `/poster.jpg` | viewer | M2 | Share links (ADR 0020 §5) |
 | Deleting a group, sealing and printing it, its link-state changes | admin | M2 | Groups (03-key-flows §(b)). The album endpoints themselves are §3.10 (M1b). |
-| `PATCH /api/v1/memories/{id}` | admin | M2 | Edit title, date and precision, people, place. A date change re-mints the slug until the first print (ADR 0003). |
 | `GET /api/v1/memories/{id}` | admin | M2 | Single memory, if needed |
 | `GET /api/v1/links/{slug}/qr.svg`, `/qr.png` | admin | M2 | The one QR encoder (ADR 0014). The `qr_url` that 03-key-flows §(a) lists in the finalise response is added to the memory object then. |
 | `/api/v1/shares…` | admin | M2 | Create, list and revoke share links (ADR 0020 §5) |
-| `/api/v1/labels…` | admin | M2 | Print ledger (ADR 0014) |
 | `GET /api/v1/app/apk` | admin | M2 | In-app APK updater: version, SHA-256, size (ADR 0021) |
 | `/api/v1/app/updates/…` | admin | M2 | Signed OTA manifests and assets (Expo Updates protocol, ADR 0021). The exact paths are fixed with the OTA work; this namespace is reserved for them. |
 | `/api/v1/auth…`, session cookies on `/api/v1` | admin | M2 | Browser upload page `/admin/upload` (ADR 0007, ADR 0008) |
 
-Editing (`PATCH /api/v1/memories/{id}`) moves up to M1b step 4 (ADR 0023 §9). Invite links,
+Editing, posters, the album page and labels are specified since ADR 0025 (§3.12–§3.16, §4.9,
+§4.10). Invite links,
 members, albums and the visibility rule (M1b steps 2 and 3) are specified in §3.8–§3.11.
 
 **Removal is not in the device API, now or later.** Removing and restoring a memory, link
@@ -1205,3 +1351,7 @@ keeping each one minimal:
 19. **Plain HTTP to host names** (OPEN-QUESTIONS #28 (b)): only with a private suffix,
     `.local`, `.lan`, `.home.arpa`, `.internal` or `.netbird.cloud`. The app enforces it; the
     server refuses to mint invite links that break it.
+20. **Writing on the back** is open to everyone who can see a memory (ADR 0025). `note_by` is set by
+    the server, never by the client. The date is replaced as a whole.
+21. **Labels** are drawn by the server only, as one SVG for preview and print alike. A print is
+    recorded after the person confirms it, with the slugs it carried; it freezes them.

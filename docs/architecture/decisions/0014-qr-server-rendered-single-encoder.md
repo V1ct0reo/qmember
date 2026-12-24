@@ -5,6 +5,10 @@ replaced by a **print ledger** — one `label.json` per physical label; printing
 verified offsite backup; printed groups become sealed; label text carries meaning and a
 typeable fallback; the APK gains a decode-only scanner — ADR 0020)
 
+> **Amended 2026-12-24 by ADR 0025:** printed groups are not sealed; codes may be styled within
+> fixed limits; the server draws whole labels as SVG; the app may hand them to Android's print
+> dialog; the backup gate can be switched off on a test server.
+
 ## Context
 
 `backend-stack.md` specified print-ready SVG from a vendored `piglig/go-qr` plus a golden
