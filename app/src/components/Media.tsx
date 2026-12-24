@@ -67,7 +67,7 @@ export const Media = memo(function Media({ memory, uri, size = 'small', words, b
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: t.patch, padding: size === 'small' ? 8 : 10, paddingBottom: badge ? 24 : undefined }]}>
       {words && memory.title !== '' && <Text numberOfLines={3} style={[serif(14), { color: t.deep }]}>{memory.title}</Text>}
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center' }}>
         {memory.kind === 'audio' ? <Wave id={memory.id} bars={size === 'small' ? 7 : size === 'medium' ? 12 : 14} color={t.deep} style={{ width: '88%', height: '80%', maxHeight: 64 }} />
           : memory.kind === 'document' ? <Paper color={t.deep} />
             : <Icon name={label} size={size === 'small' ? 22 : 34} color={t.deep} />}
@@ -93,5 +93,6 @@ export function Thumb({ memory, uri, size = 62, radius = 13 }: { memory: Memory;
 
 const styles = StyleSheet.create({
   badge: { position: 'absolute', left: 5, bottom: 5, height: 19, paddingHorizontal: 6, borderRadius: 7, flexDirection: 'row', alignItems: 'center', gap: 3 },
-  paper: { width: '56%', maxWidth: 90, aspectRatio: 0.75, backgroundColor: '#fffdf8', borderRadius: 2, transform: [{ rotate: '-3deg' }], elevation: 1, padding: '7%', justifyContent: 'space-evenly', borderWidth: StyleSheet.hairlineWidth, borderColor: C.line },
+  // By its height, so it never grows over a title above it.
+  paper: { height: '88%', maxHeight: 120, aspectRatio: 0.75, backgroundColor: '#fffdf8', borderRadius: 2, transform: [{ rotate: '-3deg' }], elevation: 1, padding: '7%', justifyContent: 'space-evenly', borderWidth: StyleSheet.hairlineWidth, borderColor: C.line },
 });

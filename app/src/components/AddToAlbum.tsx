@@ -117,7 +117,8 @@ export function AddToAlbumSheet({ memoryIds, onClose, onDone }: { memoryIds: str
         </View>
       ) : (
         <>
-          {(addable.length > 0 || memories.some((m) => m.groups.length > 0)) && [...archive.shared, ...archive.shelf].map(albumRow)}
+          {/* Nothing to add: only the albums it is in, which their owner may take it out of. */}
+          {[...archive.shared, ...archive.shelf].filter((a) => addable.length > 0 || memories.some((m) => m.groups.includes(a.id))).map(albumRow)}
           {addable.length > 0 && <Row last title="A new album" onPress={() => setName('')} left={<View style={{ width: 46, height: 46, borderRadius: 11, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name="plus" /></View>} />}
         </>
       )}
