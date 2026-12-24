@@ -98,6 +98,24 @@ func (f *fixture) add(t *testing.T, id, s, kind, ctype, ext, title string, size 
 	f.bytes[id], f.mems[id] = data, m
 }
 
+// picture gives a memory its still pictures: any bytes will do here.
+func (f *fixture) picture(t *testing.T, id string) {
+	t.Helper()
+	m := f.mems[id]
+	m.Poster = &sidecar.Poster{Status: sidecar.PosterDone, Width: 40, Height: 30, Attempts: 1}
+	if err := dataroot.MkdirAllSynced(f.root.Abs(m.DerivedDir())); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{sidecar.PosterFile, sidecar.ThumbFile} {
+		if err := os.WriteFile(f.root.Abs(m.DerivedDir()+"/"+name), []byte("picture "+name+" of "+id), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := sidecar.Write(f.root, m); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f *fixture) setState(t *testing.T, id, state, notice string) {
 	t.Helper()
 	m := f.mems[id]
@@ -291,7 +309,8 @@ func TestMediaServesOnlyWhitelistedTypesInline(t *testing.T) {
 // The ADR 0007 link-state × route matrix for M1: page, media, original.
 func TestLinkStateMatrix(t *testing.T) {
 	f := newFixture(t)
-	routes := []string{"", "/media", "/original"}
+	f.picture(t, idA)
+	routes := []string{"", "/media", "/original", "/poster.jpg", "/thumb.jpg"}
 	for _, r := range routes {
 		if resp := f.do(t, "GET", "/m/"+slugA+r); resp.StatusCode != 200 {
 			t.Fatalf("active %s = %d", r, resp.StatusCode)
@@ -329,6 +348,40 @@ func TestLinkStateMatrix(t *testing.T) {
 	f.setState(t, idA, "active", "")
 	if resp := f.do(t, "GET", "/m/"+slugA+"/media"); resp.StatusCode != 200 {
 		t.Fatalf("restored = %d", resp.StatusCode)
+	}
+}
+
+// The still pictures (api.md §4.9): served like media, and no picture is a
+// plain 404 that costs no miss. The page shows a video's.
+func TestPictures(t *testing.T) {
+	f := newFixture(t, func(o *Options) { o.MissRate, o.MissBurst = rate.Every(3600e9), 1 })
+	for i := 0; i < 4; i++ {
+		if resp := f.do(t, "GET", "/m/"+slugA+"/poster.jpg"); resp.StatusCode != 404 || resp.Header.Get("ETag") != "" {
+			t.Fatalf("no picture yet = %d", resp.StatusCode)
+		}
+	}
+	if page := body(t, f.do(t, "GET", "/m/"+slugA)); strings.Contains(page, "poster") {
+		t.Fatalf("a poster that doesn't exist is on the page:\n%s", page)
+	}
+	f.picture(t, idA)
+	resp := f.do(t, "GET", "/M/"+strings.ToLower(slugA)+"/POSTER.JPG/")
+	etag := resp.Header.Get("ETag")
+	if b := body(t, resp); resp.StatusCode != 200 || b != "picture poster.jpg of "+idA || resp.Header.Get("Content-Type") != "image/jpeg" || etag == "" || resp.Header.Get("Cache-Control") != "private, no-cache" {
+		t.Fatalf("poster = %d %v %q", resp.StatusCode, resp.Header, b)
+	}
+	if resp := f.do(t, "GET", "/m/"+slugA+"/poster.jpg", "If-None-Match", etag); resp.StatusCode != 304 {
+		t.Fatalf("revalidation = %d", resp.StatusCode)
+	}
+	if resp := f.do(t, "GET", "/m/"+slugA+"/thumb.jpg", "If-None-Match", etag); resp.StatusCode != 200 {
+		t.Fatalf("the thumbnail has the poster's ETag: %d", resp.StatusCode)
+	}
+	if page := body(t, f.do(t, "GET", "/m/"+slugA)); !strings.Contains(page, `poster="/m/`+slugA+`/poster.jpg"`) {
+		t.Fatalf("page:\n%s", page)
+	}
+	// Said to exist, but gone from the disk.
+	os.RemoveAll(f.root.Abs("derived"))
+	if resp := f.do(t, "GET", "/m/"+slugA+"/thumb.jpg"); resp.StatusCode != 404 {
+		t.Fatalf("lost picture = %d", resp.StatusCode)
 	}
 }
 
@@ -406,7 +459,7 @@ func TestMissesAndMalformedCodes(t *testing.T) {
 		t.Error("the miss page must not echo the code")
 	}
 	// Unknown sub-routes and reserved prefixes are plain 404s.
-	for _, p := range []string{"/m/" + slugA + "/poster.jpg", "/m/" + slugA + "/media/x", "/g/" + slugA, "/s/" + slugA, "/m"} {
+	for _, p := range []string{"/m/" + slugA + "/poster.png", "/m/" + slugA + "/media/x", "/g/" + slugA + "/media", "/s/" + slugA, "/m", "/g"} {
 		resp := f.do(t, "GET", p)
 		if resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {
 			t.Errorf("GET %s = %d %s", p, resp.StatusCode, resp.Header.Get("Content-Type"))
@@ -533,7 +586,7 @@ func TestMethodsAndForeignRoutes(t *testing.T) {
 	foreign := []string{
 		"/api/v1/health", "/api/v1/memories", "/api/v1/uploads", "/api/v1/devices/pair",
 		"/admin", "/admin/", "/healthz", "/index.html", "/does-not-exist",
-		"/g/" + slugA, "/s/" + slugA, "/m", "/m/" + slugA + "/poster.jpg", "/m/" + slugA + "/media/x",
+		"/g/" + slugA + "/thumb.jpg", "/s/" + slugA, "/m", "/g", "/m/" + slugA + "/poster.png", "/m/" + slugA + "/media/x",
 	}
 	for _, p := range foreign {
 		for _, m := range []string{"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"} {
@@ -551,7 +604,7 @@ func TestMethodsAndForeignRoutes(t *testing.T) {
 	// mux's redirect to the clean path (STATUS.md's known gap of slice 1).
 	uncleanForeign := []string{
 		"//api/v1/health", "/./api/v1/health", "//admin/", "/static/../api/v1/uploads", "//healthz",
-		"/m/../api/v1/health", "//g/" + slugA, "//m/" + slugA + "/poster.jpg",
+		"/m/../api/v1/health", "//s/" + slugA, "//m/" + slugA + "/poster.png",
 	}
 	for _, p := range uncleanForeign {
 		for _, m := range []string{"POST", "PUT", "DELETE", "PATCH", "OPTIONS"} {
@@ -740,6 +793,7 @@ func TestAccessLogNeverHoldsSlugsOrCodes(t *testing.T) {
 		{"/x/7q2m9xhp4rt0m", "/x/…"},
 		// After /m/, /g/ or /s/, every segment but a sub-route name.
 		{"/m/" + slugA + "/poster.jpg", "/m/…/poster.jpg"},
+		{"/m/" + slugA + "/thumb.jpg", "/m/…/thumb.jpg"},
 		{"/m/" + slugA + "/" + slugA, "/m/…/…"},
 		{"/m/20261212/7Q2M9XHP4RT0M", "/m/…/…"},
 		{"/x/m/" + slugA, "/x/m/…"},

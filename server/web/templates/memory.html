@@ -4,7 +4,7 @@
 <h1>{{.Heading}}</h1>
 {{if .DateLine}}<p class="date">{{.DateLine}}</p>{{end}}
 {{if eq .Player "video"}}
-<video controls preload="metadata" src="{{.MediaURL}}">
+<video controls preload="metadata"{{if .PosterURL}} poster="{{.PosterURL}}"{{end}} src="{{.MediaURL}}">
 <p>Your browser can't play this video here. <a href="{{.OriginalURL}}">Download it</a> instead.</p>
 </video>
 {{else if eq .Player "audio"}}

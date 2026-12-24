@@ -18,6 +18,7 @@ import (
 
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
 	"github.com/V1ct0reo/qmember/server/internal/linkstate"
+	"github.com/V1ct0reo/qmember/server/internal/sidecar"
 	"github.com/V1ct0reo/qmember/server/internal/slug"
 )
 
@@ -76,6 +77,8 @@ func New(opts Options) (http.Handler, error) {
 	mux.Handle("GET /m/{key}", v.limited(linkstate.Guard(v.resolver, keyOf, v.denyPage, v.memoryPage), false))
 	mux.Handle("GET /m/{key}/media", v.limited(linkstate.Guard(v.resolver, keyOf, v.denyBytes, v.media), true))
 	mux.Handle("GET /m/{key}/original", v.limited(linkstate.Guard(v.resolver, keyOf, v.denyBytes, v.original), true))
+	mux.Handle("GET /m/{key}/"+sidecar.PosterFile, v.limited(linkstate.Guard(v.resolver, keyOf, v.denyBytes, v.picture(sidecar.PosterFile)), true))
+	mux.Handle("GET /m/{key}/"+sidecar.ThumbFile, v.limited(linkstate.Guard(v.resolver, keyOf, v.denyBytes, v.picture(sidecar.ThumbFile)), true))
 	mux.HandleFunc("GET /static/{file}", v.static)
 	mux.HandleFunc("GET /robots.txt", robots)
 	// No catch-all route: the mux itself answers a path no route matches
@@ -121,8 +124,8 @@ func (v *viewer) normalise(next http.Handler) http.Handler {
 		case 0:
 		case 1:
 			sub = strings.ToLower(rest[0])
-			if sub != "media" && sub != "original" {
-				http.NotFound(w, r) // unknown sub-route (poster.jpg is M2)
+			if !subRoutes[sub] {
+				http.NotFound(w, r)
 				return
 			}
 		default:

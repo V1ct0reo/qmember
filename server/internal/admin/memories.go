@@ -396,6 +396,7 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("memory created", "id", res.Memory.ID, "device", dev.ID)
+	s.wakePosters()
 	// The answer is written even if the client has gone (api.md §3.4).
 	v, err = s.viewFor(context.WithoutCancel(ctx), mem)
 	if err != nil {
