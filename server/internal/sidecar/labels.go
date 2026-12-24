@@ -97,6 +97,14 @@ func (l *Label) Dir() string { return LabelsDir + "/" + l.ID }
 // Dir returns the print's directory relative to the data root.
 func (p *Print) Dir() string { return BatchesDir + "/" + p.ID }
 
+// ItemShelf is the shelf album item i is for: its own, else the print's.
+func (p *Print) ItemShelf(i int) string {
+	if s := p.Items[i].ShelfID; s != "" {
+		return s
+	}
+	return p.ShelfID
+}
+
 type (
 	labelAlias Label
 	printAlias Print

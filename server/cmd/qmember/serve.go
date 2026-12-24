@@ -30,9 +30,9 @@ import (
 // (§3.5), a complete M1 server; plus M1b's members (§3.8), albums with the
 // visibility rule (§3.9, §3.10) and invites (§3.11); and photos and
 // documents (ADR 0024); and ADR 0025: editing (§3.12),
-// shelf albums (§3.10) and posters (§3.13).
+// shelf albums (§3.10), posters (§3.13), and labels and prints (§3.14–§3.16).
 var serveFeatures = []string{"pairing", "uploads", "memories", "invites", "members", "albums", "images", "documents",
-	"memory_edit", "shelves", "posters"}
+	"memory_edit", "shelves", "posters", "labels"}
 
 type boundListener struct {
 	plane string

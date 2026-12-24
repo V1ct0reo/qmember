@@ -188,7 +188,7 @@ type memoryData struct {
 // public fields of the visibility rule (sidecar-schema §1.3).
 func (v *viewer) memoryPage(w http.ResponseWriter, r *http.Request, a linkstate.Allowed) {
 	m := a.Memory()
-	date := DateText(m)
+	date := m.DateText()
 	d := memoryData{
 		Heading:     m.Title,
 		Note:        m.Note,
@@ -223,30 +223,6 @@ var formatNames = map[string]string{
 	"application/vnd.openxmlformats-officedocument.wordprocessingml.document":   "Word document",
 	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":         "Excel spreadsheet",
 	"application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint presentation",
-}
-
-// DateText renders the date at its precision, or date_label when set.
-// An unknown precision value is shown at year precision (sidecar-schema §4).
-func DateText(m *sidecar.Memory) string {
-	if m.DateLabel != "" {
-		return m.DateLabel
-	}
-	t := m.RecordedTime()
-	if t == nil {
-		return "Date unknown"
-	}
-	switch m.RecordedAtPrecision {
-	case slug.PrecisionExact:
-		return t.Format("2 January 2006, 15:04")
-	case slug.PrecisionDay:
-		return t.Format("2 January 2006")
-	case slug.PrecisionMonth:
-		return t.Format("January 2006")
-	case slug.PrecisionDecade:
-		return fmt.Sprintf("The %ds", t.Year()/10*10)
-	default: // year, and any precision this version doesn't know
-		return t.Format("2006")
-	}
 }
 
 // DurationText renders seconds as m:ss or h:mm:ss.
