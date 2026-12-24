@@ -15,6 +15,7 @@ direction on link identity (ADR 0020): #1, #6 and #8 updated; **#18–#22 added*
 **#28 added** (2026-12-13): plain HTTP to host names during family testing (ADR 0023 §7).
 **#27 and #28 decided** (2026-12-13, owner): #27 (a), `x/exp` accepted; #28 (b), private name suffixes.
 **#22 decided** (2026-12-21, owner): photos and documents too (ADR 0024). **#29 added**: location data in photos.
+**#21 decided** (2026-12-24, owner): printed album codes stay open (ADR 0025).
 
 **Answered so far:** #4 public · #13 Go server, independent app stack · #18 Apache-2.0 ·
 #19 date + random slug · #25 app stack (ADR 0021) · #26 names kept · #12 family members (ADR 0023) ·
@@ -441,6 +442,10 @@ genuinely control (your own domain's subdomain), never (c) on a free DDNS name.
 **Blocks.** The first real print run (M2).
 
 ## 21. Default printed unit, and what happens when a printed page changes (added 2026-10-31)
+
+**Decided 2026-12-24 by the owner (ADR 0025).** (i) Both, chosen each time in the app; one per
+memory is the first choice. (ii) Neither sealed nor frozen: a printed album code shows the album
+as it is today, later additions included.
 
 **Question.** (i) Is the default printed code **one per album page** (a group code playing
 all of that page's memories) or **one per memory**? (ii) After a group code is printed, may
