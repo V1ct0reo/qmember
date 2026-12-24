@@ -1,5 +1,6 @@
 package io.github.v1ct0reo.qmember.upload
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
@@ -180,7 +181,7 @@ class TusApi(
   }
 
   /** POST /api/v1/memories. 200 and 201 both mean "the archive has these bytes". */
-  fun finalise(uploadId: String, sha256: String, title: String?, note: String?): Finalised {
+  fun finalise(uploadId: String, sha256: String, title: String?, note: String?, groups: List<String> = emptyList()): Finalised {
     val conn = open("$origin/api/v1/memories", "POST", finaliseTimeoutMs)
     try {
       val json = JSONObject()
@@ -188,6 +189,7 @@ class TusApi(
       json.put("sha256", sha256)
       if (!title.isNullOrEmpty()) json.put("title", title)
       if (!note.isNullOrEmpty()) json.put("note", note)
+      if (groups.isNotEmpty()) json.put("groups", JSONArray(groups))
       val bytes = json.toString().toByteArray(Charsets.UTF_8)
       conn.setRequestProperty("Content-Type", "application/json")
       conn.doOutput = true

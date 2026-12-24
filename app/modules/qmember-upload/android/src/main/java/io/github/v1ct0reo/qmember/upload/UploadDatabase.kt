@@ -12,7 +12,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * run while JS isn't running. No token: that lives in ConfigStore.
  */
 class UploadDatabase private constructor(context: Context) :
-  SQLiteOpenHelper(context.applicationContext, "qmember-upload.db", null, 1), UploadStore {
+  SQLiteOpenHelper(context.applicationContext, "qmember-upload.db", null, 2), UploadStore {
 
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL(
@@ -36,14 +36,16 @@ class UploadDatabase private constructor(context: Context) :
         memory_id TEXT,
         hash_mismatches INTEGER NOT NULL,
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        album_ids TEXT NOT NULL DEFAULT ''
       )
       """.trimIndent(),
     )
   }
 
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-    // Version 1 is the first. Later versions migrate forward here, never drop the queue.
+    // Migrates forward, never drops the queue.
+    if (oldVersion < 2) db.execSQL("ALTER TABLE uploads ADD COLUMN album_ids TEXT NOT NULL DEFAULT ''")
   }
 
   private fun values(item: UploadItem) = ContentValues().apply {
@@ -66,6 +68,8 @@ class UploadDatabase private constructor(context: Context) :
     put("hash_mismatches", item.hashMismatches)
     put("created_at", item.createdAt)
     put("updated_at", item.updatedAt)
+    // ULIDs hold no space.
+    put("album_ids", item.groups.joinToString(" "))
   }
 
   private fun Cursor.str(name: String): String? = getColumnIndexOrThrow(name).let { if (isNull(it)) null else getString(it) }
@@ -91,6 +95,7 @@ class UploadDatabase private constructor(context: Context) :
     hashMismatches = c.long("hash_mismatches").toInt(),
     createdAt = c.str("created_at")!!,
     updatedAt = c.str("updated_at")!!,
+    groups = c.str("album_ids").orEmpty().split(' ').filter { it.isNotEmpty() },
   )
 
   @Synchronized
@@ -114,15 +119,26 @@ class UploadDatabase private constructor(context: Context) :
 
   /**
    * Writes the engine's view of an item, except that a cancellation the user made meanwhile
-   * wins: the engine never overwrites `cancelled`.
+   * wins: the engine never overwrites `cancelled`. Nor does it overwrite the words: only
+   * setText changes them.
    */
   @Synchronized
   override fun update(item: UploadItem): UploadItem {
     val current = get(item.id) ?: return item
     if (current.state == UploadItem.CANCELLED && item.state != UploadItem.CANCELLED) return current
-    val stored = item.copy(updatedAt = Time.now())
+    val stored = item.copy(updatedAt = Time.now(), title = current.title, note = current.note)
     writableDatabase.update("uploads", values(stored), "id = ?", arrayOf(item.id))
     return stored
+  }
+
+  @Synchronized
+  override fun setText(id: String, title: String?, note: String?): UploadItem? {
+    val values = ContentValues().apply {
+      put("title", title)
+      put("note", note)
+    }
+    writableDatabase.update("uploads", values, "id = ?", arrayOf(id))
+    return get(id)
   }
 
   @Synchronized
