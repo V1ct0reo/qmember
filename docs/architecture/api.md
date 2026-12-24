@@ -24,7 +24,7 @@ albums and the visibility rule, ADR 0023). Paths that later milestones need are 
 
 | Plane | Serves | Auth | Development (M1) | Production (M3, informative) |
 |---|---|---|---|---|
-| **viewer** | `/`, `/c`, `/m/{slug}` + `/media`, `/original`, `/static/…`, `/robots.txt` (§4). Reserved: `/g/…`, `/s/…`, `/m/{slug}/poster.jpg` (§6). | None. Capability URLs, GET and HEAD only. | Port **8780** on the dev box's LAN and NetBird addresses (ADR 0022 §3, §5). Plain HTTP. | `https://example.invalid`, Caddy → `127.0.0.1`. |
+| **viewer** | `/`, `/c`, `/m/{slug}` + `/media`, `/original`, `/poster.jpg`, `/thumb.jpg`, `/g/{slug}`, `/static/…`, `/robots.txt` (§4). Reserved: `/s/…` (§6). | None. Capability URLs, GET and HEAD only. | Port **8780** on the dev box's LAN and NetBird addresses (ADR 0022 §3, §5). Plain HTTP. | `https://example.invalid`, Caddy → `127.0.0.1`. |
 | **admin** | `/api/v1/…` (this document, §3). Also `/invite/{token}` (the invite landing page, §3.11), `/admin/…` (HTML admin UI, session cookie) and `/healthz` (ops, ADR 0017); the last two are not part of this contract. | Device bearer token (§2.4); a few endpoints need none. | Port **8781** on the explicitly configured private address(es) only, fail-closed, never a wildcard (ADR 0009, ADR 0022 §4). Plain HTTP over the overlay. | `https://admin.example.invalid`, resolving to the overlay address (ADR 0021, ADR 0022 §4). |
 
 - **The planes never share a route, not even under `--plane=all`.** Development runs both
@@ -104,7 +104,9 @@ domain. Nothing else in this contract differs between development and production
   nullable are always present and may be `null`.
 - **Unknown request fields are ignored** by the server. That way a newer app can talk to an
   older server.
-- JSON request bodies are limited to 64 KiB (413 `too_large`).
+- JSON request bodies are limited to 64 KiB (413 `too_large`); 1 MiB on `/me/sheet`,
+  `/labels/render`, `/prints/render` and `/prints`, whose 200 labels with their words don't
+  fit into less.
 - No CORS headers are sent. The API is for the app; the browser upload page (M2) is
   same-origin.
 - The app SHOULD send `User-Agent: qmember-app/<versionName> (android; api v1)`. The server
@@ -154,9 +156,12 @@ Every error the server itself generates has this body:
 | 404 | `upload_not_found` | Finalise, or tus `HEAD`/`PATCH`/`DELETE`: the upload is unknown, expired, cancelled, already finalised or belongs to another device. | Create a new upload from scratch. |
 | 405 | `method_not_allowed` | Wrong method for the path. | Permanent (a bug). |
 | 409 | `upload_incomplete` | Finalise before all bytes arrived. `details.offset`, `details.length`. | `HEAD`, resume `PATCH`, finalise again. |
-| 413 | `too_large` | `Upload-Length` above `max_upload_bytes` (`details.max_upload_bytes`), or a JSON body above 64 KiB. | Permanent for this file. Tell the user. |
+| 409 | `not_backed_up` | Printing while the print gate is on (§3.16). `details.ids`. | Permanent until the next backup. Say so. |
+| 409 | `conflict` | Recording a print whose slugs have changed since it was rendered (§3.16). `details.ids`. | Render again and print that. |
+| 413 | `too_large` | `Upload-Length` above `max_upload_bytes` (`details.max_upload_bytes`), or a JSON body above its limit (§2.1). | Permanent for this file. Tell the user. |
 | 422 | `hash_mismatch` | Finalise: the bytes the server received don't hash to the declared SHA-256. `details.declared`, `details.received`. **The server has deleted the upload.** | Upload once more from scratch. If it fails again, mark the item failed and keep the local copy. |
 | 422 | `unsupported_media` | Finalise: the ffprobe type gate rejected the file. `details.reason` (§3.4). **The server has deleted the upload.** | Permanent. Tell the user this file type isn't accepted. |
+| 422 | `unsafe_label` | Printing a label with a `problem` (§3.14, §3.16). `details.index`, `details.problem`. | Permanent for this look. Let the user change it. |
 | 429 | `rate_limited` | Too many requests. `Retry-After` gives seconds. | Wait, then retry. |
 | 500 | `internal` | Server fault. | Retry with backoff. Every endpoint is safe to retry, except that a retried `POST /api/v1/groups` may create a second album (§3.10). |
 | 503 | `unavailable` | The server is starting or rebuilding its index. `Retry-After` gives seconds. | Retry later. |
@@ -246,7 +251,7 @@ feature-detect through `features`.
 - **Logging (ADR 0007, ADR 0021):** the server never logs device tokens, invite tokens, pairing codes,
   `Upload-Metadata` values, or full slugs. Viewer access-log paths are redacted after path
   cleaning: every segment after an `m`, `g` or `s` segment is elided except `media`,
-  `original` and `poster.jpg`, and any segment that normalises to a slug or holds a code-like
+  `original`, `poster.jpg` and `thumb.jpg`, and any segment that normalises to a slug or holds a code-like
   run (12 or more letters and digits including a digit) is masked wherever it appears. Query
   strings (`/c?code=`) are never logged. On the admin plane, the path of an invite landing page is
   logged as `/invite/…`, and any path segment that holds a `qmi_` or `qmd_` token is masked.
@@ -1055,7 +1060,7 @@ the SVG and never makes a code itself.
 - `problem`: `null`, `"contrast"` (under 4.5:1, or the ink lighter than the paper) or
   `"too_small"` (a module under 0.4 mm). Such a label is drawn but can't be printed.
 - When words don't fit, the code shrinks to 20 mm, then the lettering, then the code to 17 mm, then
-  the words end in "…".
+  the words end in "…". The code never shrinks for words so far that a module falls under 0.4 mm.
 - **Errors:** 400 `invalid_request` (`details.field`, e.g. `labels[0].look.ink`); 401; 404.
 
 ### 3.15 `/api/v1/me/sheet`: the sheet in progress
@@ -1094,7 +1099,9 @@ or else the print's, where §3.10 allows it (others are skipped). **201** `{"pri
 **`GET /api/v1/prints`** `{"count", "prints"}`, newest first: the prints that hold something the caller
 can see, with only those items. A memory "has a code" when it is in one of them.
 **`PATCH /api/v1/prints/{id}`** `{"note"?, "shelf_id"?}`: whoever printed it, or the archive's owner; others 403.
-`""` removes either. A new `shelf_id` puts the memories into that album as above.
+`""` removes either. `shelf_id` is the print's: items that name one themselves keep it. A new one puts
+the memories into that album as above. In every answer an item's `shelf_id` is its own or else the
+print's, and is left out when the caller can't see that album.
 **`GET /api/v1/prints/{id}/html`** `{"html"}`: the stored page, to print it again; records nothing.
 404 unless the caller can see every item.
 
@@ -1110,8 +1117,8 @@ for every method (§4.8).
 ### 4.1 Normalisation before routing (ADR 0003; tested in CI)
 
 Go's `ServeMux` matches path literals byte for byte, so the server normalises **before** mux
-dispatch. For a path whose first segment is `m` or `g` in any case (`g` is reserved for
-M2; `/s/` share tokens are 25 characters and get their own rule in M2, ADR 0020 §5):
+dispatch. For a path whose first segment is `m` or `g` in any case (`g` since ADR 0025,
+§4.10; `/s/` share tokens are 25 characters and get their own rule in M2, ADR 0020 §5):
 
 1. Lowercase the first segment: `/M/…` becomes `/m/…`.
 2. Normalise the code segment: uppercase; remove `-` and spaces (also when percent-encoded);
@@ -1123,8 +1130,8 @@ M2; `/s/` share tokens are 25 characters and get their own rule in M2, ADR 0020 
    symbols. **The check character is not needed for the lookup**: a scanned code with a bad
    check character is still looked up (ADR 0003). It only decides which page a miss gets,
    "looks mistyped" or "unknown code".
-5. Lowercase the sub-route segment. M1 knows `media` and `original`; `poster.jpg` is
-   reserved for M2. One trailing `/` is ignored. Any other sub-route is a plain 404.
+5. Lowercase the sub-route segment: `media`, `original`, `poster.jpg` or `thumb.jpg` under
+   `/m/`, none under `/g/`. One trailing `/` is ignored. Any other sub-route is a plain 404.
 6. Serve directly, without a redirect.
 
 These requests resolve identically: `/M/20261212-7Q2M9XHP4RT0M`,
