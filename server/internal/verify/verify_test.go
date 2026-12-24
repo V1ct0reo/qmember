@@ -340,6 +340,19 @@ func TestLedgerAndPosters(t *testing.T) {
 	write(m.DerivedDir()+"/thumb.jpg", "x")
 	check("complete", nil, nil)
 
+	// A label the print names is gone, with its directory or without.
+	kept, _ := os.ReadFile(r.Abs(l.Dir() + "/label.json"))
+	os.Remove(r.Abs(l.Dir() + "/label.json"))
+	check("label.json gone", []string{UnreadableLabel}, nil)
+	os.Remove(r.Abs(l.Dir()))
+	check("label directory gone", []string{UnreadableLabel}, nil)
+	write(l.Dir()+"/label.json", string(kept))
+	// Stopped between the labels and the print: the label has no batch.
+	os.Rename(r.Abs(p.Dir()), r.Abs("moved"))
+	check("print never finished", nil, []string{InterruptedPrint})
+	os.Rename(r.Abs("moved"), r.Abs(p.Dir()))
+	check("complete again", nil, nil)
+
 	os.Mkdir(r.Abs("labels/01M9QBZ3K4D7N8P2R5S6T9V0WZ"), 0o750)
 	check("interrupted", nil, []string{InterruptedPrint})
 	write(p.Dir()+"/sheet.html", "<!-- "+r.Dir()+" -->")

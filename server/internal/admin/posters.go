@@ -20,6 +20,9 @@ import (
 // maxPosterAttempts bounds how often a file ffmpeg can't read is tried.
 const maxPosterAttempts = 3
 
+// stopGrace is how long a failure waits for the news that the server stops.
+const stopGrace = 200 * time.Millisecond
+
 // posterLoop runs until ctx ends: all that is due at start, what finalise
 // adds when it wakes the loop, and everything again every so often, for
 // what `qmember import` added meanwhile.
@@ -123,6 +126,14 @@ func (s *server) makePoster(ctx context.Context, m *sidecar.Memory, version stri
 		src.Seconds = *m.DurationSeconds
 	}
 	pics, err := s.opts.Posters.Make(ctx, src, dir)
+	if err != nil {
+		// Ctrl-C and a service manager signal ffmpeg along with the server,
+		// and it may be the quicker one to go: see whether that was it.
+		select {
+		case <-ctx.Done():
+		case <-time.After(stopGrace):
+		}
+	}
 	switch {
 	case ctx.Err() != nil:
 		return false // the server stops; the next start tries again

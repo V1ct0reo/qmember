@@ -163,7 +163,12 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 	// Background work of the admin plane (the sweep of expired uploads, the
 	// posters) ends with this function, before the index closes under it.
-	bgCtx, stopBackground := context.WithCancel(ctx)
+	// It stops on the signal itself, not after the last open request: a
+	// service manager signals a running ffmpeg too, and that must not look
+	// like a file it can't read.
+	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	bgCtx, stopBackground := context.WithCancel(sigCtx)
 	var workers sync.WaitGroup
 	defer func() {
 		stopBackground()
@@ -240,8 +245,6 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}(l)
 	}
 
-	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	status := 0
 	select {
 	case <-sigCtx.Done():

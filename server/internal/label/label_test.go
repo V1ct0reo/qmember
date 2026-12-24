@@ -64,7 +64,7 @@ func TestVersionsAndLevels(t *testing.T) {
 		version    int
 		ec         string
 	}{
-		{"https://qmb.de", "", 3, "Q"},
+		{"https://qmb.invalid", "", 3, "Q"},
 		{"https://example.invalid", "", 4, "Q"},
 		{"https://example.invalid", "heart", 4, "H"},
 		{"http://dev.example.invalid:8780", "star", 5, "H"},
