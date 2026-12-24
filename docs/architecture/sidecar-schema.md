@@ -310,6 +310,7 @@ At `labels/batches/<batch>/print.json`, one per print run; `<batch>` is a ULID. 
 | `printed_at` | string | ✔ | ISO-8601 with offset |
 | `printed_by` | string | ✔ | The member's handle. |
 | `note` | string | – | What the labels are for, in the person's words. |
+| `shelf_id` | string | – | ULID of the shelf album for the items that name none themselves. |
 | `format` | string | ✔ | A format of api.md §3.14. |
 | `look` | object | ✔ | The look of api.md §3.14, as used. |
 | `base` | string | ✔ | The viewer address in the codes. |
