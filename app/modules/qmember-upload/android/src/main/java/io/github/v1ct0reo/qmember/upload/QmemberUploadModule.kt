@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -11,6 +12,7 @@ import android.os.ext.SdkExtensions
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.view.HapticFeedbackConstants
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
@@ -40,6 +42,7 @@ import java.util.UUID
  */
 class QmemberUploadModule : Module() {
   private var pending: Pair<Int, Promise>? = null
+  private var pendingMany = false
   private var recordingUri: Uri? = null
   private var recordingStartedMs: Long = 0
 
@@ -85,26 +88,33 @@ class QmemberUploadModule : Module() {
     }
 
     AsyncFunction("pickFile") { kind: String, promise: Promise ->
+      pick(kind, 1, promise)
+    }
+
+    // Up to `max` pictures and videos (or files) at once, in the system's own picker.
+    AsyncFunction("pickFiles") { kind: String, max: Int, promise: Promise -> pick(kind, max.coerceIn(2, 100), promise) }
+
+    AsyncFunction("printHtml") { request: PrintHtmlRequest, promise: Promise ->
       val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject(CodedException("ERR_NO_ACTIVITY", "No activity", null))
-      if (pending != null) return@AsyncFunction promise.reject(CodedException("ERR_BUSY", "A picker is already open", null))
-      val intent = if ((kind == "video" || kind == "image") && photoPickerAvailable()) {
-        Intent(MediaStore.ACTION_PICK_IMAGES).setType(if (kind == "video") "video/*" else "image/*")
-      } else {
-        Intent(Intent.ACTION_OPEN_DOCUMENT)
-          .addCategory(Intent.CATEGORY_OPENABLE)
-          .apply {
-            when (kind) {
-              "video" -> setType("video/*")
-              "image" -> setType("image/*")
-              // The server decides from the bytes (ADR 0024); this only narrows the list.
-              "document" -> setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, DOCUMENT_TYPES)
-              else -> setType("audio/*")
-            }
-          }
-          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-      }
-      pending = REQ_PICK to promise
-      activity.startActivityForResult(intent, REQ_PICK)
+      activity.runOnUiThread { HtmlPrinter.print(activity, request, promise) }
+    }
+
+    // How many density-independent pixels make a real millimetre on this screen (labels in real size).
+    AsyncFunction("pointsPerMm") { promise: Promise ->
+      val m = context.resources.displayMetrics
+      promise.resolve((m.xdpi / 25.4f / m.density).toDouble())
+    }
+
+    // The short buzz that says a hold was taken. Through the view, so it needs no VIBRATE
+    // permission and follows the phone's own setting.
+    AsyncFunction("holdFeedback") { promise: Promise ->
+      val activity = appContext.currentActivity
+      activity?.runOnUiThread { activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+      promise.resolve(null)
+    }
+
+    AsyncFunction("setUploadText") { id: String, title: String?, note: String?, promise: Promise ->
+      promise.resolve(UploadDatabase.get(context).setText(id, title?.take(200), note?.take(4000))?.let { status(it) })
     }
 
     AsyncFunction("recordVideo") { promise: Promise -> capture(promise, photo = false) }
@@ -160,6 +170,7 @@ class QmemberUploadModule : Module() {
         hashMismatches = 0,
         createdAt = now,
         updatedAt = now,
+        groups = request.groups.take(20),
       )
       UploadDatabase.get(ctx).insert(item)
       UploadRunner.kick(ctx)
@@ -230,15 +241,25 @@ class QmemberUploadModule : Module() {
       val ctx = appContext.reactContext ?: return@OnActivityResult promise.resolve(null)
       when (code) {
         REQ_PICK -> {
-          val uri = payload.data?.data
-          if (payload.resultCode != Activity.RESULT_OK || uri == null) return@OnActivityResult promise.resolve(null)
-          try {
-            ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          } catch (_: SecurityException) {
-            // Some providers don't offer persistable grants; the upload still works while the
-            // app keeps the temporary grant, and fails with file_unavailable otherwise.
+          val many = pendingMany
+          val clip = payload.data?.clipData
+          val uris = if (many && clip != null) List(clip.itemCount) { clip.getItemAt(it).uri } else listOfNotNull(payload.data?.data)
+          if (payload.resultCode != Activity.RESULT_OK || uris.isEmpty()) {
+            return@OnActivityResult promise.resolve(if (many) emptyList<Any>() else null)
           }
-          promise.resolve(describe(ctx, uri, null))
+          // Reading a hundred files' dates takes a moment: not on the main thread.
+          Thread {
+            val files = uris.map { uri ->
+              try {
+                ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+              } catch (_: SecurityException) {
+                // Some providers don't offer persistable grants; the upload still works while the
+                // app keeps the temporary grant, and fails with file_unavailable otherwise.
+              }
+              describe(ctx, uri, null)
+            }
+            promise.resolve(if (many) files else files.first())
+          }.start()
         }
         REQ_RECORD -> {
           val uri = recordingUri
@@ -264,6 +285,36 @@ class QmemberUploadModule : Module() {
         }
       }
     }
+  }
+
+  private fun pick(kind: String, max: Int, promise: Promise) {
+    val activity = appContext.currentActivity ?: return promise.reject(CodedException("ERR_NO_ACTIVITY", "No activity", null))
+    if (pending != null) return promise.reject(CodedException("ERR_BUSY", "A picker is already open", null))
+    pendingMany = max > 1
+    val intent = if ((kind == "video" || kind == "image" || kind == "media") && photoPickerAvailable()) {
+      Intent(MediaStore.ACTION_PICK_IMAGES).apply {
+        // "media": photos and videos together, which is the picker's own default.
+        if (kind != "media") setType(if (kind == "video") "video/*" else "image/*")
+        if (max > 1) putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, max.coerceAtMost(MediaStore.getPickImagesMaxLimit()))
+      }
+    } else {
+      Intent(Intent.ACTION_OPEN_DOCUMENT)
+        .addCategory(Intent.CATEGORY_OPENABLE)
+        .apply {
+          when (kind) {
+            "video" -> setType("video/*")
+            "image" -> setType("image/*")
+            "media" -> setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            // The server decides from the bytes (ADR 0024); this only narrows the list.
+            "document" -> setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, DOCUMENT_TYPES)
+            else -> setType("audio/*")
+          }
+        }
+        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, max > 1)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+    }
+    pending = REQ_PICK to promise
+    activity.startActivityForResult(intent, REQ_PICK)
   }
 
   /**
@@ -345,7 +396,7 @@ class QmemberUploadModule : Module() {
     } catch (_: Exception) {
     }
     if (size == null || size == 0L) size = sizeOf(ctx, uri)
-    val recordedAt = knownRecordedAt ?: embeddedDate(ctx, uri)?.let { Time.ofEpochMs(it) } ?: modifiedMs?.let { Time.ofEpochMs(it) }
+    val recordedAt = knownRecordedAt ?: exifDate(ctx, uri) ?: embeddedDate(ctx, uri)?.let { Time.ofEpochMs(it) } ?: modifiedMs?.let { Time.ofEpochMs(it) }
     return mapOf(
       "uri" to uri.toString(),
       "displayName" to name,
@@ -353,6 +404,21 @@ class QmemberUploadModule : Module() {
       "mimeType" to ctx.contentResolver.getType(uri),
       "suggestedRecordedAt" to recordedAt,
     )
+  }
+
+  /** When a photo was taken, from its EXIF data. Without an offset it is the phone's own time zone. */
+  private fun exifDate(ctx: Context, uri: Uri): String? {
+    if (ctx.contentResolver.getType(uri)?.startsWith("image/") != true) return null
+    return try {
+      val exif = ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it) } ?: return null
+      val raw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: return null
+      val parser = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.ROOT)
+      exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)?.let { parser.timeZone = TimeZone.getTimeZone("GMT$it") }
+      val ms = parser.parse(raw)?.time ?: return null
+      if (ms > 0) Time.ofEpochMs(ms) else null
+    } catch (_: Exception) {
+      null
+    }
   }
 
   /** The container's creation time (MP4 `mvhd`), e.g. "20261212T150412.000Z". */
@@ -390,6 +456,9 @@ class QmemberUploadModule : Module() {
     "sha256" to item.sha256,
     "memoryId" to item.memoryId,
     "title" to item.title,
+    "note" to item.note,
+    "groups" to item.groups,
+    "fileUri" to item.fileUri,
     "filename" to item.filename,
     "createdAt" to item.createdAt,
     "updatedAt" to item.updatedAt,
@@ -429,4 +498,13 @@ class EnqueueUploadRequest : Record {
   @Field val title: String? = null
   @Field val note: String? = null
   @Field val allowMetered: Boolean = false
+  @Field val groups: List<String> = emptyList()
+}
+
+/** Mirrors `PrintHtmlRequest` in QmemberUpload.types.ts. */
+class PrintHtmlRequest : Record {
+  @Field val html: String = ""
+  @Field val jobName: String = "Qmember"
+  @Field val widthMm: Double = 210.0
+  @Field val heightMm: Double = 297.0
 }

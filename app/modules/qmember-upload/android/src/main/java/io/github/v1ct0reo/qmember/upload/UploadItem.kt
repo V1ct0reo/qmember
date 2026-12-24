@@ -26,6 +26,8 @@ data class UploadItem(
   val hashMismatches: Int,
   val createdAt: String,
   val updatedAt: String,
+  /** Albums finalise puts the memory into (api.md §3.4 `groups`). */
+  val groups: List<String> = emptyList(),
 ) {
   val isTerminal: Boolean get() = state == UPLOADED || state == FAILED || state == CANCELLED
 
@@ -59,5 +61,10 @@ interface UploadStore {
   fun insert(item: UploadItem)
   /** Replaces the item with the same id; sets `updatedAt`. Returns the stored item. */
   fun update(item: UploadItem): UploadItem
+  /**
+   * Changes only the words of an item, at any time: an engine that holds an older copy of the
+   * item never writes them back.
+   */
+  fun setText(id: String, title: String?, note: String?): UploadItem?
   fun delete(id: String)
 }

@@ -201,7 +201,9 @@ class UploadEngine(
           continue // HEAD again: the server's offset is the truth.
         }
         item = save(item.copy(state = UploadItem.FINALISING, waitingReason = null, bytesSent = item.bytesTotal), onChange)
-        val done = api.finalise(TusApi.uploadIdOf(url), sha, item.title, item.note)
+        // The words as they are now: they may have been written while the bytes were on their way.
+        val words = store.get(item.id) ?: item
+        val done = api.finalise(TusApi.uploadIdOf(url), sha, words.title, words.note, item.groups)
         save(item.copy(state = UploadItem.UPLOADED, memoryId = done.memoryId, uploadUrl = null, waitingReason = null), onChange)
         return Outcome.DONE
       } catch (_: TusApi.CancelledException) {

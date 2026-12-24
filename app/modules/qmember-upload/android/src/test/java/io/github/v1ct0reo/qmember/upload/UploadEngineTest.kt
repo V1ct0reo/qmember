@@ -68,6 +68,23 @@ class UploadEngineTest {
   private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
   @Test
+  fun wordsWrittenDuringTheUploadAndTheAlbumsReachFinalise() {
+    val bytes = ByteArray(700_000) { (it % 251).toByte() }
+    val item = enqueue(bytes)
+    store.update(item.copy(groups = listOf("01M9QBZ3K4D7N8P2R5S6T9V0WX")))
+    var written = false
+    engine().run(config(), { false }) {
+      if (!written) {
+        written = true
+        store.setText(item.id, "Grandpa and the bicycle", null)
+      }
+    }
+    assertEquals("Grandpa and the bicycle", fake.finalisedTitle)
+    assertEquals(listOf("01M9QBZ3K4D7N8P2R5S6T9V0WX"), fake.finalisedGroups)
+    assertEquals("Grandpa and the bicycle", store.get(item.id)!!.title)
+  }
+
+  @Test
   fun uploadsAndFinalises() {
     val bytes = ByteArray(700_000) { (it % 251).toByte() }
     enqueue(bytes)
@@ -264,8 +281,13 @@ class MemoryStore : UploadStore {
   @Synchronized override fun update(item: UploadItem): UploadItem {
     val current = items[item.id] ?: return item
     if (current.state == UploadItem.CANCELLED && item.state != UploadItem.CANCELLED) return current
-    items[item.id] = item
-    return item
+    val stored = item.copy(title = current.title, note = current.note)
+    items[item.id] = stored
+    return stored
+  }
+  @Synchronized override fun setText(id: String, title: String?, note: String?): UploadItem? {
+    items[id] = (items[id] ?: return null).copy(title = title, note = note)
+    return items[id]
   }
   @Synchronized override fun delete(id: String) { items.remove(id) }
 }
@@ -283,6 +305,7 @@ class FakeTusServer : Dispatcher() {
   var lastAuth: String? = null
   var finalisedSha: String? = null
   var finalisedTitle: String? = null
+  var finalisedGroups: List<String>? = null
   var createStatus = 201
   var unauthorized = false
   var dropFirstPatchAfter = -1
@@ -351,6 +374,7 @@ class FakeTusServer : Dispatcher() {
         val id = body.getString("upload_id")
         finalisedSha = body.getString("sha256")
         finalisedTitle = body.optString("title")
+        finalisedGroups = body.optJSONArray("groups")?.let { a -> List(a.length()) { a.getString(it) } }
         if (dropFirstFinalise) {
           dropFirstFinalise = false
           return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)

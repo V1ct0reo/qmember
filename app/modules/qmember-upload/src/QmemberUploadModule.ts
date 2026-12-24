@@ -29,6 +29,7 @@ function unavailable(name: string): Promise<never> {
 const fallback: QmemberUploadModuleType = {
   configure: () => unavailable('configure'),
   pickFile: () => unavailable('pickFile'),
+  pickFiles: () => unavailable('pickFiles'),
   recordVideo: () => unavailable('recordVideo'),
   takePhoto: () => unavailable('takePhoto'),
   importRecording: () => unavailable('importRecording'),
@@ -39,6 +40,10 @@ const fallback: QmemberUploadModuleType = {
   allowMeteredUpload: () => unavailable('allowMeteredUpload'),
   retryUpload: () => unavailable('retryUpload'),
   removeUpload: () => unavailable('removeUpload'),
+  setUploadText: () => unavailable('setUploadText'),
+  pointsPerMm: () => unavailable('pointsPerMm'),
+  holdFeedback: () => unavailable('holdFeedback'),
+  printHtml: () => unavailable('printHtml'),
   resume: () => unavailable('resume'),
 };
 

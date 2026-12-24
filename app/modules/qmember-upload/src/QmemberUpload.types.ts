@@ -12,12 +12,12 @@
 export type RecordedAtPrecision = 'exact' | 'day' | 'month' | 'year' | 'decade' | 'unknown';
 
 /**
- * Which system picker to open. `video` and `image`: the Photo Picker (videos or photos
- * only). `audio` and `document`: the Storage Access Framework, restricted to audio types,
+ * Which system picker to open. `video`, `image` and `media`: the Photo Picker (videos,
+ * photos, or both). `audio` and `document`: the Storage Access Framework, restricted to audio types,
  * or to PDF, plain text, OpenDocument and Office Open XML (ADR 0024). None needs a storage
  * permission.
  */
-export type PickKind = 'video' | 'audio' | 'image' | 'document';
+export type PickKind = 'video' | 'audio' | 'image' | 'document' | 'media';
 
 export interface PickedFile {
   /**
@@ -67,7 +67,21 @@ export interface EnqueueUploadRequest {
    * per-item "upload now over mobile data" choice, made after showing the size.
    */
   allowMetered?: boolean;
+  /** Album IDs, sent with finalise as `groups` (api.md §3.4). At most 20. */
+  groups?: string[];
 }
+
+export interface PrintHtmlRequest {
+  /** A self-contained page: no script runs and nothing is loaded. */
+  html: string;
+  /** What the print queue calls it. */
+  jobName: string;
+  widthMm: number;
+  heightMm: number;
+}
+
+/** `accepted`: Android took the job. It doesn't mean that paper came out. */
+export type PrintResult = 'accepted' | 'cancelled' | 'failed';
 
 /**
  * - `hashing`: reading the file once to compute its SHA-256 before creating the upload.
@@ -116,6 +130,10 @@ export interface UploadStatus {
   memoryId: string | null;
   /** As enqueued, for the queue list. */
   title: string | null;
+  note: string | null;
+  groups: string[];
+  /** For a preview of a picture that isn't on the server yet. */
+  fileUri: string;
   filename: string | null;
   createdAt: string;
   updatedAt: string;
@@ -126,6 +144,8 @@ export interface QmemberUploadModuleType {
   configure(config: UploadServerConfig | null): Promise<void>;
   /** Resolves `null` when the user closes the picker without choosing. */
   pickFile(kind: PickKind): Promise<PickedFile | null>;
+  /** Several at once, at most `max` (2 to 100). Resolves `[]` when nothing was chosen. */
+  pickFiles(kind: PickKind, max: number): Promise<PickedFile[]>;
   /**
    * Records a video with the phone's own camera app, straight into the shared Movies/Qmember
    * folder (the local copy). Needs the CAMERA permission granted first. Resolves `null` when
@@ -154,6 +174,20 @@ export interface QmemberUploadModuleType {
   retryUpload(id: string): Promise<void>;
   /** Removes a finished (uploaded, failed or cancelled) item from the list. */
   removeUpload(id: string): Promise<void>;
+  /**
+   * Changes the title and note of a queued item. They still reach finalise if it hasn't been
+   * sent; the returned status says whether the memory exists already (then change it there).
+   */
+  setUploadText(id: string, title: string | null, note: string | null): Promise<UploadStatus | null>;
+  /**
+   * Points per real millimetre, from the display's own density. Some phones report a rounded
+   * value, so the app offers a check with a coin.
+   */
+  pointsPerMm(): Promise<number>;
+  /** The short buzz of a long press. */
+  holdFeedback(): Promise<void>;
+  /** Android's print dialog. Resolves once it is closed. */
+  printHtml(request: PrintHtmlRequest): Promise<PrintResult>;
   /** Asks the module to run the queue now (on app start; while visible on Android 14+). */
   resume(): Promise<void>;
 }
