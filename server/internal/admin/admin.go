@@ -33,6 +33,7 @@ import (
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
 	"github.com/V1ct0reo/qmember/server/internal/index"
 	"github.com/V1ct0reo/qmember/server/internal/ingest"
+	"github.com/V1ct0reo/qmember/server/internal/poster"
 	"github.com/V1ct0reo/qmember/server/internal/uploads"
 	"github.com/V1ct0reo/qmember/server/internal/version"
 	"github.com/tus/tusd/v2/pkg/handler"
@@ -80,11 +81,17 @@ type Options struct {
 	// Prober is finalise's ffprobe type gate (ADR 0006 §3). The zero value
 	// runs ffprobe from PATH.
 	Prober ingest.Prober
+	// Posters makes the still pictures (api.md §3.13). The zero value runs
+	// ffmpeg from PATH.
+	Posters poster.Maker
 	// Background, when set, runs the sweep of expired uploads every
-	// SweepEvery (default one hour) until it ends. Expired uploads are
-	// swept once when the plane is created in any case.
+	// SweepEvery (default one hour) and the poster worker until it ends.
+	// Expired uploads are swept once when the plane is created in any case.
 	Background context.Context
 	SweepEvery time.Duration
+	// Workers, when set, counts the background goroutines: whoever cancels
+	// Background waits for it before closing the Index.
+	Workers *sync.WaitGroup
 }
 
 type server struct {
@@ -114,6 +121,8 @@ type server struct {
 	// groups or also_uploaded_by, an album's group.json), so concurrent
 	// read-modify-writes never lose each other's change.
 	meta sync.Mutex
+	// posterWake tells the poster worker about a new memory.
+	posterWake chan struct{}
 }
 
 // New returns the admin plane's handler.
@@ -186,6 +195,7 @@ func newServer(opts Options) (*server, error) {
 		kdf:         make(chan struct{}, 1),
 		pages:       pages,
 		mux:         http.NewServeMux(),
+		posterWake:  make(chan struct{}, 1),
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -208,7 +218,12 @@ func newServer(opts Options) (*server, error) {
 		if every <= 0 {
 			every = time.Hour
 		}
-		go s.sweepLoop(opts.Background, every)
+		workers := opts.Workers
+		if workers == nil {
+			workers = &sync.WaitGroup{}
+		}
+		workers.Go(func() { s.sweepLoop(opts.Background, every) })
+		workers.Go(func() { s.posterLoop(opts.Background, every) })
 	}
 
 	mux := s.mux

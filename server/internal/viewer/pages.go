@@ -180,6 +180,7 @@ type memoryData struct {
 	Place       string
 	Duration    string
 	MediaURL    string
+	PosterURL   string // for a video; "" if there is none
 	OriginalURL string
 }
 
@@ -198,6 +199,9 @@ func (v *viewer) memoryPage(w http.ResponseWriter, r *http.Request, a linkstate.
 	}
 	if m.Inline() {
 		d.Player, d.MediaURL = m.Kind, "/m/"+m.Slug+"/media"
+		if m.Kind == sidecar.KindVideo && m.HasPoster() {
+			d.PosterURL = "/m/" + m.Slug + "/" + sidecar.PosterFile
+		}
 	} else {
 		d.Format = formatNames[m.ContentType]
 	}

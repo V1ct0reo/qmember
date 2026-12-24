@@ -1,6 +1,10 @@
 package viewer
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"net/http"
 	"os"
 	"time"
@@ -69,4 +73,33 @@ func (v *viewer) serveOriginal(w http.ResponseWriter, r *http.Request, a linksta
 		h.Set("Content-Disposition", `attachment; filename="`+m.Slug+"."+m.Ext()+`"`)
 	}
 	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+// picture serves a still picture (api.md §4.9) with the rules of the media:
+// the link state is read per request, a removed memory answers 410 before
+// this runs, and clients revalidate on every use.
+func (v *viewer) picture(name string) linkstate.Handler {
+	return func(w http.ResponseWriter, r *http.Request, a linkstate.Allowed) {
+		var b []byte
+		p, err := a.PicturePath(name)
+		if err == nil && a.Memory().HasPoster() {
+			b, err = os.ReadFile(p)
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			v.broken(w, r, linkstate.Decision{Outcome: linkstate.Broken, Err: err}, true)
+			return
+		}
+		if len(b) == 0 {
+			// A hit, not a miss: the code is right, there is no picture.
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "404 no picture", http.StatusNotFound)
+			return
+		}
+		sum := sha256.Sum256(b)
+		h := w.Header()
+		h.Set("Content-Type", "image/jpeg")
+		h.Set("Cache-Control", "private, no-cache")
+		h.Set("ETag", `"`+hex.EncodeToString(sum[:])+`"`)
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
+	}
 }

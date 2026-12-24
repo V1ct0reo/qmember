@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -28,9 +29,10 @@ import (
 // pairing (§3.2), tus uploads with finalise (§3.3, §3.4) and the memory list
 // (§3.5), a complete M1 server; plus M1b's members (§3.8), albums with the
 // visibility rule (§3.9, §3.10) and invites (§3.11); and photos and
-// documents (ADR 0024); and ADR 0025: editing (§3.12) and shelf albums (§3.10).
+// documents (ADR 0024); and ADR 0025: editing (§3.12),
+// shelf albums (§3.10) and posters (§3.13).
 var serveFeatures = []string{"pairing", "uploads", "memories", "invites", "members", "albums", "images", "documents",
-	"memory_edit", "shelves"}
+	"memory_edit", "shelves", "posters"}
 
 type boundListener struct {
 	plane string
@@ -159,10 +161,14 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 	}()
 
-	// Background work of the admin plane (the sweep of expired uploads)
-	// ends with this function.
+	// Background work of the admin plane (the sweep of expired uploads, the
+	// posters) ends with this function, before the index closes under it.
 	bgCtx, stopBackground := context.WithCancel(ctx)
-	defer stopBackground()
+	var workers sync.WaitGroup
+	defer func() {
+		stopBackground()
+		workers.Wait()
+	}()
 
 	var adminHandler, viewerHandler http.Handler
 	if runAdmin {
@@ -178,6 +184,9 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		if _, err := exec.LookPath("ffprobe"); err != nil {
 			log.Warn("ffprobe not found on PATH: finalise refuses every upload until it is installed (apt install ffmpeg)")
 		}
+		if _, err := exec.LookPath("ffmpeg"); err != nil {
+			log.Warn("ffmpeg not found on PATH: photos and videos get no still pictures until it is installed")
+		}
 		adminHandler, err = admin.New(admin.Options{
 			Root:       root,
 			Config:     cfg,
@@ -186,6 +195,7 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			Features:   serveFeatures,
 			Log:        log,
 			Background: bgCtx,
+			Workers:    &workers,
 			AdminAddrs: boundAddrs(listeners, "admin"),
 		})
 		if err != nil {

@@ -20,6 +20,7 @@ import (
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
 	"github.com/V1ct0reo/qmember/server/internal/sidecar"
 	"github.com/V1ct0reo/qmember/server/internal/slug"
+	"github.com/V1ct0reo/qmember/server/internal/ulid"
 )
 
 // Locator finds the directory of the memory with a slug key. It is only a
@@ -118,6 +119,15 @@ func (a Allowed) OriginalPath() (string, error) {
 		return "", fmt.Errorf("linkstate: refusing original_file %q", p)
 	}
 	return a.root.Abs(p), nil
+}
+
+// PicturePath returns the host path of a still picture (poster.jpg or
+// thumb.jpg, sidecar-schema §6). It is built from the memory's ID alone.
+func (a Allowed) PicturePath(name string) (string, error) {
+	if !ulid.Valid(a.m.ID) || (name != sidecar.PosterFile && name != sidecar.ThumbFile) {
+		return "", fmt.Errorf("linkstate: refusing picture %q", name)
+	}
+	return a.root.Abs(path.Join(a.m.DerivedDir(), name)), nil
 }
 
 // Handler serves an allowed request.

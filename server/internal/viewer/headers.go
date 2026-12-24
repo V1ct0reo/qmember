@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/V1ct0reo/qmember/server/internal/sidecar"
 	"github.com/V1ct0reo/qmember/server/internal/slug"
 )
 
@@ -40,8 +41,8 @@ func securityHeaders(next http.Handler) http.Handler {
 // so //m/…, /./m/…, /static/../m/… and /m/./… are redacted like /m/…:
 //
 //   - every segment after an m, g or s segment (any case, wherever it
-//     appears) is elided, except the sub-route names media, original and
-//     poster.jpg;
+//     appears) is elided, except the sub-route names media, original,
+//     poster.jpg and thumb.jpg;
 //   - any other segment that looks like a code is elided as well: one that
 //     slug.Normalise accepts (upper or lower case, with or without the
 //     hyphen, look-alikes), or one holding a run of 12 or more letters and
@@ -77,7 +78,7 @@ func RedactPath(p string) string {
 
 // subRoutes are the sub-route names under /m/{slug} (api.md §4.1); they are
 // kept in a redacted path.
-var subRoutes = map[string]bool{"media": true, "original": true, "poster.jpg": true}
+var subRoutes = map[string]bool{"media": true, "original": true, sidecar.PosterFile: true, sidecar.ThumbFile: true}
 
 // codeLike reports whether a path segment may hold a slug or its random
 // part.
