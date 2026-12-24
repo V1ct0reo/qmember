@@ -15,9 +15,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -52,8 +54,9 @@ const (
 	// exists to prevent.
 	DuplicateSHA256 = "duplicate_sha256"
 	// UnreadableLabel and UnreadablePrint: a file of the print ledger
-	// (labels/, sidecar-schema §3) that can't be read or validated, or a
-	// print without its page. The ledger is the only record of which codes
+	// (labels/, sidecar-schema §3) that can't be read or validated, a label
+	// that a print names and that is gone, or a print without its page. The
+	// ledger is the only record of which codes
 	// exist on paper.
 	UnreadableLabel = "unreadable_label"
 	UnreadablePrint = "unreadable_print"
@@ -67,8 +70,9 @@ const (
 	// MissingPoster: the sidecar says the still pictures exist, but one is
 	// missing. The server makes them again at its next start.
 	MissingPoster = "missing_poster"
-	// InterruptedPrint: a directory of the ledger without its file. The
-	// person never got the answer that the print was recorded.
+	// InterruptedPrint: a directory of the ledger without its file, or a
+	// label whose print was never finished. The person never got the answer
+	// that the print was recorded.
 	InterruptedPrint = "interrupted_print"
 )
 
@@ -289,17 +293,10 @@ func (v *run) memory(dir string) error {
 }
 
 // ledger checks the print ledger: every label.json and print.json can be
-// read, holds no host path, and has its page.
+// read and holds no host path, every print has its page and all of its
+// labels. print.json is written last, so what lacks one was interrupted,
+// and what a print.json names must be there.
 func (v *run) ledger() error {
-	report := func(problems []sidecar.Problem, file, category string) {
-		for _, p := range problems {
-			if p.Kind == sidecar.ProblemInterrupted {
-				v.note(InterruptedPrint, p.Dir, "no "+file+": recording a print was interrupted")
-				continue
-			}
-			v.problem(category, path.Join(p.Dir, file), "%v", p.Err)
-		}
-	}
 	hostPath := func(p string) {
 		if b, err := os.ReadFile(v.root.Abs(p)); err == nil && len(v.rootAb) > 1 && bytes.Contains(b, v.rootAb) {
 			v.problem(AbsolutePath, p, "holds the data root's location on this host")
@@ -309,15 +306,51 @@ func (v *run) ledger() error {
 	if err != nil {
 		return err
 	}
-	report(problems, sidecar.LabelFileName, UnreadableLabel)
+	known := map[string]bool{} // labels that are there, or reported already
+	empty := map[string]bool{} // label directories without a label.json
+	for _, p := range problems {
+		id := path.Base(p.Dir)
+		if p.Kind == sidecar.ProblemInterrupted {
+			empty[id] = true
+			continue
+		}
+		known[id] = true
+		v.problem(UnreadableLabel, path.Join(p.Dir, sidecar.LabelFileName), "%v", p.Err)
+	}
 	for _, l := range labels {
+		known[l.ID] = true
 		hostPath(path.Join(l.Dir(), sidecar.LabelFileName))
 	}
 	prints, problems, err := sidecar.ScanPrints(v.root)
 	if err != nil {
 		return err
 	}
-	report(problems, sidecar.PrintFileName, UnreadablePrint)
+	batches := map[string]bool{} // prints that are there, or reported already
+	for _, p := range problems {
+		batches[path.Base(p.Dir)] = true
+		if p.Kind == sidecar.ProblemInterrupted {
+			v.note(InterruptedPrint, p.Dir, "no "+sidecar.PrintFileName+": recording a print was interrupted")
+			continue
+		}
+		v.problem(UnreadablePrint, path.Join(p.Dir, sidecar.PrintFileName), "%v", p.Err)
+	}
+	for _, p := range prints {
+		batches[p.ID] = true
+		for _, it := range p.Items {
+			if !known[it.LabelID] {
+				delete(empty, it.LabelID)
+				v.problem(UnreadableLabel, path.Join(sidecar.LabelsDir, it.LabelID, sidecar.LabelFileName), "missing, but print %s names it", p.ID)
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(empty)) {
+		v.note(InterruptedPrint, path.Join(sidecar.LabelsDir, id), "no "+sidecar.LabelFileName+": recording a print was interrupted")
+	}
+	for _, l := range labels {
+		if !batches[l.PrintBatch] {
+			v.note(InterruptedPrint, l.Dir(), "its print "+l.PrintBatch+" was never finished")
+		}
+	}
 	for _, p := range prints {
 		hostPath(path.Join(p.Dir(), sidecar.PrintFileName))
 		sheet := path.Join(p.Dir(), sidecar.SheetFileName)

@@ -172,3 +172,34 @@ func TestPosterWorker(t *testing.T) {
 		t.Fatalf("log: %s", raw)
 	}
 }
+
+// Ctrl-C reaches ffmpeg as well as the server, and ffmpeg may be gone first.
+// That is no failed attempt at the photo.
+func TestPosterStoppedByASignal(t *testing.T) {
+	testmedia.Require(t)
+	e := newEnv(t, testConfig())
+	m := e.putMemory("In progress", "owner", nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dir := t.TempDir()
+	signalled, fake := dir+"/signalled", dir+"/ffmpeg"
+	script := "#!/bin/sh\nif [ \"$1\" = -version ]; then echo ffmpeg version 1; exit; fi\ntouch " + signalled + "\nexit 255\n"
+	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.s.opts.Posters.FFmpeg = fake
+	go func() {
+		for {
+			if _, err := os.Stat(signalled); err == nil {
+				time.Sleep(20 * time.Millisecond) // the server hears of it a moment later
+				cancel()
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	e.s.sweepPosters(ctx, true)
+	if p := e.onDisk(m).Poster; p != nil {
+		t.Fatalf("a stop was recorded as %+v", p)
+	}
+}

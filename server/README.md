@@ -323,7 +323,7 @@ and checks every memory directory under `media/`. Problems:
 | `absolute_path` | An absolute path in a sidecar, `INDEX.csv`, `config.toml` or the database (the data root holds relative paths only). |
 | `duplicate_slug` | Two sidecars with one slug. |
 | `duplicate_sha256` | Two sidecars with one SHA-256: the same bytes are two memories, which finalise's idempotency should have prevented (ADR 0008). |
-| `unreadable_label`, `unreadable_print` | A `label.json` or `print.json` that can't be read or validated, or a print without its `sheet.html`. |
+| `unreadable_label`, `unreadable_print` | A `label.json` or `print.json` that can't be read or validated, a label that a print names and that is gone, or a print without its `sheet.html`. |
 
 Files readers ignore (leftover `*.tmp`, stray files), missing still pictures (the server makes
 them again) and interrupted prints are listed as notes, not problems. The
