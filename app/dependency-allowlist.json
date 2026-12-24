@@ -7,13 +7,16 @@
     "expo-audio": "Audio playback, and audio recording later (ADR 0021 capability table)",
     "expo-build-properties": "Config plugin that sets minSdk 29 (OQ #11, kept by ADR 0021)",
     "expo-constants": "Reads the app version from the config for the User-Agent and the Server screen",
+    "expo-font": "Config plugin that builds the app's three fonts into the APK (ADR 0025)",
     "expo-secure-store": "Keystore-backed storage for the device token (ADR 0021 capability table)",
     "expo-status-bar": "Status bar style",
     "expo-video": "Video playback from the viewer plane (ADR 0021 capability table)",
     "react": "React, required by React Native",
     "react-native": "React Native 0.88, the app runtime (ADR 0021)",
+    "react-native-gesture-handler": "Hold and drag to choose a range, pinch for the size of pictures (ADR 0025)",
     "react-native-safe-area-context": "Safe-area insets, required by React Navigation",
-    "react-native-screens": "Native screen containers, required by the native stack"
+    "react-native-screens": "Native screen containers, required by the native stack",
+    "react-native-svg": "Icons, waveforms, and the labels the server draws as SVG (ADR 0025)"
   },
   "devDependencies": {
     "@react-native/jest-preset": "React Native's Jest preset, required by jest-expo",

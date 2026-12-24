@@ -115,8 +115,8 @@ describe('albums (§3.10)', () => {
 
   test('create: POST with title, description only when given', async () => {
     const f = fakeFetch({ status: 201, body: { group: album } }, { status: 201, body: { group: album } });
-    await client(f.impl).createAlbum('Christmas 2026');
-    await client(f.impl).createAlbum('Christmas 2026', 'At Grandma’s');
+    await client(f.impl).createAlbum({ title: 'Christmas 2026' });
+    await client(f.impl).createAlbum({ title: 'Christmas 2026', description: 'At Grandma’s' });
     expect(body(f.calls[0])).toEqual({ title: 'Christmas 2026' });
     expect(body(f.calls[1])).toEqual({ title: 'Christmas 2026', description: 'At Grandma’s' });
     expect(f.calls[0].init.method).toBe('POST');

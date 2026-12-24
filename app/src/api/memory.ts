@@ -74,19 +74,18 @@ export function formatRecordedDate(
   if (memory.recorded_at_precision === 'unknown' || memory.recorded_at === null) {
     return 'Date unknown';
   }
-  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(memory.recorded_at);
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(memory.recorded_at);
   if (!match) return 'Date unknown';
-  const [, year, month, day, hour, minute] = match;
+  const [, year, month, day] = match;
   const monthName = MONTHS[Number(month) - 1] ?? month;
   switch (memory.recorded_at_precision) {
     case 'exact':
-      return hour !== undefined ? `${year}-${month}-${day} ${hour}:${minute}` : `${year}-${month}-${day}`;
     case 'day':
-      return `${year}-${month}-${day}`;
+      return `${Number(day)} ${monthName} ${year}`;
     case 'month':
       return `${monthName} ${year}`;
     case 'decade':
-      return `${year.slice(0, 3)}0s`;
+      return `The ${year.slice(0, 3)}0s`;
     case 'year':
     default:
       // `year`, and any precision a newer server may add (shown at year precision, §3.6).

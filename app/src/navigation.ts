@@ -1,6 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import type { PickedFile } from '../modules/qmember-upload';
+import type { Target } from './api';
 
 // Screens are reached by in-app navigation. The one way in from outside is an invite link
 // (`qmember-dev://join?…`, `qmember://join?…` in production), handled by hand in App.tsx: it
@@ -8,19 +8,33 @@ import type { PickedFile } from '../modules/qmember-upload';
 // Navigation linking configuration, so no other screen can be opened or given parameters
 // from outside.
 export type RootStackParamList = {
-  Library: undefined;
+  /** The four tabs. `jump`: scroll the library there (model/time sortOf). */
+  Home: { tab?: Tab; jump?: { sort: number | null; at: number } } | undefined;
+  Find: undefined;
+  Memory: { memoryId: string };
+  /** `by`: only what this member added; a step of its own, so back shows the whole album. */
+  Album: { albumId: string; by?: string };
+  /** A shared album becomes one on the shelf. */
+  ToShelf: { albumId: string };
+  Capture: { albumId?: string } | undefined;
+  RecordAudio: { albumId?: string } | undefined;
+  /** What was just added: uploads by their queue ID. */
+  OnTheWay: { uploadIds: string[]; albumId?: string };
+  /** Memories of the library for an album. */
+  PickMemories: { albumId: string };
+  Uploads: undefined;
+  Sheet: undefined;
+  /** The label editor: for one label, or for the whole sheet. */
+  Compose: { target?: Target };
+  PrintOne: { target: Target };
+  Printed: { printId: string };
+  Prints: undefined;
   Server: undefined;
   Pair: undefined;
-  Player: { memoryId: string };
-  Record: undefined;
-  RecordAudio: undefined;
-  UploadDetails: { file: PickedFile };
-  Uploads: undefined;
   /** `link` is the invite link as received or pasted; the Join screen parses it. */
   Join: { link: string };
-  Albums: undefined;
-  Album: { albumId: string };
-  AlbumAdd: { albumId: string };
 };
+
+export type Tab = 'library' | 'years' | 'albums' | 'codes';
 
 export type ScreenProps<Name extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, Name>;

@@ -95,7 +95,7 @@ const IS_DEV_PROFILE = PROFILE_ENV === 'dev';
 const config: ExpoConfig = {
   name: IS_DEV_PROFILE ? 'Qmember Dev' : 'Qmember',
   slug: 'qmember',
-  version: '0.1.0',
+  version: '0.2.0',
   platforms: ['android'],
   // Invite links open the app (ADR 0023 §2): `<scheme>://join?server=…&invite=…`. The server's
   // `invite_app_scheme` must match; its default is `qmember-dev`. The app handles only `join`
@@ -106,7 +106,7 @@ const config: ExpoConfig = {
   android: {
     // OQ #26: the permanent application ID. The dev profile adds `.dev`.
     package: IS_DEV_PROFILE ? 'io.github.v1ct0reo.qmember.dev' : 'io.github.v1ct0reo.qmember',
-    versionCode: 1,
+    versionCode: 2,
     permissions: PERMISSIONS,
     blockedPermissions: BLOCKED_PERMISSIONS,
     // The app holds no unique state (ADR 0021), and Keystore-encrypted secure-store values
@@ -125,6 +125,27 @@ const config: ExpoConfig = {
       { android: { minSdkVersion: 29, ...(IS_DEV_PROFILE ? { usesCleartextTraffic: true } : {}) } },
     ],
     'expo-secure-store',
+    // The three fonts of the design (ADR 0025), all SIL OFL 1.1, built into the APK. Their
+    // licences lie next to them in assets/fonts.
+    [
+      'expo-font',
+      {
+        android: {
+          fonts: [
+            {
+              fontFamily: 'Figtree',
+              fontDefinitions: [
+                { path: './assets/fonts/Figtree-Regular.ttf', weight: 400 },
+                { path: './assets/fonts/Figtree-SemiBold.ttf', weight: 600 },
+                { path: './assets/fonts/Figtree-Bold.ttf', weight: 700 },
+              ],
+            },
+            { fontFamily: 'Fraunces', fontDefinitions: [{ path: './assets/fonts/Fraunces-SemiBold.ttf', weight: 600 }] },
+            { fontFamily: 'Kalam', fontDefinitions: [{ path: './assets/fonts/Kalam-Regular.ttf', weight: 400 }] },
+          ],
+        },
+      },
+    ],
     ['expo-video', { supportsBackgroundPlayback: false, supportsPictureInPicture: false }],
     // expo-audio's config plugin is deliberately not listed yet. Playback doesn't need it; it
     // only manages permissions and services, it always adds MODIFY_AUDIO_SETTINGS (outside
