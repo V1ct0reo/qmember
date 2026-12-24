@@ -96,35 +96,42 @@ var ErrUnknownSchema = errors.New("sidecar: unknown schema")
 // unchanged, so rewriting a v1.x sidecar (e.g. a link-state change) never
 // drops a newer writer's additions.
 type Memory struct {
-	Schema              string   `json:"schema"`
-	ID                  string   `json:"id"`
-	Slug                string   `json:"slug"`
-	SHA256              string   `json:"sha256"`
-	OriginalFile        string   `json:"original_file"`
-	OriginalFilename    string   `json:"original_filename,omitempty"`
-	Kind                string   `json:"kind"`
-	ContentType         string   `json:"content_type"`
-	ProbedContainer     string   `json:"probed_container"`
-	SizeBytes           int64    `json:"size_bytes"`
-	DurationSeconds     *float64 `json:"duration_seconds,omitempty"`
-	Title               string   `json:"title"`
-	Note                string   `json:"note,omitempty"`
+	Schema           string   `json:"schema"`
+	ID               string   `json:"id"`
+	Slug             string   `json:"slug"`
+	SHA256           string   `json:"sha256"`
+	OriginalFile     string   `json:"original_file"`
+	OriginalFilename string   `json:"original_filename,omitempty"`
+	Kind             string   `json:"kind"`
+	ContentType      string   `json:"content_type"`
+	ProbedContainer  string   `json:"probed_container"`
+	SizeBytes        int64    `json:"size_bytes"`
+	DurationSeconds  *float64 `json:"duration_seconds,omitempty"`
+	Title            string   `json:"title"`
+	Note             string   `json:"note,omitempty"`
+	// NoteBy (v1.x, ADR 0025) is the handle of the member who last wrote
+	// Note. Absent means the uploader.
+	NoteBy              string   `json:"note_by,omitempty"`
 	RecordedAt          *string  `json:"recorded_at"`
 	RecordedAtPrecision string   `json:"recorded_at_precision"`
 	DateLabel           string   `json:"date_label,omitempty"`
 	People              []string `json:"people,omitempty"`
-	Place               string   `json:"place,omitempty"`
-	Source              string   `json:"source,omitempty"`
-	OwnerNote           string   `json:"owner_note,omitempty"`
-	IngestedAt          string   `json:"ingested_at"`
-	UploadedBy          string   `json:"uploaded_by"`
+	// Tags (v1.x, ADR 0025) are free words, lower case.
+	Tags       []string `json:"tags,omitempty"`
+	Place      string   `json:"place,omitempty"`
+	Source     string   `json:"source,omitempty"`
+	OwnerNote  string   `json:"owner_note,omitempty"`
+	IngestedAt string   `json:"ingested_at"`
+	UploadedBy string   `json:"uploaded_by"`
 	// AlsoUploadedBy (v1.x, ADR 0023 §6): handles of members who finalised
 	// the same bytes later.
 	AlsoUploadedBy []string    `json:"also_uploaded_by,omitempty"`
 	Groups         []string    `json:"groups"`
 	LinkState      LinkState   `json:"link_state"`
 	Derivative     *Derivative `json:"derivative,omitempty"`
-	PrintBatches   []string    `json:"print_batches,omitempty"`
+	// Poster (v1.x, ADR 0025) is the state of the still pictures.
+	Poster       *Poster  `json:"poster,omitempty"`
+	PrintBatches []string `json:"print_batches,omitempty"`
 
 	// Extra holds fields unknown to this version, written back verbatim.
 	Extra map[string]json.RawMessage `json:"-"`
@@ -149,14 +156,46 @@ type Derivative struct {
 	Attempts      int    `json:"attempts,omitempty"`
 }
 
+// Poster states (sidecar-schema §1).
+const (
+	PosterDone   = "done"   // derived/<ULID>/poster.jpg and thumb.jpg exist
+	PosterNone   = "none"   // this kind has no picture
+	PosterFailed = "failed" // ffmpeg could not make one; retried while attempts allow
+)
+
+// The still pictures' names in derived/<ULID>/.
+const (
+	PosterFile = "poster.jpg"
+	ThumbFile  = "thumb.jpg"
+)
+
+// Poster is the state of the pictures made from the original (ADR 0025).
+// Width and Height are the original's as shown, its rotation applied.
+// Absent means "not decided yet".
+type Poster struct {
+	Status        string `json:"status"`
+	Width         int    `json:"width,omitempty"`
+	Height        int    `json:"height,omitempty"`
+	FFmpegVersion string `json:"ffmpeg_version,omitempty"`
+	Attempts      int    `json:"attempts,omitempty"`
+}
+
+// HasPoster reports whether the sidecar says the still pictures exist.
+func (m *Memory) HasPoster() bool { return m.Poster != nil && m.Poster.Status == PosterDone }
+
+// DerivedDir is the directory of what is made from the original, relative
+// to the data root (sidecar-schema §6). It is built from the ID, never read
+// from a file.
+func (m *Memory) DerivedDir() string { return dataroot.DerivedDir + "/" + m.ID }
+
 type memoryAlias Memory
 
 var knownFields = func() map[string]bool {
 	m := map[string]bool{}
 	for _, k := range []string{"schema", "id", "slug", "sha256", "original_file", "original_filename",
-		"kind", "content_type", "probed_container", "size_bytes", "duration_seconds", "title", "note",
-		"recorded_at", "recorded_at_precision", "date_label", "people", "place", "source", "owner_note",
-		"ingested_at", "uploaded_by", "also_uploaded_by", "groups", "link_state", "derivative", "print_batches"} {
+		"kind", "content_type", "probed_container", "size_bytes", "duration_seconds", "title", "note", "note_by",
+		"recorded_at", "recorded_at_precision", "date_label", "people", "tags", "place", "source", "owner_note",
+		"ingested_at", "uploaded_by", "also_uploaded_by", "groups", "link_state", "derivative", "poster", "print_batches"} {
 		m[k] = true
 	}
 	return m

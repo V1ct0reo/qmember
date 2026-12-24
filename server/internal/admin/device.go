@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -16,8 +17,12 @@ import (
 	"github.com/V1ct0reo/qmember/server/internal/sidecar"
 )
 
-// maxJSONBody is the limit on JSON request bodies (api.md §2.1).
-const maxJSONBody = 64 << 10
+// Limits on JSON request bodies (api.md §2.1). A sheet, or a print of one,
+// holds up to 200 labels with their words.
+const (
+	maxJSONBody  = 64 << 10
+	maxSheetBody = 1 << 20
+)
 
 // Device names (api.md §3.2).
 const (
@@ -56,15 +61,19 @@ func internalError(w http.ResponseWriter) {
 // application/json, at most 64 KiB, one JSON object. It writes the error
 // answer itself and returns ok == false.
 func readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
+	return readJSONMax(w, r, into, maxJSONBody)
+}
+
+func readJSONMax(w http.ResponseWriter, r *http.Request, into any, max int64) bool {
 	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mt != "application/json" {
 		invalidRequest(w, "The body must be JSON, sent with Content-Type: application/json.", "")
 		return false
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBody))
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, max))
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
-		WriteError(w, http.StatusRequestEntityTooLarge, "too_large", "JSON bodies are limited to 64 KiB.", nil)
+		WriteError(w, http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("JSON bodies are limited to %d KiB here.", max>>10), nil)
 		return false
 	}
 	if err != nil {

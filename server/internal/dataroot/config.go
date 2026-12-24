@@ -51,7 +51,16 @@ type Config struct {
 	MaxUploadGB int64 `toml:"max_upload_gb"`
 	// Transcode is "off" | "qsv" | "software" (ADR 0022 §5). M1 implements "off".
 	Transcode string `toml:"transcode"`
+	// PrintGate is "backup" | "off" (ADR 0014, ADR 0025): whether a code may
+	// only be printed once what it opens is in the offsite backup.
+	PrintGate string `toml:"print_gate"`
 }
+
+// Print gates (ADR 0025).
+const (
+	PrintGateBackup = "backup"
+	PrintGateOff    = "off"
+)
 
 // DefaultConfig returns the defaults used when config.toml is missing or a key
 // is absent.
@@ -62,6 +71,7 @@ func DefaultConfig() Config {
 		MinFreeGB:       15,
 		MaxUploadGB:     16,
 		Transcode:       "off",
+		PrintGate:       PrintGateBackup,
 	}
 }
 
@@ -104,6 +114,12 @@ max_upload_gb = 16
 
 # Web copies: "off" (development default; originals are served as they are).
 transcode = "off"
+
+# Printing QR codes: "backup" prints a code only once what it opens is in the
+# offsite backup (ADR 0014). Backups arrive in M3, so until then this refuses
+# every print. "off" is for test servers only: codes printed there are for
+# trying out, because the address in them isn't permanent.
+print_gate = "backup"
 `
 
 // LoadConfig reads config/config.toml from the data root. A missing file gives
@@ -159,6 +175,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("%s: transcode = %q is not implemented yet; use \"off\"", ConfigFile, c.Transcode)
 	default:
 		return fmt.Errorf("%s: transcode must be \"off\", \"qsv\" or \"software\"", ConfigFile)
+	}
+	if c.PrintGate != PrintGateBackup && c.PrintGate != PrintGateOff {
+		return fmt.Errorf("%s: print_gate must be \"backup\" or \"off\"", ConfigFile)
 	}
 	if c.AdminBaseURL != "" {
 		u, err := url.Parse(c.AdminBaseURL)
