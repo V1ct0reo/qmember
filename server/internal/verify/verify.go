@@ -51,6 +51,12 @@ const (
 	// bytes became two memories, which finalise's idempotency (ADR 0008)
 	// exists to prevent.
 	DuplicateSHA256 = "duplicate_sha256"
+	// UnreadableLabel and UnreadablePrint: a file of the print ledger
+	// (labels/, sidecar-schema §3) that can't be read or validated, or a
+	// print without its page. The ledger is the only record of which codes
+	// exist on paper.
+	UnreadableLabel = "unreadable_label"
+	UnreadablePrint = "unreadable_print"
 )
 
 // Note categories: listed, but not failures.
@@ -58,6 +64,12 @@ const (
 	// UnknownFile: a file or directory readers ignore (sidecar-schema §6
 	// rule 7), including a leftover *.tmp of an interrupted rewrite.
 	UnknownFile = "unknown_file"
+	// MissingPoster: the sidecar says the still pictures exist, but one is
+	// missing. The server makes them again at its next start.
+	MissingPoster = "missing_poster"
+	// InterruptedPrint: a directory of the ledger without its file. The
+	// person never got the answer that the print was recorded.
+	InterruptedPrint = "interrupted_print"
 )
 
 // Finding is one problem or note. Path is relative to the data root.
@@ -126,6 +138,9 @@ func (v *run) note(cat, p, detail string) {
 func Run(root *dataroot.Root) (*Report, error) {
 	v := &run{root: root, rep: &Report{}, slugs: map[string]string{}, shas: map[string]string{}, rootAb: []byte(root.Dir())}
 	if err := v.media(); err != nil {
+		return nil, err
+	}
+	if err := v.ledger(); err != nil {
 		return nil, err
 	}
 	v.rootFiles()
@@ -262,6 +277,56 @@ func (v *run) memory(dir string) error {
 		v.shas[m.SHA256] = dir
 	}
 	v.original(m)
+	if m.HasPoster() {
+		for _, name := range []string{sidecar.PosterFile, sidecar.ThumbFile} {
+			p := path.Join(m.DerivedDir(), name)
+			if fi, err := os.Stat(v.root.Abs(p)); err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+				v.note(MissingPoster, p, "the sidecar says it exists; the server makes it again at its next start")
+			}
+		}
+	}
+	return nil
+}
+
+// ledger checks the print ledger: every label.json and print.json can be
+// read, holds no host path, and has its page.
+func (v *run) ledger() error {
+	report := func(problems []sidecar.Problem, file, category string) {
+		for _, p := range problems {
+			if p.Kind == sidecar.ProblemInterrupted {
+				v.note(InterruptedPrint, p.Dir, "no "+file+": recording a print was interrupted")
+				continue
+			}
+			v.problem(category, path.Join(p.Dir, file), "%v", p.Err)
+		}
+	}
+	hostPath := func(p string) {
+		if b, err := os.ReadFile(v.root.Abs(p)); err == nil && len(v.rootAb) > 1 && bytes.Contains(b, v.rootAb) {
+			v.problem(AbsolutePath, p, "holds the data root's location on this host")
+		}
+	}
+	labels, problems, err := sidecar.ScanLabels(v.root)
+	if err != nil {
+		return err
+	}
+	report(problems, sidecar.LabelFileName, UnreadableLabel)
+	for _, l := range labels {
+		hostPath(path.Join(l.Dir(), sidecar.LabelFileName))
+	}
+	prints, problems, err := sidecar.ScanPrints(v.root)
+	if err != nil {
+		return err
+	}
+	report(problems, sidecar.PrintFileName, UnreadablePrint)
+	for _, p := range prints {
+		hostPath(path.Join(p.Dir(), sidecar.PrintFileName))
+		sheet := path.Join(p.Dir(), sidecar.SheetFileName)
+		if fi, err := os.Stat(v.root.Abs(sheet)); err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+			v.problem(UnreadablePrint, sheet, "the page of this print is missing")
+			continue
+		}
+		hostPath(sheet)
+	}
 	return nil
 }
 
