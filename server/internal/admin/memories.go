@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +23,8 @@ import (
 const (
 	MaxTitleLen = 200
 	MaxNoteLen  = 4000
+
+	maxFinaliseGroups = 20
 )
 
 // MemoryObject is the memory as the API shows it (api.md §3.6): the
@@ -35,10 +38,12 @@ type MemoryObject struct {
 	ContentType         string            `json:"content_type"`
 	Title               string            `json:"title"`
 	Note                string            `json:"note,omitempty"`
+	NoteBy              string            `json:"note_by,omitempty"`
 	RecordedAt          *string           `json:"recorded_at"`
 	RecordedAtPrecision string            `json:"recorded_at_precision"`
 	DateLabel           string            `json:"date_label,omitempty"`
 	People              []string          `json:"people,omitempty"`
+	Tags                []string          `json:"tags,omitempty"`
 	Place               string            `json:"place,omitempty"`
 	Source              string            `json:"source,omitempty"`
 	OwnerNote           string            `json:"owner_note,omitempty"`
@@ -51,9 +56,17 @@ type MemoryObject struct {
 	AlsoUploadedBy      []string          `json:"also_uploaded_by,omitempty"`
 	Groups              []string          `json:"groups"`
 	LinkState           sidecar.LinkState `json:"link_state"`
+	// Poster is null while there is no still picture (api.md §3.13).
+	Poster *PosterObject `json:"poster"`
 	// BackedUpAt is always null until backups exist (M3).
 	BackedUpAt *string     `json:"backed_up_at"`
 	Paths      MemoryPaths `json:"paths"`
+}
+
+// PosterObject is the original's size as shown (api.md §3.6).
+type PosterObject struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
 }
 
 // MemoryPaths are the viewer paths of a memory, relative to
@@ -62,6 +75,8 @@ type MemoryPaths struct {
 	Page     string `json:"page"`
 	Media    string `json:"media"`
 	Original string `json:"original"`
+	Poster   string `json:"poster,omitempty"`
+	Thumb    string `json:"thumb,omitempty"`
 }
 
 // MemoryResponse is the body of finalise's 200 and 201.
@@ -81,9 +96,9 @@ func memoryObject(m *sidecar.Memory) MemoryObject {
 		groups = []string{}
 	}
 	page := "/m/" + m.Slug
-	return MemoryObject{
+	o := MemoryObject{
 		ID: m.ID, Slug: m.Slug, Kind: m.Kind, ContentType: m.ContentType,
-		Title: m.Title, Note: m.Note,
+		Title: m.Title, Note: m.Note, NoteBy: m.NoteBy, Tags: m.Tags,
 		RecordedAt: m.RecordedAt, RecordedAtPrecision: m.RecordedAtPrecision,
 		DateLabel: m.DateLabel, People: m.People, Place: m.Place, Source: m.Source, OwnerNote: m.OwnerNote,
 		DurationSeconds: m.DurationSeconds, SizeBytes: m.SizeBytes, SHA256: m.SHA256,
@@ -91,12 +106,19 @@ func memoryObject(m *sidecar.Memory) MemoryObject {
 		AlsoUploadedBy: m.AlsoUploadedBy, Groups: groups, LinkState: m.LinkState,
 		Paths: MemoryPaths{Page: page, Media: page + "/media", Original: page + "/original"},
 	}
+	if m.HasPoster() {
+		o.Poster = &PosterObject{Width: m.Poster.Width, Height: m.Poster.Height}
+		o.Paths.Poster, o.Paths.Thumb = page+"/"+sidecar.PosterFile, page+"/"+sidecar.ThumbFile
+	}
+	return o
 }
 
 func (s *server) routeMemories() {
 	s.handleDevice("GET /api/v1/memories", s.listMemories)
 	s.handleDevice("POST /api/v1/memories", s.finalise)
 	s.mux.HandleFunc("/api/v1/memories", methodNotAllowed("GET, HEAD, POST"))
+	s.handleDevice("PATCH /api/v1/memories/{id}", s.patchMemory)
+	s.mux.HandleFunc("/api/v1/memories/{id}", methodNotAllowed("PATCH"))
 }
 
 // listMemories serves GET /api/v1/memories (api.md §3.5): every memory the
@@ -129,6 +151,8 @@ func (s *server) listMemories(w http.ResponseWriter, r *http.Request) {
 
 type finaliseRequest struct {
 	uploadID, sha256, title, note string
+	// groups are the album IDs sent; finalise drops those the caller can't see.
+	groups []string
 }
 
 // decodeFinalise validates the body (api.md §3.4 step 1). It writes the 400
@@ -139,6 +163,7 @@ func decodeFinalise(w http.ResponseWriter, r *http.Request) (finaliseRequest, bo
 		SHA256   json.RawMessage `json:"sha256"`
 		Title    json.RawMessage `json:"title"`
 		Note     json.RawMessage `json:"note"`
+		Groups   json.RawMessage `json:"groups"`
 	}
 	var req finaliseRequest
 	if !readJSON(w, r, &raw) {
@@ -191,6 +216,10 @@ func decodeFinalise(w http.ResponseWriter, r *http.Request) (finaliseRequest, bo
 		invalidRequest(w, "note has more than 4000 characters.", "note")
 		return req, false
 	}
+	if present(raw.Groups) && (json.Unmarshal(raw.Groups, &req.groups) != nil || len(req.groups) > maxFinaliseGroups) {
+		invalidRequest(w, "groups must be an array of at most 20 album IDs.", "groups")
+		return req, false
+	}
 	return req, true
 }
 
@@ -229,6 +258,21 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 	dev, _ := DeviceFrom(ctx)
 	mem, _ := MemberFrom(ctx)
 
+	// The albums the memory goes into (§3.10): the caller will be one of its
+	// uploaders either way, so seeing the album is all that is left to
+	// check. An ID that names none they can see is ignored, so an album that
+	// went away never blocks an upload.
+	v, ok := s.callerView(w, r)
+	if !ok {
+		return
+	}
+	var groups []string
+	for _, id := range req.groups {
+		if g := v.groups[id]; g != nil && v.albumVisible(g) && !slices.Contains(groups, id) {
+			groups = append(groups, id)
+		}
+	}
+
 	defer s.ingest.Lock(req.sha256)()
 
 	// 2. Idempotency: the archive has these bytes already. A member who
@@ -239,7 +283,7 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if found {
 		s.dropDuplicateUpload(ctx, dev, req)
-		s.answerExisting(w, r, m, mem)
+		s.answerExisting(w, r, m, mem, groups)
 		return
 	}
 
@@ -298,6 +342,7 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 		Title:            req.title,
 		Note:             req.note,
 		UploadedBy:       mem.Handle,
+		Groups:           groups,
 	})
 	var hm *ingest.HashMismatchError
 	var ue *ingest.UnsupportedError
@@ -347,12 +392,12 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !res.Created {
-		s.answerExisting(w, r, res.Memory, mem)
+		s.answerExisting(w, r, res.Memory, mem, groups)
 		return
 	}
 	s.log.Info("memory created", "id", res.Memory.ID, "device", dev.ID)
 	// The answer is written even if the client has gone (api.md §3.4).
-	v, err := s.viewFor(context.WithoutCancel(ctx), mem)
+	v, err = s.viewFor(context.WithoutCancel(ctx), mem)
 	if err != nil {
 		s.log.Error("finalise: memory created, reading the albums failed", "id", res.Memory.ID, "err", err)
 		internalError(w)
@@ -363,23 +408,29 @@ func (s *server) finalise(w http.ResponseWriter, r *http.Request) {
 
 // answerExisting is finalise's 200 for bytes the archive already holds
 // (api.md §3.4 step 2): the caller's member is added to also_uploaded_by
-// unless they are an uploader already, so the memory is visible to them.
-func (s *server) answerExisting(w http.ResponseWriter, r *http.Request, m *sidecar.Memory, mem auth.Member) {
+// unless they are an uploader already, so the memory is visible to them, and
+// it is put into the albums the request named.
+func (s *server) answerExisting(w http.ResponseWriter, r *http.Request, m *sidecar.Memory, mem auth.Member, groups []string) {
 	ctx := context.WithoutCancel(r.Context())
-	if !m.UploadedByHandle(mem.Handle) {
+	if !m.UploadedByHandle(mem.Handle) || len(groups) > 0 {
 		updated, err := s.updateMemory(ctx, m.Dir(), func(m *sidecar.Memory) bool {
-			if m.UploadedByHandle(mem.Handle) {
-				return false
+			changed := false
+			if !m.UploadedByHandle(mem.Handle) {
+				m.AlsoUploadedBy, changed = append(m.AlsoUploadedBy, mem.Handle), true
+				s.log.Info("memory has a further uploader", "id", m.ID, "member", mem.Handle)
 			}
-			m.AlsoUploadedBy = append(m.AlsoUploadedBy, mem.Handle)
-			return true
+			for _, id := range groups {
+				if !m.InGroup(id) {
+					m.Groups, changed = append(m.Groups, id), true
+				}
+			}
+			return changed
 		})
 		if err != nil {
-			s.log.Error("finalise: adding a further uploader failed", "id", m.ID, "member", mem.Handle, "err", err)
+			s.log.Error("finalise: adding a further uploader or its albums failed", "id", m.ID, "member", mem.Handle, "err", err)
 			internalError(w)
 			return
 		}
-		s.log.Info("memory has a further uploader", "id", m.ID, "member", mem.Handle)
 		m = updated
 	}
 	v, err := s.viewFor(ctx, mem)

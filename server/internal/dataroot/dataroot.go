@@ -21,6 +21,7 @@ const (
 	ConfigDir   = "config"
 	ConfigFile  = "config/config.toml"
 	MediaDir    = "media"
+	DerivedDir  = "derived"
 	DBDir       = "db"
 	DBFile      = "db/qmember.db"
 	IncomingDir = "var/incoming"

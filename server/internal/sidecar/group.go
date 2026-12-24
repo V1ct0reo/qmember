@@ -28,16 +28,20 @@ const GroupsDir = "groups"
 // shared_with of M1b albums (ADR 0023 §5). Field order follows the schema's
 // table. Unknown fields are kept in Extra and written back unchanged.
 type Group struct {
-	Schema       string    `json:"schema"`
-	ID           string    `json:"id"`
-	Slug         string    `json:"slug"`
-	Title        string    `json:"title"`
-	CreatedAt    string    `json:"created_at"`
-	LinkState    LinkState `json:"link_state"`
-	Description  string    `json:"description,omitempty"`
-	Order        []string  `json:"order,omitempty"`
-	SealedAt     string    `json:"sealed_at,omitempty"`
-	PrintBatches []string  `json:"print_batches,omitempty"`
+	Schema      string    `json:"schema"`
+	ID          string    `json:"id"`
+	Slug        string    `json:"slug"`
+	Title       string    `json:"title"`
+	CreatedAt   string    `json:"created_at"`
+	LinkState   LinkState `json:"link_state"`
+	Description string    `json:"description,omitempty"`
+	Order       []string  `json:"order,omitempty"`
+	// Shelf (v1.x, ADR 0025): the group stands for a real album on
+	// somebody's shelf. SourceID is the shared album it was made from.
+	Shelf        bool     `json:"shelf,omitempty"`
+	SourceID     string   `json:"source_id,omitempty"`
+	SealedAt     string   `json:"sealed_at,omitempty"`
+	PrintBatches []string `json:"print_batches,omitempty"`
 	// Owner is the handle of the member who created it. Absent (empty)
 	// means the archive's owner.
 	Owner string `json:"owner,omitempty"`
@@ -51,7 +55,7 @@ type groupAlias Group
 
 var knownGroupFields = map[string]bool{
 	"schema": true, "id": true, "slug": true, "title": true, "created_at": true, "link_state": true,
-	"description": true, "order": true, "sealed_at": true, "print_batches": true, "owner": true, "shared_with": true,
+	"description": true, "order": true, "shelf": true, "source_id": true, "sealed_at": true, "print_batches": true, "owner": true, "shared_with": true,
 }
 
 // OwnerHandle returns the group's owner, the archive's owner when absent.

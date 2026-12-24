@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"sort"
+	"sync"
 
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
 	"github.com/V1ct0reo/qmember/server/internal/sidecar"
@@ -32,12 +33,7 @@ func EncodeCSV(mems []*sidecar.Memory) ([]byte, error) {
 		return nil, err
 	}
 	for _, m := range sorted {
-		recordedAt := ""
-		if m.RecordedAt != nil {
-			recordedAt = *m.RecordedAt
-		}
-		if err := w.Write([]string{m.Slug, recordedAt, m.RecordedAtPrecision, m.Title, m.Kind,
-			m.LinkState.State, m.OriginalFile, m.SHA256, m.ID}); err != nil {
+		if err := w.Write(CSVRow(m)); err != nil {
 			return nil, err
 		}
 	}
@@ -45,9 +41,27 @@ func EncodeCSV(mems []*sidecar.Memory) ([]byte, error) {
 	return buf.Bytes(), w.Error()
 }
 
+// CSVRow is the memory's line in INDEX.csv, in the order of CSVColumns. A
+// sidecar change that leaves it equal needs no rewrite of the file.
+func CSVRow(m *sidecar.Memory) []string {
+	recordedAt := ""
+	if m.RecordedAt != nil {
+		recordedAt = *m.RecordedAt
+	}
+	return []string{m.Slug, recordedAt, m.RecordedAtPrecision, m.Title, m.Kind,
+		m.LinkState.State, m.OriginalFile, m.SHA256, m.ID}
+}
+
+// csvMu serialises scan and write: an ingest and an edit may both rewrite
+// the file, they share its .tmp, and the last one to write must have seen
+// every sidecar the others wrote.
+var csvMu sync.Mutex
+
 // WriteCSV rewrites INDEX.csv atomically from the sidecars on disk. INDEX.csv
 // is derived from the sidecars and never read back as truth.
 func WriteCSV(r *dataroot.Root) error {
+	csvMu.Lock()
+	defer csvMu.Unlock()
 	mems, _, err := sidecar.Scan(r)
 	if err != nil {
 		return err
@@ -63,20 +77,22 @@ func WriteCSV(r *dataroot.Root) error {
 type ReindexResult struct {
 	Memories int
 	Problems []sidecar.Problem
-	// Groups is the number of group sidecars indexed.
+	// Groups and Prints are the numbers of group.json and print.json files
+	// indexed.
 	Groups int
+	Prints int
 	// SetAside is the relative path the old database was moved to when it
 	// could not be opened, else "". The auth tables (admin password, paired
 	// devices) went with it: they are not rebuildable from the sidecars.
 	SetAside string
 }
 
-// Reindex rebuilds the memories table, the group index and INDEX.csv from
-// the sidecars alone (ADR 0005): memory.json files, group.json files, and
+// Reindex rebuilds the memories table, the group and print indexes and INDEX.csv from
+// the sidecars alone (ADR 0005): memory.json, group.json and print.json files, and
 // album membership from each memory's groups. It rewrites only those
 // tables: the auth tables in the
 // same file (admin password, sessions, pairing code, members, invites,
-// devices) are kept.
+// devices) and the members' sheets are kept.
 //
 // Only a database written by a newer qmember, or one SQLite reports as
 // corrupt or not a database, is moved aside as db/qmember.db.unreadable-<n>
@@ -95,7 +111,11 @@ func Reindex(ctx context.Context, r *dataroot.Root) (ReindexResult, error) {
 	if err != nil {
 		return res, err
 	}
-	res.Problems = append(problems, gproblems...)
+	prints, pproblems, err := sidecar.ScanPrints(r)
+	if err != nil {
+		return res, err
+	}
+	res.Problems = append(append(problems, gproblems...), pproblems...)
 	ix, err := Open(ctx, r)
 	if err != nil {
 		if !Unusable(err) {
@@ -111,10 +131,10 @@ func Reindex(ctx context.Context, r *dataroot.Root) (ReindexResult, error) {
 		}
 	}
 	defer ix.Close()
-	if err := ix.RebuildAll(ctx, mems, groups); err != nil {
+	if err := ix.RebuildAll(ctx, mems, groups, prints); err != nil {
 		return res, err
 	}
-	res.Memories, res.Groups = len(mems), len(groups)
+	res.Memories, res.Groups, res.Prints = len(mems), len(groups), len(prints)
 	b, err := EncodeCSV(mems)
 	if err != nil {
 		return res, err

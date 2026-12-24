@@ -28,8 +28,9 @@ import (
 // pairing (§3.2), tus uploads with finalise (§3.3, §3.4) and the memory list
 // (§3.5), a complete M1 server; plus M1b's members (§3.8), albums with the
 // visibility rule (§3.9, §3.10) and invites (§3.11); and photos and
-// documents (ADR 0024).
-var serveFeatures = []string{"pairing", "uploads", "memories", "invites", "members", "albums", "images", "documents"}
+// documents (ADR 0024); and ADR 0025: editing (§3.12) and shelf albums (§3.10).
+var serveFeatures = []string{"pairing", "uploads", "memories", "invites", "members", "albums", "images", "documents",
+	"memory_edit", "shelves"}
 
 type boundListener struct {
 	plane string

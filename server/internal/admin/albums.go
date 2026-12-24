@@ -3,15 +3,14 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"sort"
 	"time"
 	"unicode/utf8"
 
 	"github.com/V1ct0reo/qmember/server/internal/auth"
+	"github.com/V1ct0reo/qmember/server/internal/index"
 	"github.com/V1ct0reo/qmember/server/internal/sidecar"
 	"github.com/V1ct0reo/qmember/server/internal/slug"
 	"github.com/V1ct0reo/qmember/server/internal/ulid"
@@ -26,15 +25,18 @@ const (
 
 // AlbumObject is a group as the API shows it, as an album (api.md §3.10).
 type AlbumObject struct {
-	ID          string            `json:"id"`
-	Slug        string            `json:"slug"`
-	Title       string            `json:"title"`
-	Description string            `json:"description,omitempty"`
-	Owner       string            `json:"owner"`
-	SharedWith  []string          `json:"shared_with"`
-	CreatedAt   string            `json:"created_at"`
-	MemoryIDs   []string          `json:"memory_ids"`
-	LinkState   sidecar.LinkState `json:"link_state"`
+	ID          string `json:"id"`
+	Slug        string `json:"slug"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	// Shelf and SourceID: an album that stands for a real one (ADR 0025).
+	Shelf      bool              `json:"shelf,omitempty"`
+	SourceID   string            `json:"source_id,omitempty"`
+	Owner      string            `json:"owner"`
+	SharedWith []string          `json:"shared_with"`
+	CreatedAt  string            `json:"created_at"`
+	MemoryIDs  []string          `json:"memory_ids"`
+	LinkState  sidecar.LinkState `json:"link_state"`
 }
 
 // AlbumResponse is the body of the single-album answers.
@@ -48,7 +50,9 @@ type AlbumList struct {
 	Groups []AlbumObject `json:"groups"`
 }
 
-func albumObject(g *sidecar.Group, mems []*sidecar.Memory) AlbumObject {
+// albumObject is the album for this caller. source_id is left out when it
+// names an album they can't see (api.md §3.9).
+func (v *view) albumObject(g *sidecar.Group, mems []*sidecar.Memory) AlbumObject {
 	var members []*sidecar.Memory
 	for _, m := range mems {
 		if m.InGroup(g.ID) {
@@ -56,7 +60,12 @@ func albumObject(g *sidecar.Group, mems []*sidecar.Memory) AlbumObject {
 		}
 	}
 	shared := append([]string{}, g.SharedWith...)
+	source := g.SourceID
+	if src := v.groups[source]; src == nil || !v.albumVisible(src) {
+		source = ""
+	}
 	return AlbumObject{
+		Shelf: g.Shelf, SourceID: source,
 		ID: g.ID, Slug: g.Slug, Title: g.Title, Description: g.Description,
 		Owner: g.OwnerHandle(), SharedWith: shared, CreatedAt: g.CreatedAt,
 		MemoryIDs: g.DisplayOrder(members), LinkState: g.LinkState,
@@ -106,14 +115,14 @@ func (v *view) visibleAlbum(w http.ResponseWriter, r *http.Request) (*sidecar.Gr
 	return g, true
 }
 
-func (s *server) answerAlbum(w http.ResponseWriter, ctx context.Context, status int, g *sidecar.Group) {
+func (s *server) answerAlbum(w http.ResponseWriter, ctx context.Context, status int, v *view, g *sidecar.Group) {
 	mems, err := s.opts.Index.List(ctx)
 	if err != nil {
 		s.log.Error("listing memories failed", "err", err)
 		internalError(w)
 		return
 	}
-	writeJSON(w, status, AlbumResponse{Group: albumObject(g, mems)})
+	writeJSON(w, status, AlbumResponse{Group: v.albumObject(g, mems)})
 }
 
 // listAlbums serves GET /api/v1/groups: the albums the caller can see,
@@ -138,7 +147,7 @@ func (s *server) listAlbums(w http.ResponseWriter, r *http.Request) {
 	out := AlbumList{Groups: []AlbumObject{}}
 	for _, g := range gs {
 		if v.albumVisible(g) {
-			out.Groups = append(out.Groups, albumObject(g, mems))
+			out.Groups = append(out.Groups, v.albumObject(g, mems))
 		}
 	}
 	out.Count = len(out.Groups)
@@ -155,7 +164,7 @@ func (s *server) getAlbum(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.answerAlbum(w, r.Context(), http.StatusOK, g)
+	s.answerAlbum(w, r.Context(), http.StatusOK, v, g)
 }
 
 // albumFields are the decoded fields of a create or patch body; a nil
@@ -163,6 +172,9 @@ func (s *server) getAlbum(w http.ResponseWriter, r *http.Request) {
 type albumFields struct {
 	title, description *string
 	sharedWith         *[]string
+	// Creation only: a shelf album is one from the start or never.
+	shelf    bool
+	sourceID string
 }
 
 // decodeAlbum reads and checks the body (api.md §3.10). It writes the 400
@@ -172,12 +184,13 @@ func (s *server) decodeAlbum(w http.ResponseWriter, r *http.Request, create bool
 		Title       json.RawMessage `json:"title"`
 		Description json.RawMessage `json:"description"`
 		SharedWith  json.RawMessage `json:"shared_with"`
+		Shelf       json.RawMessage `json:"shelf"`
+		SourceID    json.RawMessage `json:"source_id"`
 	}
 	var f albumFields
 	if !readJSON(w, r, &raw) {
 		return f, false
 	}
-	present := func(m json.RawMessage) bool { return len(m) > 0 && string(m) != "null" }
 	if present(raw.Title) {
 		var t string
 		if json.Unmarshal(raw.Title, &t) != nil {
@@ -215,15 +228,33 @@ func (s *server) decodeAlbum(w http.ResponseWriter, r *http.Request, create bool
 		}
 		f.sharedWith = &hs
 	}
+	if create && present(raw.Shelf) && json.Unmarshal(raw.Shelf, &f.shelf) != nil {
+		invalidRequest(w, "shelf must be true or false.", "shelf")
+		return f, false
+	}
+	if create && present(raw.SourceID) {
+		if json.Unmarshal(raw.SourceID, &f.sourceID) != nil || !f.shelf {
+			invalidRequest(w, "source_id is the ID of the album a shelf album is made from.", "source_id")
+			return f, false
+		}
+	}
 	return f, true
 }
 
 // createAlbum serves POST /api/v1/groups: any member creates an album and
 // owns it. The group sidecar is written first, then its index row.
 func (s *server) createAlbum(w http.ResponseWriter, r *http.Request) {
-	mem, _ := MemberFrom(r.Context())
+	v, ok := s.callerView(w, r)
+	if !ok {
+		return
+	}
+	mem := v.mem
 	f, ok := s.decodeAlbum(w, r, true)
 	if !ok {
+		return
+	}
+	if src := v.groups[f.sourceID]; f.sourceID != "" && (src == nil || !v.albumVisible(src)) {
+		invalidRequest(w, "source_id names no album you can see.", "source_id")
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
@@ -235,7 +266,8 @@ func (s *server) createAlbum(w http.ResponseWriter, r *http.Request) {
 	}
 	s.meta.Lock()
 	defer s.meta.Unlock()
-	sl, err := s.mintGroupSlug(ctx, now)
+	// An empty group's slug carries the day it was minted (sidecar-schema §2).
+	sl, err := s.mintSlug(ctx, &now, slug.PrecisionDay)
 	if err != nil {
 		s.log.Error("creating an album: minting its slug failed", "err", err)
 		internalError(w)
@@ -246,6 +278,7 @@ func (s *server) createAlbum(w http.ResponseWriter, r *http.Request) {
 		Schema: sidecar.SchemaGroupV1, ID: id, Slug: sl, Title: *f.title, CreatedAt: created,
 		LinkState: sidecar.LinkState{State: sidecar.StateActive, ChangedAt: created},
 		Owner:     mem.Handle,
+		Shelf:     f.shelf, SourceID: f.sourceID,
 	}
 	if f.description != nil {
 		g.Description = *f.description
@@ -256,26 +289,7 @@ func (s *server) createAlbum(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("album created", "id", g.ID, "member", mem.Handle)
-	s.answerAlbum(w, ctx, http.StatusCreated, g)
-}
-
-// mintGroupSlug mints a slug with today's date (sidecar-schema §2: an empty
-// group's slug carries the day it was minted) that no memory or group uses.
-func (s *server) mintGroupSlug(ctx context.Context, now time.Time) (string, error) {
-	for i := 0; i < 8; i++ {
-		sl, err := slug.Mint(&now, slug.PrecisionDay, nil)
-		if err != nil {
-			return "", err
-		}
-		taken, err := s.opts.Index.SlugTaken(ctx, slug.Key(sl))
-		if err != nil {
-			return "", err
-		}
-		if !taken {
-			return sl, nil
-		}
-	}
-	return "", errors.New("could not mint an unused slug")
+	s.answerAlbum(w, ctx, http.StatusCreated, v, g)
 }
 
 // writeGroup writes group.json, then the index row (ADR 0005 order).
@@ -360,7 +374,7 @@ func (s *server) patchAlbum(w http.ResponseWriter, r *http.Request) {
 		mem, _ := MemberFrom(r.Context())
 		s.log.Info("album changed", "id", g.ID, "member", mem.Handle)
 	}
-	s.answerAlbum(w, ctx, http.StatusOK, g)
+	s.answerAlbum(w, ctx, http.StatusOK, v, g)
 }
 
 // cleanSharedWith sorts and dedupes handles and drops the album owner's own;
@@ -423,32 +437,13 @@ func (s *server) albumMemory(w http.ResponseWriter, r *http.Request) (*view, *si
 	if !ok {
 		return nil, nil, nil, false
 	}
-	id := r.PathValue("memory_id")
-	if !ulid.Valid(id) {
-		notFound(w)
-		return nil, nil, nil, false
-	}
-	dir, found, err := s.opts.Index.MemoryDir(r.Context(), id)
+	m, found, err := s.visibleMemory(r.Context(), v, r.PathValue("memory_id"))
 	if err != nil {
-		s.log.Error("looking up a memory failed", "err", err)
+		s.log.Error("reading a memory failed", "err", err)
 		internalError(w)
 		return nil, nil, nil, false
 	}
 	if !found {
-		notFound(w)
-		return nil, nil, nil, false
-	}
-	m, err := sidecar.Read(s.opts.Root, dir)
-	if errors.Is(err, os.ErrNotExist) {
-		notFound(w)
-		return nil, nil, nil, false
-	}
-	if err != nil {
-		s.log.Error("reading a memory's sidecar failed", "id", id, "err", err)
-		internalError(w)
-		return nil, nil, nil, false
-	}
-	if !v.memoryVisible(m) {
 		notFound(w)
 		return nil, nil, nil, false
 	}
@@ -467,7 +462,7 @@ func (s *server) addToAlbum(w http.ResponseWriter, r *http.Request) {
 		forbidden(w, "Only the memory's uploader can put it into an album.")
 		return
 	}
-	s.changeMembership(w, r, g, m, true)
+	s.changeMembership(w, r, v, g, m, true)
 }
 
 // removeFromAlbum serves DELETE /api/v1/groups/{id}/memories/{memory_id}:
@@ -481,10 +476,10 @@ func (s *server) removeFromAlbum(w http.ResponseWriter, r *http.Request) {
 		forbidden(w, "Only the album's owner can take memories out of it.")
 		return
 	}
-	s.changeMembership(w, r, g, m, false)
+	s.changeMembership(w, r, v, g, m, false)
 }
 
-func (s *server) changeMembership(w http.ResponseWriter, r *http.Request, g *sidecar.Group, m *sidecar.Memory, add bool) {
+func (s *server) changeMembership(w http.ResponseWriter, r *http.Request, v *view, g *sidecar.Group, m *sidecar.Memory, add bool) {
 	ctx := context.WithoutCancel(r.Context())
 	_, err := s.updateMemory(ctx, m.Dir(), func(m *sidecar.Memory) bool {
 		if m.InGroup(g.ID) == add {
@@ -502,29 +497,50 @@ func (s *server) changeMembership(w http.ResponseWriter, r *http.Request, g *sid
 		internalError(w)
 		return
 	}
-	s.answerAlbum(w, ctx, http.StatusOK, g)
+	s.answerAlbum(w, ctx, http.StatusOK, v, g)
 }
 
-// updateMemory rewrites the sidecar of the memory in dir: read from disk
-// (the system of record), change by fn, written atomically, then its index
-// row (ADR 0005: sidecar first). fn returns false when nothing changes;
-// then nothing is written. All such rewrites, and album writes, are
-// serialised by s.meta, so two of them never lose each other's change.
+// updateMemory is updateMemoryLocked for a caller that doesn't hold s.meta,
+// with a change that can't fail.
 func (s *server) updateMemory(ctx context.Context, dir string, fn func(*sidecar.Memory) bool) (*sidecar.Memory, error) {
 	s.meta.Lock()
 	defer s.meta.Unlock()
+	return s.updateMemoryLocked(ctx, dir, func(m *sidecar.Memory) (bool, error) { return fn(m), nil })
+}
+
+// updateMemoryLocked rewrites the sidecar of the memory in dir: read from
+// disk (the system of record), change by fn, written atomically, then its
+// index row (ADR 0005: sidecar first), then INDEX.csv when one of its
+// columns changed (sidecar-schema §7). fn returns false when nothing
+// changes; then no file is written. All such rewrites, and album writes,
+// are serialised by s.meta, which the caller holds, so two of them never
+// lose each other's change.
+func (s *server) updateMemoryLocked(ctx context.Context, dir string, fn func(*sidecar.Memory) (bool, error)) (*sidecar.Memory, error) {
 	m, err := sidecar.Read(s.opts.Root, dir)
 	if err != nil {
 		return nil, err
 	}
-	if !fn(m) {
-		return m, nil
-	}
-	if err := sidecar.Write(s.opts.Root, m); err != nil {
+	before := index.CSVRow(m)
+	changed, err := fn(m)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.opts.Index.Upsert(ctx, m); err != nil {
-		return nil, fmt.Errorf("memory %s written, but its index row was not (qmember reindex repairs it): %w", m.ID, err)
+	if changed {
+		if err := sidecar.Write(s.opts.Root, m); err != nil {
+			return nil, err
+		}
+	}
+	// Also when nothing changed: a retry after a failed index write finds
+	// the sidecar as it should be and has to repair the row.
+	refreshed, err := s.opts.Index.Refresh(ctx, m)
+	if err != nil {
+		return nil, fmt.Errorf("memory %s written, but its index row was not (a retry or qmember reindex repairs it): %w", m.ID, err)
+	}
+	if !equalStrings(before, index.CSVRow(m)) || (refreshed && !changed) {
+		if err := index.WriteCSV(s.opts.Root); err != nil {
+			// A derived file, rewritten by the next change and at start.
+			s.log.Warn("INDEX.csv not rewritten", "err", err)
+		}
 	}
 	return m, nil
 }

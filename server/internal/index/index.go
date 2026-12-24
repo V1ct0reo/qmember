@@ -218,22 +218,40 @@ func (ix *Index) Upsert(ctx context.Context, m *sidecar.Memory) error {
 	return upsert(ctx, ix.db, m)
 }
 
+// Refresh is Upsert only when the row differs from the sidecar (or is
+// missing). It reports whether it wrote.
+func (ix *Index) Refresh(ctx context.Context, m *sidecar.Memory) (bool, error) {
+	b, err := sidecar.Encode(m)
+	if err != nil {
+		return false, err
+	}
+	var cached string
+	err = ix.db.QueryRowContext(ctx, "SELECT sidecar FROM memories WHERE id = ?", m.ID).Scan(&cached)
+	if err == nil && cached == string(b) {
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	return true, ix.Upsert(ctx, m)
+}
+
 // Rebuild replaces every memory row with the given sidecars in one
 // transaction, leaving the group rows alone. Two sidecars with the same
 // slug are an error.
 func (ix *Index) Rebuild(ctx context.Context, mems []*sidecar.Memory) error {
-	return ix.rebuild(ctx, mems, nil, false)
+	return ix.rebuild(ctx, mems, nil, nil, false)
 }
 
-// RebuildAll replaces every memory row and every group row with the given
+// RebuildAll replaces every memory, group and print row with the given
 // sidecars in one transaction (`qmember reindex`). Memory and group slugs
 // share one namespace: two sidecars of either kind with the same slug are
 // an error.
-func (ix *Index) RebuildAll(ctx context.Context, mems []*sidecar.Memory, groups []*sidecar.Group) error {
-	return ix.rebuild(ctx, mems, groups, true)
+func (ix *Index) RebuildAll(ctx context.Context, mems []*sidecar.Memory, groups []*sidecar.Group, prints []*sidecar.Print) error {
+	return ix.rebuild(ctx, mems, groups, prints, true)
 }
 
-func (ix *Index) rebuild(ctx context.Context, mems []*sidecar.Memory, groups []*sidecar.Group, withGroups bool) error {
+func (ix *Index) rebuild(ctx context.Context, mems []*sidecar.Memory, groups []*sidecar.Group, prints []*sidecar.Print, all bool) error {
 	seen := map[string]string{}
 	claim := func(s, id, what string) error {
 		k := slug.Key(s)
@@ -266,12 +284,20 @@ func (ix *Index) rebuild(ctx context.Context, mems []*sidecar.Memory, groups []*
 			return err
 		}
 	}
-	if withGroups {
+	if all {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM group_index"); err != nil {
 			return err
 		}
 		for _, g := range groups {
 			if err := upsertGroup(ctx, tx, g); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM print_index"); err != nil {
+			return err
+		}
+		for _, p := range prints {
+			if err := upsertPrint(ctx, tx, p); err != nil {
 				return err
 			}
 		}
@@ -296,6 +322,46 @@ func upsertGroup(ctx context.Context, e execer, g *sidecar.Group) error {
 // UpsertGroup stores or refreshes one group's row from its sidecar.
 func (ix *Index) UpsertGroup(ctx context.Context, g *sidecar.Group) error {
 	return upsertGroup(ctx, ix.db, g)
+}
+
+func upsertPrint(ctx context.Context, e execer, p *sidecar.Print) error {
+	b, err := sidecar.EncodePrint(p)
+	if err != nil {
+		return err
+	}
+	_, err = e.ExecContext(ctx, `INSERT INTO print_index (id, sidecar) VALUES (?, ?)
+		ON CONFLICT (id) DO UPDATE SET sidecar = excluded.sidecar`, p.ID, string(b))
+	if err != nil {
+		return fmt.Errorf("index: upserting print %s: %w", p.ID, err)
+	}
+	return nil
+}
+
+// UpsertPrint stores or refreshes one print's row from its print.json.
+func (ix *Index) UpsertPrint(ctx context.Context, p *sidecar.Print) error {
+	return upsertPrint(ctx, ix.db, p)
+}
+
+// Prints returns every print (cached print.json files), newest first.
+func (ix *Index) Prints(ctx context.Context) ([]*sidecar.Print, error) {
+	rows, err := ix.db.QueryContext(ctx, "SELECT id, sidecar FROM print_index ORDER BY id DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*sidecar.Print
+	for rows.Next() {
+		var id, js string
+		if err := rows.Scan(&id, &js); err != nil {
+			return nil, err
+		}
+		p, err := sidecar.DecodePrint([]byte(js))
+		if err != nil {
+			return nil, fmt.Errorf("index: cached print %s: %w", id, err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // Groups returns every group (cached sidecars), ordered by id.

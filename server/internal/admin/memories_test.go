@@ -389,7 +389,7 @@ func TestMemoryList(t *testing.T) {
 	}
 	json.Unmarshal(rec.Body.Bytes(), &raw)
 	always := []string{"id", "slug", "kind", "content_type", "title", "recorded_at", "recorded_at_precision",
-		"size_bytes", "sha256", "ingested_at", "uploaded_by", "groups", "link_state", "backed_up_at", "paths"}
+		"size_bytes", "sha256", "ingested_at", "uploaded_by", "groups", "link_state", "poster", "backed_up_at", "paths"}
 	for _, m := range raw.Memories {
 		var keys []string
 		for k := range m {

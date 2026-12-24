@@ -35,7 +35,7 @@ func cmdReindex(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		fmt.Fprintf(stderr, "qmember reindex: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "reindexed %d memories and %d groups from their sidecars\n", res.Memories, res.Groups)
+	fmt.Fprintf(stdout, "reindexed %d memories, %d groups and %d prints from their sidecars\n", res.Memories, res.Groups, res.Prints)
 	if res.SetAside != "" {
 		// The auth tables are not rebuildable (ADR 0005); they went with the old file.
 		fmt.Fprintf(stderr, "the old database was written by a newer qmember, or is corrupt, and was moved to %s.\n"+

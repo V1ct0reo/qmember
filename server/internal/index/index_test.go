@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -333,5 +334,75 @@ func TestReindexGroups(t *testing.T) {
 	}
 	if _, err := Reindex(ctx, r); err == nil || !strings.Contains(err.Error(), "same slug") {
 		t.Fatalf("group with a memory's slug: %v", err)
+	}
+}
+
+// Migration 0004 (ADR 0025) on a database of the version before it: the
+// members, their phones and invites are not rebuildable, so they must come
+// through untouched, and reindex must leave them and the sheets alone.
+func TestMigrationTo0004KeepsMembersAndDevices(t *testing.T) {
+	ctx := context.Background()
+	r, err := dataroot.Init(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := loadMigrations()
+	if err != nil || len(ms) < 4 {
+		t.Fatalf("migrations = %d, %v", len(ms), err)
+	}
+	db, err := sql.Open("sqlite", dsn(r.Abs(dataroot.DBFile)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms[:3] {
+		if _, err := db.Exec(m.sql); err != nil {
+			t.Fatalf("%s: %v", m.name, err)
+		}
+	}
+	for _, q := range []string{
+		"PRAGMA user_version = 3",
+		`INSERT INTO members (handle, display_name, role, created_at) VALUES ('anna', 'Anna', 'member', 5)`,
+		`INSERT INTO devices (id, name, token_sha256, paired_at, member) VALUES ('01M9NAMB64H3M6P0R2S8T4V5W7', 'Pixel 8', 'ab', 6, 'anna')`,
+		`INSERT INTO invites (id, token_sha256, member, created_at, expires_at) VALUES ('01M9NAMB64H3M6P0R2S8T4V5W8', 'cd', 'anna', 7, 8)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+
+	check := func(when string) {
+		t.Helper()
+		ix, err := Open(ctx, r)
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		defer ix.Close()
+		if v, _ := ix.Version(ctx); v != Latest() {
+			t.Fatalf("%s: user_version = %d", when, v)
+		}
+		var member, device, invite string
+		var paired int
+		if err := ix.db.QueryRow(`SELECT m.display_name, d.name, d.paired_at, i.token_sha256 FROM members m
+			JOIN devices d ON d.member = m.handle JOIN invites i ON i.member = m.handle WHERE m.handle = 'anna'`).Scan(&member, &device, &paired, &invite); err != nil ||
+			member != "Anna" || device != "Pixel 8" || paired != 6 || invite != "cd" {
+			t.Fatalf("%s: %q %q %d %q %v", when, member, device, paired, invite, err)
+		}
+	}
+	check("migrated")
+	ix, _ := Open(ctx, r)
+	if _, err := ix.db.Exec(`INSERT INTO member_sheets VALUES ('anna', '{}', 9)`); err != nil {
+		t.Fatal(err)
+	}
+	ix.Close()
+	if _, err := Reindex(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	check("reindexed")
+	ix, _ = Open(ctx, r)
+	defer ix.Close()
+	var n int
+	if ix.db.QueryRow("SELECT count(*) FROM member_sheets").Scan(&n); n != 1 {
+		t.Fatal("reindex dropped a member's sheet")
 	}
 }

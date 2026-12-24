@@ -67,6 +67,9 @@ type Request struct {
 	// UploadedBy is the uploader's member handle (ADR 0023 §3). Empty means
 	// the owner, as for `qmember import`.
 	UploadedBy string
+	// Groups are the albums the memory starts in (api.md §3.4). The caller
+	// has checked that the uploader may put it there.
+	Groups []string
 }
 
 // Result is the memory a request ended in.
@@ -348,7 +351,7 @@ func (in *Ingester) store(ctx context.Context, req Request, sum string, size int
 		RecordedAtPrecision: req.Precision,
 		IngestedAt:          ingestedAt,
 		UploadedBy:          req.UploadedBy,
-		Groups:              []string{},
+		Groups:              append([]string{}, req.Groups...),
 		LinkState:           sidecar.LinkState{State: sidecar.StateActive, ChangedAt: ingestedAt},
 	}
 	if req.RecordedAt != nil {

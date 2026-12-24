@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -152,6 +153,9 @@ func newServer(opts Options) (*server, error) {
 	if opts.InviteBurst == 0 {
 		opts.InviteBurst = 20
 	}
+	if opts.Config.PrintGate == "" {
+		opts.Config.PrintGate = dataroot.PrintGateBackup // fail closed
+	}
 	if opts.Config.InviteAppScheme == "" {
 		opts.Config.InviteAppScheme = dataroot.DefaultInviteAppScheme
 	}
@@ -216,6 +220,7 @@ func newServer(opts Options) (*server, error) {
 	s.routeMemories()
 	s.routeMembers()
 	s.routeAlbums()
+	s.routeSheet()
 	s.routeInvite()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "No such endpoint.", nil)
@@ -295,6 +300,16 @@ type Health struct {
 	Features      []string      `json:"features"`
 	ViewerBaseURL string        `json:"viewer_base_url"`
 	Uploads       HealthUploads `json:"uploads"`
+	// Printing is there with the feature "labels" only.
+	Printing *HealthPrinting `json:"printing,omitempty"`
+}
+
+// HealthPrinting says whether codes may be printed, and whether they last.
+type HealthPrinting struct {
+	Gate string `json:"gate"`
+	// Permanent: viewer_base_url is configured, with https. Anything else
+	// is a development address that no paper should rely on.
+	Permanent bool `json:"permanent"`
 }
 
 // HealthUploads is health's upload capacity.
@@ -310,7 +325,15 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("free-space check failed", "err", err)
 		avail = 0
 	}
+	var printing *HealthPrinting
+	if slices.Contains(s.opts.Features, "labels") {
+		printing = &HealthPrinting{
+			Gate:      s.opts.Config.PrintGate,
+			Permanent: strings.HasPrefix(strings.ToLower(s.opts.Config.ViewerBaseURL), "https://"),
+		}
+	}
 	writeJSON(w, http.StatusOK, Health{
+		Printing:      printing,
 		Status:        "ok",
 		APIVersion:    version.APIVersion,
 		ServerVersion: version.Version,
