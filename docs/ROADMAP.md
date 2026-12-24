@@ -182,7 +182,8 @@ one up).
    - Per-member authorisation on every `/api/v1` route.
    - `also_uploaded_by` for the same file from two members.
    - App: create albums, share them, add your own uploads.
-4. **Browsing polish:**
+4. **Browsing polish** (done 2026-12-24 as part of ADR 0025, which also brought the design, shelf
+   albums, the album page and labels forward from M2):
    - Thumbnails: a poster frame per video, made with ffmpeg.
    - Editing title, note and date. A date change re-mints the slug, which is allowed because
      nothing is printed yet.
@@ -214,6 +215,9 @@ as the owner.
 dev server. Fixtures use `example.invalid`; real labels are printed only in M3.
 
 **Server:**
+- **Already built with ADR 0025:** memory editing, `/g/<slug>`, the encoder with styles, its golden test,
+  the print ledger, printing from the phone and the print gate. Left for M2: `/admin/print`,
+  `qmember check-printed`, share links, the browser upload page and what follows.
 - (Albums, which are groups without printing, and editing title, note and date move to M1b,
   ADR 0023.) Memory editing (`PATCH /api/v1/memories/{id}`, reserved in api.md §6): a date correction
   re-mints the slug until the first print, and is refused after it (ADR 0003 test).

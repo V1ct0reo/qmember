@@ -79,8 +79,9 @@ album.
 
 React Native as before (ADR 0021). New dependencies, each in the allowlist:
 `react-native-svg` (icons, waveforms, showing the server's labels),
-`react-native-gesture-handler` (hold and drag, pinch), `expo-print` (Android's print dialog),
-`expo-font` (three fonts, all SIL OFL 1.1). No new permission.
+`react-native-gesture-handler` (hold and drag, pinch) and `expo-font` (three fonts, all SIL OFL
+1.1). No new permission. Android's print dialog is opened by the app's own native module:
+`expo-print` doesn't say when somebody closes the dialog, and only a real print may be recorded.
 
 Picking pictures stays with Android's Photo Picker, now for several at once. The design's own
 grid of the phone's pictures would need a media permission the ceiling forbids.

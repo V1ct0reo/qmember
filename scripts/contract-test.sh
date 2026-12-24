@@ -70,8 +70,9 @@ say "building the server"
 (cd "$repo/server" && CGO_ENABLED=0 go build -trimpath -o "$bin" ./cmd/qmember)
 
 # No free-space reserve: the default 15 GiB guard would refuse uploads on a small CI disk.
+# No print gate: there is no offsite backup here, so nothing could be printed (ADR 0025).
 mkdir -p "$data/config"
-printf 'min_free_gb = 0\n' >"$data/config/config.toml"
+printf 'min_free_gb = 0\nprint_gate = "off"\n' >"$data/config/config.toml"
 
 say "setting an admin password"
 head -c 24 /dev/urandom | base64 | tr -d '\n/+=' | "$bin" admin set-password --data "$data" >/dev/null
