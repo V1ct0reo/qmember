@@ -1,5 +1,46 @@
 # Qmember — Status
 
+## 2026-12-24 — The Quilt design in the app; editing, posters, shelf albums, labels (ADR 0025)
+
+**Owner direction:** after three rounds of clickable mocks the owner chose the design and asked
+for all of it to be built. The owner's answers are recorded in ADR 0025. They decide
+OPEN-QUESTIONS #21 (a printed album code shows the album as it is today).
+
+**Server:**
+- `PATCH /api/v1/memories/{id}`: everyone who can see a memory may write on its back.
+- Posters and thumbnails for photos and videos, without metadata, made in the background.
+- Albums that stand for real ones on the shelf (`shelf`), shared like every album.
+- The public album page `/g/{slug}`.
+- Labels: the server draws each one as an SVG in millimetres, styled within fixed limits. The
+  sheet in progress is kept per member; prints are recorded with a note in the ledger.
+- `print_gate` in the config, on by default: nothing is printed before the offsite backup exists
+  (M3). A test server sets it to `"off"`.
+
+**App 0.2.0:** every screen is new.
+- Library, search, years, albums, QR codes; a card per memory that turns over, handwritten and
+  edited on its back; hold and drag to choose a range, two fingers for the size of the pictures.
+- The sheet of labels, the label editor, printing through Android's print dialog.
+- Many photos at once from the system picker, straight into an album.
+- New: `react-native-svg`, `react-native-gesture-handler`, `expo-font`, three OFL fonts. No new
+  permission.
+
+**Simplified against the design:**
+- Pictures of the phone are chosen in Android's own picker, not in a grid of the app's (that would
+  need a media permission the ceiling forbids).
+- No "send a link" and no bin in the app: share links are M2, and removing stays on the admin page.
+- Documents show a plain page with "Open it", not their own first page.
+- The app has no copy of the archive on the phone yet: without the server it starts empty.
+- Recording needs the screen to stay on.
+
+**Checked:** see the pull request.
+
+### Next actions
+
+1. **Owner:** try it on a phone against the test server, print one sheet on real paper, and write down
+   what to change.
+2. A web copy of photos without location data before the viewer is public (OPEN-QUESTIONS #29).
+3. An offline copy of the list and thumbnails in the app.
+
 ## 2026-12-21 — Photos and documents (ADR 0024); a UX study
 
 **Owner direction (2026-12-21):** memories may be audio, video, photos **or other documents**.
