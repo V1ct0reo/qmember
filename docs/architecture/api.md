@@ -817,8 +817,8 @@ owner (ADR 0023 §9).
 
 Feature `albums`. An album is a group of sidecar-schema §2 (`groups/<ULID>/group.json`) with
 two v1.x fields, `owner` and `shared_with`. Which memories are in it is recorded in each
-memory's `groups` array, not in the album. The group page `/g/{slug}` and printing stay in M2
-(§6), but the slug is minted now and does not change later.
+memory's `groups` array, not in the album. The slug is
+minted at creation and does not change later; its page is §4.10, printing it §3.16.
 
 **The album object**
 
@@ -1061,6 +1061,8 @@ the SVG and never makes a code itself.
   `"too_small"` (a module under 0.4 mm). Such a label is drawn but can't be printed.
 - When words don't fit, the code shrinks to 20 mm, then the lettering, then the code to 17 mm, then
   the words end in "…". The code never shrinks for words so far that a module falls under 0.4 mm.
+- 400 `invalid_request` (`viewer_base_url`) when the viewer's address can't be put into a code: an
+  IPv6 literal, or a base with a path, which upper-casing would break. The same on `/prints`.
 - **Errors:** 400 `invalid_request` (`details.field`, e.g. `labels[0].look.ink`); 401; 404.
 
 ### 3.15 `/api/v1/me/sheet`: the sheet in progress
@@ -1237,7 +1239,7 @@ memory's (410, 404, miss limits). `/c` answers 303 to it. No sub-routes.
   max-age=86400`.
 - `GET /robots.txt`: `User-agent: *` and `Disallow: /`.
 - Any other path, including `/api/…`, `/admin/…` and `/healthz`, is a **genuine 404** with a
-  plain body, for every HTTP method. The friendly pages exist only under `/m/`, `/c` (and `/g/`, `/s/` from M2), so
+  plain body, for every HTTP method. The friendly pages exist only under `/m/`, `/c` and `/g/` (and `/s/` from M2), so
   that the negative exposure monitor keeps working (ADR 0007, ADR 0017).
 
 ---
