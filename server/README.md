@@ -16,15 +16,18 @@ M1b steps 2 and 3 ([ADR 0023](../docs/architecture/decisions/0023-members-invite
 api.md §3.8–§3.11) are built too: members, invite links with a landing page and a QR code,
 albums (groups) and the visibility rule. See [Members, invites and albums](#members-invites-and-albums).
 
+The server side of [ADR 0025](../docs/architecture/decisions/0025-quilt-app-editing-labels.md)
+(api.md §3.12–§3.16, §4.9, §4.10) is built: writing on the back, posters, albums on the shelf,
+the album page, labels and prints. See [Editing, posters, labels and prints](#editing-posters-labels-and-prints).
+
 ## What is still missing
 
 Health reports `"features": ["pairing", "uploads", "memories", "invites", "members",
-"albums"]`. Not built yet:
+"albums", "images", "documents", "memory_edit", "shelves", "posters", "labels"]`. Not built yet:
 
 - Removing and restoring a memory on the admin page (the link-state action of ADR 0007).
-- Re-minting the slug when `recorded_at` is corrected before the first print: there is no
-  way to edit a date yet. api.md puts the edit endpoint in M2 (§6), the ROADMAP lists the
-  re-mint under M1.
+- The offsite backup (M3), and with it the only way through the closed print gate.
+- `qmember check-printed`, share links and printing from the admin page (M2).
 - `vendor/`: dependencies come from the module proxy, checked against `go.sum`.
 
 ## Requirements
@@ -32,7 +35,8 @@ Health reports `"features": ["pairing", "uploads", "memories", "invites", "membe
 - Go 1.27 (the version in `go.mod`). No C toolchain: the build uses `CGO_ENABLED=0`
   (SQLite is `modernc.org/sqlite`, pure Go).
 - `ffprobe` and `ffmpeg` on `PATH` (Ubuntu: `apt install ffmpeg`). `ffprobe` is the type
-  gate of every ingest; `ffmpeg` only generates test clips.
+  gate of every ingest; `ffmpeg` makes the still pictures (and the test clips). Without
+  `ffmpeg` the server runs, but photos and videos get no pictures until it is installed.
 
 ## Run it in development
 
@@ -189,6 +193,32 @@ belongs to them.
   the archive's files name members by handle only. Losing the database loses display names
   and pairings, never who uploaded what.
 
+## Editing, posters, labels and prints
+
+- **Writing on the back** (`PATCH /api/v1/memories/{id}`): whoever can see a memory may change
+  its title, story, date, people and tags. The server notes who wrote the story. A corrected
+  date gives the memory a new slug, and its old address answers 404, until its code is printed
+  for the first time; from then on the slug never changes. `INDEX.csv` follows.
+- **Posters:** for every photo and video the admin plane makes `derived/<ULID>/poster.jpg` (at
+  most 1600 px) and `thumb.jpg` (at most 640 px), one file at a time, after finalise, at start
+  and every hour (so also for what `qmember import` added). They carry no metadata, and so no
+  GPS position. A file ffmpeg can't read is tried three times. A HEIC or AVIF photo stored as
+  tiles counts as unreadable, because ffmpeg would take the first tile for the photo.
+- **Albums on the shelf** are groups with `"shelf": true`. **The album page** `/g/<slug>` on the
+  viewer shows what is in an album now, without its removed memories.
+- **Labels** (`internal/label`) are drawn by the server only, as one SVG in millimetres with
+  the text as outlines. `labels/render` previews them; `prints/render` puts the same SVGs on a
+  page for the printer.
+- **The print gate:** `print_gate = "backup"` (the default) refuses every print until what the
+  codes open is in the offsite backup, which arrives in M3. On a test server set
+  `print_gate = "off"` in `config/config.toml` and restart. Codes printed there are for trying
+  out, because the address in them isn't permanent. A code carries `viewer_base_url`, or else
+  the address the phone used; it can't be an IPv6 literal or have a path.
+- **The ledger:** `POST /api/v1/prints` freezes the slugs, then writes `labels/<ULID>/label.json`
+  per label and `labels/batches/<ULID>/` with the page as printed and `print.json`. It is the
+  only record of which codes exist on paper; `reindex` rebuilds the list of prints from it. The
+  sheet in progress is in SQLite only.
+
 ## Upload a clip by hand
 
 What the app does (api.md §3.3, §3.4, §5), with `curl`. `TOKEN` is the device token from
@@ -293,8 +323,10 @@ and checks every memory directory under `media/`. Problems:
 | `absolute_path` | An absolute path in a sidecar, `INDEX.csv`, `config.toml` or the database (the data root holds relative paths only). |
 | `duplicate_slug` | Two sidecars with one slug. |
 | `duplicate_sha256` | Two sidecars with one SHA-256: the same bytes are two memories, which finalise's idempotency should have prevented (ADR 0008). |
+| `unreadable_label`, `unreadable_print` | A `label.json` or `print.json` that can't be read or validated, or a print without its `sheet.html`. |
 
-Files readers ignore (leftover `*.tmp`, stray files) are listed as notes, not problems. The
+Files readers ignore (leftover `*.tmp`, stray files), missing still pictures (the server makes
+them again) and interrupted prints are listed as notes, not problems. The
 output lists loud problems first, then the rest, the notes and a summary line. Exit 0: no
 problem; 1: problems; 2: usage, or the data root can't be read.
 
@@ -307,7 +339,7 @@ not compare the index with the sidecars; `reindex` rebuilds the index from them.
 
 ```sh
 go run ./cmd/qmember verify --data ../dev-data    # the archive scrub above
-go run ./cmd/qmember reindex --data ../dev-data   # rebuild the memory index and INDEX.csv from the sidecars
+go run ./cmd/qmember reindex --data ../dev-data   # rebuild the index (memories, groups, prints) and INDEX.csv from the files
 go run ./cmd/qmember admin set-password --data ../dev-data
 go run ./cmd/qmember admin pairing-code --data ../dev-data [--member <handle>]
 go run ./cmd/qmember admin invite <handle> --data ../dev-data [--display-name <name>] [--days <n>]
@@ -349,14 +381,16 @@ prompt does not echo. On a busy machine, `go test -p 2 ./...` limits parallel bu
 | `internal/slug/` | Slug mint, check character, normalisation (ADR 0003) |
 | `internal/ulid/` | ULIDs for memory directories |
 | `internal/dataroot/` | Data-root layout, `config/config.toml`, atomic writes, free-space guard |
-| `internal/sidecar/` | `memory.json` and `group.json` v1, tree scans |
+| `internal/sidecar/` | `memory.json`, `group.json`, `label.json` and `print.json` v1, tree scans |
 | `internal/ingest/` | Hash, ffprobe type gate, fsync-ordered ingest, `import` |
 | `internal/uploads/` | The tus upload area in `var/incoming/`: `Upload-Metadata`, ownership, expiry and sweep |
+| `internal/poster/` | Still pictures with ffmpeg, stripped of metadata (ADR 0025) |
+| `internal/label/` | Labels and print pages: look and formats, QR styles, text as outlines, `fonts/` (OFL); `labeltest/` reads them back in tests |
 | `internal/verify/` | The read-only archive scrub behind `qmember verify` |
 | `internal/index/` | SQLite index (`PRAGMA user_version` migrations), reindex, `INDEX.csv` |
-| `internal/linkstate/` | The resolver in front of every `/m/` route (ADR 0007) |
-| `internal/viewer/` | Viewer plane: pages, media, `/c`, headers, miss rate limit |
-| `internal/admin/` | Admin plane: `/api/v1/health`, `/api/v1/devices/pair`, the bearer middleware, tus `/api/v1/uploads`, `/api/v1/memories` (finalise, list), `/api/v1/me`, `/api/v1/members`, `/api/v1/groups` (albums) and the visibility rule, `/invite/{token}`, the invite address check, QR codes, the `/admin/` UI, fail-closed listen check |
+| `internal/linkstate/` | The resolver in front of every `/m/` and `/g/` route (ADR 0007) |
+| `internal/viewer/` | Viewer plane: pages, media, still pictures, the album page, `/c`, headers, miss rate limit |
+| `internal/admin/` | Admin plane: `/api/v1/health`, `/api/v1/devices/pair`, the bearer middleware, tus `/api/v1/uploads`, `/api/v1/memories` (finalise, list, edit), the poster worker, `/api/v1/me/sheet`, labels and prints, `/api/v1/me`, `/api/v1/members`, `/api/v1/groups` (albums) and the visibility rule, `/invite/{token}`, the invite address check, QR codes, the `/admin/` UI, fail-closed listen check |
 | `internal/auth/` | Admin password (Argon2id), sessions, pairing codes, members, invites, device tokens |
 | `internal/testmedia/` | ffmpeg-generated test clips |
 | `migrations/` | Sequential SQL, embedded (ADR 0012) |
@@ -365,7 +399,9 @@ prompt does not echo. On a busy machine, `go test -p 2 ./...` limits parallel bu
 Dependencies: `modernc.org/sqlite`, `github.com/BurntSushi/toml` (config),
 `golang.org/x/time` (rate limits), `golang.org/x/crypto` (Argon2id) and
 `github.com/tus/tusd/v2` (the tus protocol, used as a library with its file store),
-`github.com/piglig/go-qr` (the one QR encoder of ADR 0014, for invite links) and
+`github.com/piglig/go-qr` (the one QR encoder of ADR 0014, for labels and invite links),
+`golang.org/x/image` (font outlines for labels), `github.com/makiuchi-d/gozxing` (tests only: a
+QR decoder that shares no code with the encoder; it isn't in the binary) and
 `golang.org/x/exp`, a direct requirement because tusd's `Config.Logger` has the type of its
 `slog` package: the server passes tusd a logger that forwards tusd's errors into the server's
 own log (`internal/admin/uploads.go`). tusd needs that module anyway, so it adds no code; the
