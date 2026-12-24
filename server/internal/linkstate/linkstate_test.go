@@ -82,6 +82,24 @@ type errLocator struct{ err error }
 
 func (l errLocator) Locate(context.Context, string) (string, bool, error) { return "", false, l.err }
 
+func (l errLocator) LocateGroup(context.Context, string) (string, bool, error) {
+	return "", false, l.err
+}
+
+func (l errLocator) Members(context.Context, string) ([]string, error) { return nil, l.err }
+
+func (l mapLocator) LocateGroup(ctx context.Context, key string) (string, bool, error) {
+	return l.Locate(ctx, key)
+}
+
+func (l mapLocator) Members(context.Context, string) ([]string, error) {
+	var dirs []string
+	for _, dir := range l {
+		dirs = append(dirs, dir)
+	}
+	return dirs, nil
+}
+
 var (
 	errIndex = errors.New("index: database disk image is malformed")
 	errOther = errors.New("second locator down")
@@ -289,5 +307,75 @@ func TestOriginalPathRefusesPathsOutsideTheMemory(t *testing.T) {
 	// Without an ID, nothing is the memory's own directory.
 	if _, err := (Allowed{m: &sidecar.Memory{OriginalFile: "media/2026/12/original.mp4"}, root: r}).OriginalPath(); err == nil {
 		t.Error("a memory without an ID was given a path")
+	}
+}
+
+// Albums resolve by the rules of memories: hints don't decide, the group's
+// own file does, and every kind of doubt ends without a page. Their members
+// are what the sidecars say now, whatever the hint claims.
+func TestResolveGroup(t *testing.T) {
+	r, err := dataroot.Init(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id, sl = "01M9QBZ3K4D7N8P2R5S6T9V0WX", "20261213-2VB5DNH6AWH0D"
+	at := "2026-12-13T18:02:41+01:00"
+	g := &sidecar.Group{Schema: sidecar.SchemaGroupV1, ID: id, Slug: sl, Title: "Christmas", CreatedAt: at,
+		LinkState: sidecar.LinkState{State: "active", ChangedAt: at}}
+	write := func() {
+		t.Helper()
+		if err := sidecar.WriteGroup(r, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	key := slug.Key(sl)
+	ctx := context.Background()
+	scan, err := NewScanLocator(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := &Resolver{Root: r, Locator: scan}
+	if d := res.ResolveGroup(ctx, key); d.Outcome != Allow || d.Group.ID != id {
+		t.Fatalf("active = %+v", d)
+	}
+	if d := res.Resolve(ctx, key); d.Outcome != Unknown {
+		t.Fatalf("an album opened as a memory: %+v", d)
+	}
+	if d := res.ResolveGroup(ctx, "202612132VB5DNH6AWH0E"); d.Outcome != Mistyped {
+		t.Fatalf("bad check character = %+v", d)
+	}
+	for _, state := range []string{"removed", "gated"} {
+		g.LinkState.State, g.LinkState.NoticeText = state, "Gone."
+		write()
+		if d := res.ResolveGroup(ctx, key); d.Outcome != Gone || d.Notice() != "Gone." {
+			t.Fatalf("%s = %+v", state, d)
+		}
+	}
+	g.LinkState.State = "active"
+	write()
+	for name, l := range map[string]Locator{
+		"stale key":    mapLocator{"202612127Q2M9XHP4RT0M": id},
+		"no such file": mapLocator{"202612127Q2M9XHP4RT0M": "01M9QBZ3K4D7N8P2R5S6T9V0WY"},
+	} {
+		if d := (&Resolver{Root: r, Locator: l}).ResolveGroup(ctx, "202612127Q2M9XHP4RT0M"); d.Outcome != Unknown {
+			t.Errorf("%s = %+v", name, d)
+		}
+	}
+	if d := (&Resolver{Root: r, Locator: Chain{Locators: []Locator{errLocator{errors.New("x")}}}}).ResolveGroup(ctx, key); d.Outcome != Broken {
+		t.Errorf("no locator answers = %+v", d)
+	}
+	chain := Chain{Locators: []Locator{errLocator{errors.New("x")}, scan}}
+	if d := (&Resolver{Root: r, Locator: chain}).ResolveGroup(ctx, key); d.Outcome != Allow {
+		t.Errorf("fallback = %+v", d)
+	}
+	if dirs, err := chain.Members(ctx, id); err != nil || dirs != nil {
+		t.Errorf("fallback members = %v %v", dirs, err)
+	}
+	if err := os.WriteFile(r.Abs(g.Dir()+"/group.json"), []byte("{"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if d := res.ResolveGroup(ctx, key); d.Outcome != Broken {
+		t.Errorf("damaged group.json = %+v", d)
 	}
 }

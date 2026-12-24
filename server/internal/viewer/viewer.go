@@ -1,5 +1,6 @@
 // Package viewer is the viewer plane (api.md §4): /, /c, /m/{slug} with
-// /media and /original, /static/ and /robots.txt. GET and HEAD only, no
+// /media, /original and its still pictures, the album page /g/{slug},
+// /static/ and /robots.txt. GET and HEAD only, no
 // authentication, capability URLs. It never writes to the data root, except
 // the -wal/-shm files SQLite keeps under db/ while the index is open
 // read-only (ADR 0009); without the index (serve --viewer-only) it writes
@@ -79,6 +80,7 @@ func New(opts Options) (http.Handler, error) {
 	mux.Handle("GET /m/{key}/original", v.limited(linkstate.Guard(v.resolver, keyOf, v.denyBytes, v.original), true))
 	mux.Handle("GET /m/{key}/"+sidecar.PosterFile, v.limited(linkstate.Guard(v.resolver, keyOf, v.denyBytes, v.picture(sidecar.PosterFile)), true))
 	mux.Handle("GET /m/{key}/"+sidecar.ThumbFile, v.limited(linkstate.Guard(v.resolver, keyOf, v.denyBytes, v.picture(sidecar.ThumbFile)), true))
+	mux.Handle("GET /g/{key}", v.limited(linkstate.GuardGroup(v.resolver, keyOf, v.denyPage, v.albumPage), false))
 	mux.HandleFunc("GET /static/{file}", v.static)
 	mux.HandleFunc("GET /robots.txt", robots)
 	// No catch-all route: the mux itself answers a path no route matches
@@ -93,7 +95,7 @@ func New(opts Options) (http.Handler, error) {
 	return h, nil
 }
 
-// normalise rewrites /m/ paths before mux dispatch (api.md §4.1): the first
+// normalise rewrites /m/ and /g/ paths before mux dispatch (api.md §4.1): the first
 // segment lowercased, the code normalised to its 21-symbol key (case,
 // hyphens, spaces, O→0, I/L→1), the sub-route lowercased, one trailing slash
 // ignored. Requests are served without a redirect.
@@ -102,11 +104,11 @@ func (v *viewer) normalise(next http.Handler) http.Handler {
 		segs := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		first := strings.ToLower(segs[0])
 		switch first {
-		case "g", "s":
-			// Reserved for M2 (groups, share links): not served yet.
+		case "s":
+			// Reserved for M2 (share links): not served yet.
 			http.NotFound(w, r)
 			return
-		case "m":
+		case "m", "g":
 		default:
 			next.ServeHTTP(w, r)
 			return
@@ -124,7 +126,7 @@ func (v *viewer) normalise(next http.Handler) http.Handler {
 		case 0:
 		case 1:
 			sub = strings.ToLower(rest[0])
-			if !subRoutes[sub] {
+			if first == "g" || !subRoutes[sub] { // an album has none
 				http.NotFound(w, r)
 				return
 			}
@@ -144,7 +146,7 @@ func (v *viewer) normalise(next http.Handler) http.Handler {
 			v.miss(w, r, linkstate.Decision{Outcome: linkstate.Unknown}, sub != "")
 			return
 		}
-		p := "/m/" + key
+		p := "/" + first + "/" + key
 		if sub != "" {
 			p += "/" + sub
 		}
