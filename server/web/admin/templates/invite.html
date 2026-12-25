@@ -6,10 +6,12 @@
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <title>{{if .Valid}}You're invited{{else}}Invite{{end}} · Qmember</title>
+<link rel="icon" href="/admin/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/admin/static/touch-icon.png">
 <link rel="stylesheet" href="/admin/static/admin.css">
 </head>
 <body>
-<header class="bar"><span class="brand">Qmember</span></header>
+<header class="bar"><span class="brand"><img src="/admin/static/icon.svg" alt="" width="28" height="28">Qmember</span></header>
 <main>
 {{if .Valid}}
 <h1>You're invited, {{.Invitee}}</h1>

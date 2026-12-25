@@ -1235,7 +1235,7 @@ memory's (410, 404, miss limits). `/c` answers 303 to it. No sub-routes.
 
 ### 4.8 Everything else on the viewer plane
 
-- `GET /static/<file>`: the stylesheet and other static assets, `Cache-Control: public,
+- `GET /static/<file>`: the stylesheet, the icons and other static assets, `Cache-Control: public,
   max-age=86400`.
 - `GET /robots.txt`: `User-agent: *` and `Disallow: /`.
 - Any other path, including `/api/…`, `/admin/…` and `/healthz`, is a **genuine 404** with a

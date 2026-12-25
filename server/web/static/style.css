@@ -31,6 +31,7 @@ main {
   padding: 2rem 1rem 3rem;
 }
 h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 .5rem; }
+.mark { display: block; margin: 0 0 1rem; }
 p { margin: 0 0 1rem; }
 a { color: var(--accent); }
 .date { color: var(--muted); margin-bottom: 1.25rem; }
