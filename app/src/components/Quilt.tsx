@@ -1,11 +1,11 @@
-// All years at a glance: one row per decade, one patch per year (ADR 0025). The patches are
-// narrow, so it is a surface to slide a finger over; what it is on is shown above.
+// All years at a glance: one row per decade that has memories, one patch per year (ADR 0025).
+// The patches are narrow, so it is a surface to slide a finger over; what it is on is shown above.
 
 import { useMemo, useRef, type ComponentRef } from 'react';
 import { Image, PanResponder, StyleSheet, Text, View } from 'react-native';
 
 import type { Memory } from '../api';
-import { fullness, patchDecade, quiltOf, type Patch } from '../model/quilt';
+import { fullness, patchDecade, quiltLines, quiltOf, type Patch } from '../model/quilt';
 import { useArchive } from '../state/useArchive';
 import { C, sans, serif, tintOf } from '../theme';
 import { Icon } from './Icon';
@@ -13,6 +13,8 @@ import { Thumb } from './Media';
 
 const LABEL_W = 56;
 const SOME_W = 1.25;
+/** With few decades the rows stay patches instead of stretching over the screen. */
+const ROW_MAX = 84;
 const HEIGHTS = ['0%', '50%', '62%', '76%', '88%', '100%'] as const;
 
 export function Quilt({ memories, current, here, onOver, onPick, height }: {
@@ -31,9 +33,10 @@ export function Quilt({ memories, current, here, onOver, onPick, height }: {
 
   const at = (pageX: number, pageY: number): Patch | null => {
     const { rows } = live.current.q;
-    const n = rows.length + 1;
+    const n = quiltLines(live.current.q);
+    if (n === 0) return null;
     const r = Math.max(0, Math.min(n - 1, Math.floor(((pageY - origin.current.y) / box.current.h) * n)));
-    if (r === n - 1) return 'x';
+    if (r === rows.length) return 'x';
     const x = pageX - origin.current.x - LABEL_W;
     const unit = (box.current.w - LABEL_W) / (10 + SOME_W);
     const i = Math.max(0, Math.min(10, Math.floor(x / unit)));
@@ -81,7 +84,7 @@ export function Quilt({ memories, current, here, onOver, onPick, height }: {
   };
 
   return (
-    <View ref={view} {...pan.panHandlers} collapsable={false} style={[{ paddingHorizontal: 0 }, height ? { height } : { flex: 1 }]}
+    <View ref={view} {...pan.panHandlers} collapsable={false} style={[{ paddingHorizontal: 0 }, height ? { height } : { flex: 1, maxHeight: quiltLines(q) * ROW_MAX }]}
       onLayout={(e) => {
         box.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
         view.current?.measureInWindow((x, y) => { origin.current = { x, y }; });
@@ -102,15 +105,17 @@ export function Quilt({ memories, current, here, onOver, onPick, height }: {
           </View>
         );
       })}
-      <View style={[styles.row, { borderWidth: current === 'x' ? 2 : 1.5, borderColor: current === 'x' ? C.ink : tintOf('x').mid }]}>
-        <View style={styles.label}>
-          <Text style={[serif(12.5, 1.1), { color: tintOf('x').deep }]} numberOfLines={1} allowFontScaling={false}>No date</Text>
-          <Text style={[sans(11.5, '600', 1.2), { color: tintOf('x').deep }]} allowFontScaling={false}>{q.undated.length}</Text>
+      {q.undated.length > 0 && (
+        <View style={[styles.row, { borderWidth: current === 'x' ? 2 : 1.5, borderColor: current === 'x' ? C.ink : tintOf('x').mid }]}>
+          <View style={styles.label}>
+            <Text style={[serif(12.5, 1.1), { color: tintOf('x').deep }]} numberOfLines={1} allowFontScaling={false}>No date</Text>
+            <Text style={[sans(11.5, '600', 1.2), { color: tintOf('x').deep }]} allowFontScaling={false}>{q.undated.length}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+            {q.undated.slice(0, 5).map((m) => <Thumb key={m.id} memory={m} uri={archive.url(m, 'thumb')} size={38} radius={8} />)}
+          </View>
         </View>
-        <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
-          {q.undated.slice(0, 5).map((m) => <Thumb key={m.id} memory={m} uri={archive.url(m, 'thumb')} size={38} radius={8} />)}
-        </View>
-      </View>
+      )}
     </View>
   );
 }

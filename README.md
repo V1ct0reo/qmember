@@ -93,7 +93,7 @@ The shape that follows:
 - **Android app**: React Native + Expo (TypeScript), with **signed over-the-air updates served
   by the Qmember server itself** and a small native module for large background uploads
   ([ADR 0021](docs/architecture/decisions/0021-android-app-expo-signed-ota.md)). It records
-  video/audio or uploads existing files, browses the library, shows QR codes, scans printed
+  video/audio or uploads existing files, browses the memories, shows QR codes, scans printed
   codes and creates share links. It holds no unique state and is never load-bearing; losing
   the app loses nothing. A **plain browser upload page** (`/admin/upload`, private network only)
   is the permanent, app-free hedge.
@@ -152,7 +152,7 @@ Qmember/
 │   └── testdata/                 # golden-QR fixtures (example.invalid only), per-schema-version DB fixtures
 ├── app/                          # Expo / React Native (TypeScript) + local Kotlin upload module (ADR 0021)
 │   ├── src/api/                  # typed client for docs/architecture/api.md
-│   ├── src/screens/              # Server, Pair, Library, Player, Record (placeholder)
+│   ├── src/screens/              # one file per screen or tab
 │   ├── modules/qmember-upload/   # local Expo module: TS interface + Kotlin stubs so far
 │   └── scripts/                  # check-permissions.mjs, check-dependencies.mjs (ADR 0021 CI checks)
 ├── deploy/                       # (later) authoritative source for on-box config (installed by bootstrap.sh)

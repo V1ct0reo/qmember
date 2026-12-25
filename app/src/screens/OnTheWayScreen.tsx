@@ -100,7 +100,7 @@ export function OnTheWayScreen({ navigation, route }: ScreenProps<'OnTheWay'>) {
           <Text style={[serif(32), { textAlign: 'center' }]} accessibilityLiveRegion="polite">
             {done ? (failed.length > 0 ? `${inn.length} of ${total} are in` : total === 1 ? 'It is in' : `All ${total} are in`) : total === 1 ? 'Kept on this phone' : `${inn.length} of ${total}`}
           </Text>
-          <Muted center>{done ? (album ? `In “${album.title}” for everyone in it, and in your own library.` : 'In the library.') : total === 1 ? 'It is being copied home.' : album ? `are in “${album.title}”` : 'are in the library'}</Muted>
+          <Muted center>{done ? (album ? `In “${album.title}” for everyone in it, and among your own memories.` : 'Now among your family’s memories.') : total === 1 ? 'It is being copied home.' : album ? `are in “${album.title}”` : 'are among your family’s memories'}</Muted>
         </View>
         {!done && <View style={styles.bar}><View style={{ height: 8, borderRadius: 4, width: `${Math.round(part * 100)}%`, backgroundColor: C.plum }} /></View>}
         {total > 1 && (
@@ -132,7 +132,7 @@ export function OnTheWayScreen({ navigation, route }: ScreenProps<'OnTheWay'>) {
             </View>
           </View>
         )}
-        <Button title={total === 1 && one?.memoryId ? 'See it' : album ? 'See the album' : 'See the library'} onPress={see} />
+        <Button title={total === 1 && one?.memoryId ? 'See it' : album ? 'See the album' : 'See all memories'} onPress={see} />
         {done && inn.length > 0 && archive.has('memory_edit') && <Button kind="secondary" icon="people" title={total === 1 ? 'Say who is in it' : 'Say who is in them'} onPress={() => { setError(null); setWho(true); }} />}
         {failed.length > 0 && <Button kind="secondary" title="Look at what is on its way" onPress={() => navigation.navigate('Uploads')} />}
         <Muted center>The date comes from the file. You can change it on the back.</Muted>

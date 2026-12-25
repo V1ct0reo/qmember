@@ -39,7 +39,7 @@ export function PeopleSheet({ album, onClose, onPerson }: { album: Album; onClos
       <Text style={[serif(23), { marginBottom: 6 }]} accessibilityRole="header">Who is in “{album.title}”</Text>
       <Muted>{album.shelf
         ? 'Everyone here can look up what is in it, and add to it.'
-        : 'Everyone here sees the whole album and can add to it. What somebody adds is also in their own library.'} The archive’s owner sees every album.</Muted>
+        : 'Everyone here sees the whole album and can add to it. What somebody adds is also among their own memories.'} The archive’s owner sees every album.</Muted>
       <Caption>{'\n'}Tap somebody to see only what they added</Caption>
       {people.map((h) => {
         const n = memories.filter((m) => m.uploaded_by === h || m.also_uploaded_by?.includes(h)).length;

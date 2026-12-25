@@ -1,5 +1,5 @@
 import type { Memory } from '../api';
-import { decadeOf, decadeOfYear, FIRST_DECADE, yearOf, type Decade } from './time';
+import { decadeOf, decadeOfYear, yearOf, type Decade } from './time';
 
 /** A patch: a year, "some time in the decade" (`d1970`), or no date (`x`). */
 export type Patch = number | `d${number}` | 'x';
@@ -11,7 +11,7 @@ export interface QuiltRow {
   some: Memory[];
 }
 
-/** One row per decade from the oldest memory to today, one patch per year. */
+/** One row per decade that has memories, oldest first, one patch per year of it up to this year. */
 export function quiltOf(memories: readonly Memory[], thisYear: number): { rows: QuiltRow[]; undated: Memory[] } {
   const byYear = new Map<number, Memory[]>();
   const some = new Map<number, Memory[]>();
@@ -24,15 +24,17 @@ export function quiltOf(memories: readonly Memory[], thisYear: number): { rows: 
     else if (y === null) push(some, d, m);
     else push(byYear, y, m);
   }
-  const first = Math.min(FIRST_DECADE, ...[...byYear.keys()].map(decadeOfYear), ...some.keys());
-  const rows: QuiltRow[] = [];
-  for (let d = first; d <= decadeOfYear(thisYear); d += 10) {
+  const decades = [...new Set([...[...byYear.keys()].map(decadeOfYear), ...some.keys()])].filter((d) => d <= decadeOfYear(thisYear)).sort((a, b) => a - b);
+  const rows = decades.map((d): QuiltRow => {
     const years = Array.from({ length: 10 }, (_, i) => d + i).filter((y) => y <= thisYear).map((year) => ({ year, memories: byYear.get(year) ?? [] }));
     const s = some.get(d) ?? [];
-    rows.push({ decade: d, years, some: s, count: s.length + years.reduce((n, y) => n + y.memories.length, 0) });
-  }
+    return { decade: d, years, some: s, count: s.length + years.reduce((n, y) => n + y.memories.length, 0) };
+  });
   return { rows, undated };
 }
+
+/** Rows on the screen: the decades, and one for the undated if there are any. */
+export const quiltLines = (q: ReturnType<typeof quiltOf>) => q.rows.length + (q.undated.length > 0 ? 1 : 0);
 
 /** How full a patch is, 0 to 5. */
 export const fullness = (n: number) => (n >= 10 ? 5 : n >= 5 ? 4 : n >= 3 ? 3 : n);

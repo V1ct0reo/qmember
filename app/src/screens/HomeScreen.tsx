@@ -20,7 +20,7 @@ import { LibraryTab } from './LibraryTab';
 import { YearsTab } from './YearsTab';
 
 const TABS: { tab: Tab; label: string; icon: IconName }[] = [
-  { tab: 'library', label: 'Library', icon: 'lib' },
+  { tab: 'library', label: 'Memories', icon: 'lib' },
   { tab: 'years', label: 'Years', icon: 'quilt' },
   { tab: 'albums', label: 'Albums', icon: 'album' },
   { tab: 'codes', label: 'QR codes', icon: 'qr' },

@@ -1,10 +1,10 @@
-// The library: every memory this person can see. Scrolling down folds the header to one line
+// "Memories": every memory this person can see (`library` in the code). Scrolling down folds the header to one line
 // that names the year in view; tapping it opens all years.
 
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Memory } from '../api';
@@ -14,7 +14,7 @@ import { LayoutSwitch } from '../components/LayoutSwitch';
 import { Overview, type OverviewHandle } from '../components/Overview';
 import { Quilt } from '../components/Quilt';
 import { DOCK_HEIGHT, SelectionBar, SelectionDock, type useSelection } from '../components/Selection';
-import { patchDecade, patchName, patchOf, patchSort, quiltOf, type Patch } from '../model/quilt';
+import { patchDecade, patchName, patchOf, patchSort, quiltLines, quiltOf, type Patch } from '../model/quilt';
 import { decadeOf, whenOf } from '../model/time';
 import type { RootStackParamList } from '../navigation';
 import { useAppState } from '../state/AppState';
@@ -41,6 +41,7 @@ export function LibraryTab({ jump, selection, notice, refreshing, onRefresh }: {
 }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const app = useAppState();
   const archive = useArchive();
   const view = useViewSettings();
@@ -115,10 +116,10 @@ export function LibraryTab({ jump, selection, notice, refreshing, onRefresh }: {
 
       <Animated.View pointerEvents="box-none" style={[styles.bar, { height: top, paddingTop: insets.top, transform: [{ translateY: fold.interpolate({ inputRange: [0, 1], outputRange: [0, -top] }) }] }]}>
         <View style={styles.line}>
-          <Text style={serif(27, 1.1)} accessibilityRole="header">Library</Text>
+          <Text style={serif(27, 1.1)} accessibilityRole="header">Memories</Text>
           <Pressable accessibilityRole="search" accessibilityLabel="Search" onPress={() => navigation.navigate('Find')} style={styles.search}>
             <Icon name="search" size={20} color={C.ink2} />
-            <Text style={[sans(14.5), { color: C.ink2, flexShrink: 1 }]} numberOfLines={1}>Search <Text style={{ fontWeight: '600' }}>{memories.length}</Text></Text>
+            <Text style={[sans(14.5), { color: C.ink2, flexShrink: 1 }]} numberOfLines={1}>{width < 400 ? '' : 'Search '}<Text style={{ fontWeight: '600' }}>{memories.length}</Text></Text>
           </Pressable>
           <Button small kind="secondary" title="Select" onPress={start} />
           {app.member && (
@@ -174,7 +175,7 @@ function YearSheet({ memories, here, onClose, onPick }: { memories: Memory[]; he
     for (const m of memories) c.set(patchOf(m), (c.get(patchOf(m)) ?? 0) + 1);
     return c;
   }, [memories]);
-  const rows = useMemo(() => quiltOf(memories, new Date().getFullYear()).rows.length + 1, [memories]);
+  const rows = useMemo(() => quiltLines(quiltOf(memories, new Date().getFullYear())), [memories]);
   const n = over === null ? 0 : (counts.get(over) ?? 0);
   const t = tintOf(over === null ? 'x' : patchDecade(over));
   return (
@@ -193,7 +194,7 @@ function YearSheet({ memories, here, onClose, onPick }: { memories: Memory[]; he
 const styles = StyleSheet.create({
   bar: { position: 'absolute', left: 0, right: 0, top: 0, backgroundColor: NEUTRAL.wash, borderBottomWidth: 1, borderBottomColor: C.line, paddingHorizontal: 12 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 56 },
-  search: { flex: 1, minWidth: 0, height: 44, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12 },
+  search: { flex: 1, minWidth: 0, height: 44, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10 },
   filter: { minWidth: 50, height: 50, borderRadius: 14, backgroundColor: C.soft, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 11, maxWidth: 120 },
   slim: { position: 'absolute', left: 0, right: 0, top: 0, backgroundColor: NEUTRAL.wash, borderBottomWidth: 1, borderBottomColor: C.line, flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 4, paddingRight: 12 },
   year: { height: 42, borderRadius: 13, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 7 },

@@ -7,9 +7,10 @@ nothing with the Go server except the HTTP contract in
 
 **Status: the Quilt design (ADR 0025).** The app connects to a server and pairs with a typed
 code or an invite link. Then:
-- **Library, Years, Albums, QR codes:** one overview component with four layouts, the colour of
+- **Memories, Years, Albums, QR codes:** one overview component with four layouts, the colour of
   each decade behind its memories, choosing a range by holding and dragging, picture size by
-  two fingers.
+  two fingers. Years shows only the decades that have memories. (The code calls the Memories tab
+  `library`.)
 - **One memory:** a card that turns over; title, date, people, tags and story are handwritten on
   its back and changed there.
 - **Albums**, shared ones and those that stand for real ones on the shelf (ADR 0023, 0025).
@@ -32,6 +33,7 @@ app/
 ├── index.ts                 entry point
 ├── jest.contract.config.js  Jest config of the live contract test (see below)
 ├── assets/fonts/            Figtree, Fraunces, Kalam (static, subset) with their OFL licences
+├── assets/icon/             the app icon: SVGs, and the PNGs rendered from them (scripts/render-icons.sh)
 ├── src/
 │   ├── App.tsx              providers and navigation (React Navigation native stack)
 │   ├── theme.ts, ui.tsx     the design's tokens and shared controls
@@ -137,7 +139,7 @@ installs from the browser or file manager once).
    (ADR 0015), or open an invite link (below). The device token is stored with
    `expo-secure-store` (Android Keystore) and is only ever sent to that one server. Changing
    the server address forgets the pairing.
-6. **Library and playback.** The library is the full list from `GET /api/v1/memories`.
+6. **Memories and playback.** Memories shows the full list from `GET /api/v1/memories`.
    Playback goes through the viewer plane (`viewer_base_url` + `paths.media`, no token), the
    same path a printed QR code uses (api.md §3.7).
 
