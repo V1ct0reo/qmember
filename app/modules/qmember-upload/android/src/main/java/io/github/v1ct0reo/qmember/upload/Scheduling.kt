@@ -226,7 +226,7 @@ class Notifier(context: Context) {
       PendingIntent.getActivity(app, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
     val builder = Notification.Builder(app, CHANNEL)
-      .setSmallIcon(android.R.drawable.stat_sys_upload)
+      .setSmallIcon(R.drawable.qmember_notification)
       .setContentTitle("Qmember")
       .setContentText(text)
       .setOngoing(items.isNotEmpty())

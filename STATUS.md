@@ -1,5 +1,30 @@
 # Qmember — Status
 
+## 2026-12-25 — The icon; "Memories"; only years with memories
+
+**Owner direction:** one icon for the app and every web page, chosen from two rounds of drafts: a
+printed photo, a little tilted, that is a QR code with the family (father, mother, daughter) as its
+three corners. The "Library" section is called "Memories". The Years page shows only periods that
+have memories.
+
+**Icon:**
+- The sources are the SVGs in `app/assets/icon/`. `scripts/render-icons.sh` renders the PNGs and
+  copies the web icons to the server's static files.
+- `small.svg` is drawn separately for 16 to 72 px, with few large squares: at browser-tab size the
+  full pattern is only noise.
+- App: launcher icon with adaptive and one-colour (themed) layers, the same for Qmember Dev. The
+  upload notification has a white version of its own. The start screen has the app's background
+  colour instead of Expo's placeholder picture.
+- Web: browser-tab and home-screen icons on all pages of both planes; the picture itself on the
+  viewer's start page, in the admin header and on the invite page.
+
+**App 0.3.0:**
+- "Memories" in the tab bar, the heading and the sentences. The code keeps the name `library`.
+- Years draws a row only for a decade that has memories; "No date" appears only when something is
+  undated. An empty year inside a decade that is shown keeps its place.
+
+**Not checked:** a real phone; the start screen on Android 10 and 11.
+
 ## 2026-12-24 — The Quilt design in the app; editing, posters, shelf albums, labels (ADR 0025)
 
 **Owner direction:** after three rounds of clickable mocks the owner chose the design and asked

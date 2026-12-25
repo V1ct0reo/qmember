@@ -1,4 +1,5 @@
 import type { ExpoConfig } from 'expo/config';
+import { AndroidConfig, withAndroidColors, withAndroidStyles } from 'expo/config-plugins';
 
 // Qmember Android app config (ADR 0021). The Android project is generated from this file
 // (`npx expo prebuild`) and is never committed.
@@ -95,7 +96,7 @@ const IS_DEV_PROFILE = PROFILE_ENV === 'dev';
 const config: ExpoConfig = {
   name: IS_DEV_PROFILE ? 'Qmember Dev' : 'Qmember',
   slug: 'qmember',
-  version: '0.2.0',
+  version: '0.3.0',
   platforms: ['android'],
   // Invite links open the app (ADR 0023 §2): `<scheme>://join?server=…&invite=…`. The server's
   // `invite_app_scheme` must match; its default is `qmember-dev`. The app handles only `join`
@@ -103,10 +104,19 @@ const config: ExpoConfig = {
   scheme: IS_DEV_PROFILE ? 'qmember-dev' : 'qmember',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
+  // The family as the three corners of a QR code, on a printed photo. The PNGs are rendered
+  // from the SVGs next to them (scripts/render-icons.sh). The adaptive layers are the full
+  // 108 dp canvas; launchers show its middle.
+  icon: './assets/icon/icon.png',
   android: {
+    adaptiveIcon: {
+      foregroundImage: './assets/icon/foreground.png',
+      monochromeImage: './assets/icon/monochrome.png',
+      backgroundColor: '#eeb48a',
+    },
     // OQ #26: the permanent application ID. The dev profile adds `.dev`.
     package: IS_DEV_PROFILE ? 'io.github.v1ct0reo.qmember.dev' : 'io.github.v1ct0reo.qmember',
-    versionCode: 2,
+    versionCode: 3,
     permissions: PERMISSIONS,
     blockedPermissions: BLOCKED_PERMISSIONS,
     // The app holds no unique state (ADR 0021), and Keystore-encrypted secure-store values
@@ -156,4 +166,26 @@ const config: ExpoConfig = {
   ],
 };
 
-export default config;
+/**
+ * The window behind the app while it starts, in the app's own background (NEUTRAL.wash in
+ * src/theme.ts), in both themes the template switches between. Expo's template shows a
+ * placeholder picture first, then light grey. Android 12 and newer draw the launcher icon on
+ * this colour, but only if it is a named one.
+ */
+const START_COLOUR = '#f8f3ec';
+const NAME = 'splashscreen_background';
+
+const { assignColorValue } = AndroidConfig.Colors;
+const { assignStylesValue } = AndroidConfig.Styles;
+
+const withStartColour = withAndroidColors(config, (c) => {
+  c.modResults = assignColorValue(c.modResults, { name: NAME, value: START_COLOUR });
+  return c;
+});
+
+export default withAndroidStyles(withStartColour, (c) => {
+  for (const [name, parent] of [['AppTheme', 'Theme.AppCompat.DayNight.NoActionBar'], ['Theme.App.SplashScreen', 'AppTheme']] as const) {
+    c.modResults = assignStylesValue(c.modResults, { add: true, parent: { name, parent }, name: 'android:windowBackground', value: `@color/${NAME}` });
+  }
+  return c;
+});
