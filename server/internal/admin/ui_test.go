@@ -636,6 +636,15 @@ func TestAdminRoutes(t *testing.T) {
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/css") || !strings.Contains(rec.Body.String(), "--accent") {
 		t.Fatalf("stylesheet = %d %v", rec.Code, rec.Header())
 	}
+	// The icons every page links to (nosniff is set, so the type must be right).
+	for p, typ := range map[string]string{"/admin/static/icon.svg": "image/svg+xml", "/admin/static/touch-icon.png": "image/png"} {
+		if rec := b.do("GET", p, nil); rec.Code != 200 || rec.Header().Get("Content-Type") != typ {
+			t.Errorf("GET %s = %d %q", p, rec.Code, rec.Header().Get("Content-Type"))
+		}
+		if page := b.do("GET", "/admin/login", nil).Body.String(); !strings.Contains(page, `href="`+p+`"`) {
+			t.Errorf("the login page does not link to %s", p)
+		}
+	}
 	for _, p := range []string{"/admin/static/nope.css", "/admin/static/.hidden", "/admin/static/"} {
 		if rec := b.do("GET", p, nil); rec.Code != 404 {
 			t.Errorf("GET %s = %d", p, rec.Code)

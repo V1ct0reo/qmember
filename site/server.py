@@ -152,6 +152,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in ("/", "/index.html"):
             with open(os.path.join(SITE, "index.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
+        if url.path == "/icon.svg":
+            with open(os.path.join(ROOT, "app", "assets", "icon", "small.svg"), "rb") as f:
+                return self._send(200, f.read(), "image/svg+xml")
         if url.path.startswith("/vendor/"):
             name = os.path.basename(url.path)
             full = os.path.join(SITE, "vendor", name)

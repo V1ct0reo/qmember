@@ -638,6 +638,15 @@ func TestStaticAndRobots(t *testing.T) {
 		resp.Header.Get("Cache-Control") != "public, max-age=86400" || !strings.Contains(b, "video") {
 		t.Fatalf("style.css = %d %v", resp.StatusCode, resp.Header)
 	}
+	// The icons every page links to (nosniff is set, so the type must be right).
+	for p, typ := range map[string]string{"/static/icon.svg": "image/svg+xml", "/static/touch-icon.png": "image/png"} {
+		if resp := f.do(t, "GET", p); resp.StatusCode != 200 || resp.Header.Get("Content-Type") != typ {
+			t.Errorf("GET %s = %d %q", p, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+		if page := body(t, f.do(t, "GET", "/m/"+slugA)); !strings.Contains(page, `href="`+p+`"`) {
+			t.Errorf("the memory page does not link to %s", p)
+		}
+	}
 	for _, p := range []string{"/static/", "/static", "/static/nope.css", "/static/../web.go", "/static/.hidden"} {
 		if resp := f.do(t, "GET", p); resp.StatusCode == 200 {
 			t.Errorf("GET %s = %d", p, resp.StatusCode)

@@ -6,11 +6,13 @@
 <meta name="robots" content="noindex">
 <meta name="referrer" content="same-origin">
 <title>{{template "title" .}} · Qmember admin</title>
+<link rel="icon" href="/admin/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/admin/static/touch-icon.png">
 <link rel="stylesheet" href="/admin/static/admin.css">
 </head>
 <body>
 <header class="bar">
-<span class="brand">Qmember admin</span>
+<span class="brand"><img src="/admin/static/icon.svg" alt="" width="28" height="28">Qmember admin</span>
 {{if .LoggedIn}}<form method="post" action="/admin/logout" class="logout">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button type="submit" class="quiet">Log out</button>
