@@ -71,7 +71,7 @@ export function CaptureScreen({ navigation, route }: ScreenProps<'Capture'>) {
         <View style={styles.rows}>
           <Row icon="mic" title="A sound file" chevron onPress={() => void pick('audio')} last={!archive.has('documents') && !album} />
           {archive.has('documents') && <Row icon="doc" title="A document" sub="PDF, text, Word, Excel, PowerPoint, OpenDocument" chevron last={!album} onPress={() => void pick('document')} />}
-          {album && <Row icon="lib" title="Something from the library" sub="What is in the archive already" chevron last onPress={() => navigation.replace('PickMemories', { albumId: album.id })} />}
+          {album && <Row icon="lib" title="Memories you already have" sub="From the archive" chevron last onPress={() => navigation.replace('PickMemories', { albumId: album.id })} />}
         </View>
         {error !== null && <ErrorText>{error}</ErrorText>}
         <Muted>What you record or take stays on this phone as well. It is copied home over Wi-Fi, also when the app is closed.</Muted>
