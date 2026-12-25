@@ -7,13 +7,13 @@ plugins {
 }
 
 group = 'io.github.v1ct0reo.qmember.upload'
-version = '0.2.0'
+version = '0.3.0'
 
 android {
   namespace "io.github.v1ct0reo.qmember.upload"
   defaultConfig {
-    versionCode 2
-    versionName "0.2.0"
+    versionCode 3
+    versionName "0.3.0"
   }
   lintOptions {
     abortOnError false
