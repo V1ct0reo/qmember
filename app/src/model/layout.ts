@@ -23,7 +23,7 @@ export type Item = Box &
   (
     | { type: 'memory'; memory: Memory; index: number; first?: boolean }
     /** A decade's heading, in list and tiles. */
-    | { type: 'heading'; decade: Decade; count: number }
+    | { type: 'heading'; decade: Decade }
     /** A tile with the year, in the gallery. `year` null: only the decade, or nothing, is known. */
     | { type: 'year'; decade: Decade; year: number | null }
   );
@@ -54,8 +54,6 @@ export function layOut(memories: readonly Memory[], o: LayoutOptions): { items: 
   const items: Item[] = [];
   const top = o.top ?? 0;
   const bottom = o.bottom ?? 24;
-  const counts = new Map<Decade, number>();
-  for (const m of memories) counts.set(decadeOf(m), (counts.get(decadeOf(m)) ?? 0) + 1);
   let lastDecade: Decade | undefined;
 
   if (o.layout === 'gallery') {
@@ -129,7 +127,7 @@ export function layOut(memories: readonly Memory[], o: LayoutOptions): { items: 
       if (o.headings && decade !== lastDecade) {
         lastDecade = decade;
         const y = Math.max(...col);
-        items.push({ type: 'heading', decade, count: counts.get(decade) ?? 0, x: 0, y, w: o.width, h: HEADING_H });
+        items.push({ type: 'heading', decade, x: 0, y, w: o.width, h: HEADING_H });
         col.fill(y + HEADING_H);
       }
       const own = ratioOf(memory);
@@ -149,7 +147,7 @@ export function layOut(memories: readonly Memory[], o: LayoutOptions): { items: 
     if (o.headings && decade !== lastDecade) {
       lastDecade = decade;
       lastYear = undefined;
-      items.push({ type: 'heading', decade, count: counts.get(decade) ?? 0, x: 0, y, w: o.width, h: HEADING_H });
+      items.push({ type: 'heading', decade, x: 0, y, w: o.width, h: HEADING_H });
       y += HEADING_H;
     }
     const year = whenOf(memory)[0];

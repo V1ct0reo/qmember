@@ -397,7 +397,7 @@ export const Overview = memo(forwardRef<OverviewHandle, OverviewProps>(function 
                 return (
                   <View key={`h${it.decade}`} style={[box, styles.heading]}>
                     <Text style={[serif(25, 1.1), { color: t.deep }]} accessibilityRole="header">{it.decade === 'x' ? 'No date yet' : `The ${it.decade}s`}</Text>
-                    <Text style={[sans(13.5), { color: t.deep, flexShrink: 1 }]} numberOfLines={1}>{it.decade === 'x' ? 'Somebody may know' : `${it.count} ${it.count === 1 ? 'memory' : 'memories'}`}</Text>
+                    {it.decade === 'x' && <Text style={[sans(13.5), { color: t.deep, flexShrink: 1 }]} numberOfLines={1}>Somebody may know</Text>}
                   </View>
                 );
               }

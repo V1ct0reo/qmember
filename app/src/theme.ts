@@ -1,6 +1,7 @@
 // The design's tokens (ADR 0025). Colour is time: each decade has four steps, and everything
 // that isn't about a time uses NEUTRAL. A decade's colour lies behind its memories and
-// scrolls with them; it never tints the frame of the app.
+// scrolls with them; it never tints the frame of the app. Only where the Years page goes closer
+// than decades does each year have a colour of its own.
 
 import type { TextStyle } from 'react-native';
 
@@ -52,6 +53,20 @@ const TINTS: Record<string, Tint> = {
 };
 
 export const tintOf = (d: Decade): Tint => TINTS[String(colourDecade(d))] ?? NEUTRAL;
+
+/** Eight hues of the same lightness, so neighbouring years always differ and a year keeps its own. */
+const YEARS: Tint[] = [
+  { wash: '#ffefee', patch: '#ffd4cf', mid: '#f1a8a1', deep: '#6e3d39' },
+  { wash: '#fdf1e5', patch: '#f6dbbc', mid: '#e3b47f', deep: '#65461e' },
+  { wash: '#f3f5e6', patch: '#dee4bf', mid: '#bbc583', deep: '#4c5121' },
+  { wash: '#e9f8ef', patch: '#c4ead4', mid: '#8ad0aa', deep: '#255940' },
+  { wash: '#e5f8fa', patch: '#baeaef', mid: '#74ced9', deep: '#05585f' },
+  { wash: '#ebf5ff', patch: '#c9e3fe', mid: '#92c3f5', deep: '#2e5072' },
+  { wash: '#f4f1ff', patch: '#e1dafe', mid: '#c1b3f1', deep: '#50456f' },
+  { wash: '#fdeff8', patch: '#f8d3ea', mid: '#e5a8d0', deep: '#663d59' },
+];
+/** Three hues on from year to year: the farthest apart for the next one and the one after. */
+export const tintOfYear = (year: number): Tint => YEARS[(((year * 3) % 8) + 8) % 8];
 
 /** Kalam is the handwriting on the back of a memory and appears nowhere else. */
 export const F = { sans: 'Figtree', serif: 'Fraunces', hand: 'Kalam' } as const;

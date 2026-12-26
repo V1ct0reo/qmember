@@ -18,7 +18,7 @@ import { albumMemoriesOf, useArchive } from '../state/useArchive';
 import { useViewSettings } from '../state/viewSettings';
 import { C, NEUTRAL, sans, serif } from '../theme';
 import { Avatar, Button, ErrorText, IconButton, Muted, Row, Screen, Sheet, TopBar } from '../ui';
-import { countText, yearSpan } from './AlbumsTab';
+import { yearSpan } from './AlbumsTab';
 
 const ROW1 = 56;
 const ROW2 = 52;
@@ -82,7 +82,7 @@ export function AlbumScreen({ route, navigation }: ScreenProps<'Album'>) {
 
       <Animated.View style={[styles.row2, { top: ROW1 + insets.top, transform: [{ translateY: fold.interpolate({ inputRange: [0, 1], outputRange: [0, -ROW2] }) }] }]}>
         <Text style={[sans(14, '600'), { color: C.ink2, flex: 1 }]} numberOfLines={2}>
-          {[countText(memories.length), yearSpan(memories), !by && hasCode ? 'has a QR code' : ''].filter(Boolean).join(' · ')}
+          {[yearSpan(memories), !by && hasCode ? 'has a QR code' : ''].filter(Boolean).join(' · ')}
         </Text>
         <LayoutSwitch place="album" />
       </Animated.View>

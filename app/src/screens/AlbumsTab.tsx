@@ -32,8 +32,6 @@ export function mainDecade(memories: readonly Memory[]): Decade {
   return [...c].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'x';
 }
 
-export const countText = (n: number) => `${n} ${n === 1 ? 'memory' : 'memories'}`;
-
 function Mosaic({ memories }: { memories: Memory[] }) {
   const archive = useArchive();
   const pictures = memories.filter((m) => m.poster);
@@ -62,13 +60,12 @@ export function AlbumsTab() {
     const memories = albumMemoriesOf(a, archive.library);
     const t = tintOf(mainDecade(memories));
     const people = [a.owner, ...a.shared_with];
-    const codes = memories.filter((m) => archive.hasCode(m.id)).length;
     return (
       <Pressable key={a.id} accessibilityRole="button" onPress={() => navigation.navigate('Album', { albumId: a.id })} style={({ pressed }) => [styles.card, a.shelf && { borderLeftWidth: 9, borderLeftColor: t.mid }, pressed && { opacity: 0.8 }]}>
         <Mosaic memories={memories} />
         <View style={{ flex: 1, justifyContent: 'center', gap: 4, minWidth: 0 }}>
           <Text style={serif(19, 1.15)} numberOfLines={2}>{a.title}</Text>
-          <Text style={[sans(13, '600'), { color: t.deep }]}>{[countText(memories.length), a.shelf ? (codes > 0 ? `${codes} with a code` : '') : yearSpan(memories)].filter(Boolean).join(' · ')}</Text>
+          {yearSpan(memories) !== '' && <Text style={[sans(13, '600'), { color: t.deep }]}>{yearSpan(memories)}</Text>}
           {a.shelf && a.description ? <Text style={[sans(13), { color: C.ink2 }]} numberOfLines={2}>{a.description}</Text> : null}
           {(!a.shelf || people.length > 1) && (
             <View style={{ flexDirection: 'row' }} accessibilityLabel={people.map(archive.personName).join(', ')}>

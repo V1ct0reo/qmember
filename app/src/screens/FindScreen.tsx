@@ -62,7 +62,7 @@ export function FindScreen({ navigation }: ScreenProps<'Find'>) {
           <LayoutSwitch place="find" />
         </View>
         <Text style={[sans(13.5), { color: C.ink2, paddingHorizontal: 10, paddingBottom: 8 }]}>
-          {text.trim() === '' ? `Search all ${pool} memories: titles, people, tags, years, albums.` : `${found.length} of ${pool}${mine ? ' of your own' : ''}${looking ? ` · looking for ${looking}` : ''}`}
+          {text.trim() === '' ? 'Search titles, people, tags, years and albums.' : `${found.length} of ${pool}${mine ? ' of your own' : ''}${looking ? ` · looking for ${looking}` : ''}`}
         </Text>
       </View>
       {ideas.length > 0 && (

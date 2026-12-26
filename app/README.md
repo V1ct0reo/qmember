@@ -9,7 +9,8 @@ nothing with the Go server except the HTTP contract in
 code or an invite link. Then:
 - **Memories, Years, Albums, QR codes:** one overview component with four layouts, the colour of
   each decade behind its memories, choosing a range by holding and dragging, picture size by
-  two fingers. Years shows only the decades that have memories. (The code calls the Memories tab
+  two fingers. Years shows only the time that has memories, in rows of
+  decades, years, seasons or months (two fingers or the switch). (The code calls the Memories tab
   `library`.)
 - **One memory:** a card that turns over; title, date, people, tags and story are handwritten on
   its back and changed there.
@@ -293,6 +294,17 @@ paths stay long: with `LongPathsEnabled` set, replace the SDK's
 For the emulator,
 `-PreactNativeArchitectures=x86_64` builds one ABI only. The server itself runs on Linux
 (it fsyncs directories); on Windows, run a Linux build in WSL.
+
+## Sharing (ADR 0026 §7, §8)
+
+- **In:** the intent filters are in `app.config.ts` (`SHARED_TYPES`). The module takes the intent
+  (`hasShared`, `takeShared`), copies what Android wouldn't let it read later (`SharedIn.kt`), and
+  `src/screens/ShareScreen.tsx` asks where it goes. A new album's ID is made on the phone and the
+  upload module creates the album before finalise.
+- **Out:** `src/share/ShareOut.tsx` asks how, `ShareOut.kt` fetches the originals from the viewer,
+  checks their SHA-256 and opens Android's share menu. `ShareProvider` gives out only
+  `cache/shared-out`; under `file/` it calls everything `application/octet-stream`, so that
+  messengers don't re-encode photos.
 
 ## Not built yet
 
