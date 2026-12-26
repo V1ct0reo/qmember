@@ -84,6 +84,43 @@ class UploadEngineTest {
     assertEquals("Grandpa and the bicycle", store.get(item.id)!!.title)
   }
 
+  private val lake = NewAlbum("01M9QBZ3K4D7N8P2R5S6T9V0WX", "The lake")
+
+  @Test
+  fun anAlbumMadeOnThePhoneExistsBeforeFinalise() {
+    for (id in listOf("item-1", "item-2")) store.update(enqueue(id.toByteArray(), id).copy(newAlbum = lake))
+    assertEquals(UploadEngine.Result.IDLE, engine().run(config(), { false }) {})
+    // Named by both, made once.
+    assertEquals(mapOf(lake.id to lake.title), fake.albums)
+    assertEquals(listOf(lake.id), fake.finalisedGroups)
+    assertEquals(2, fake.finalises)
+  }
+
+  @Test
+  fun aServerInTroubleKeepsTheNewAlbumWaiting() {
+    store.update(enqueue("x".toByteArray()).copy(newAlbum = lake))
+    fake.albumStatus = 503
+    assertEquals(UploadEngine.Result.RETRY, engine().run(config(), { false }) {})
+    assertEquals(0, fake.finalises)
+    assertEquals(UploadItem.WAITING, store.get("item-1")!!.state)
+    fake.albumStatus = null
+    engine().run(config(), { false }) {}
+    assertEquals(UploadItem.UPLOADED, store.get("item-1")!!.state)
+    assertEquals(1, fake.creations) // the bytes went only once
+    assertEquals(listOf(lake.id), fake.finalisedGroups)
+  }
+
+  @Test
+  fun anAlbumTheServerWillNeverTakeDoesNotHoldTheMemoryBack() {
+    for ((i, status) in listOf(400, 403, 404).withIndex()) {
+      fake.albumStatus = status
+      store.update(enqueue("x$i".toByteArray(), "item-$i").copy(newAlbum = lake))
+      assertEquals(UploadEngine.Result.IDLE, engine().run(config(), { false }) {})
+      assertEquals("HTTP $status", UploadItem.UPLOADED, store.get("item-$i")!!.state)
+      assertEquals(i + 1, fake.creations)
+    }
+  }
+
   @Test
   fun uploadsAndFinalises() {
     val bytes = ByteArray(700_000) { (it % 251).toByte() }
@@ -312,6 +349,8 @@ class FakeTusServer : Dispatcher() {
   var dropFirstFinalise = false
   var finaliseError: Pair<Int, String>? = null
   var foreignLocation = false
+  val albums = ConcurrentHashMap<String, String>()
+  var albumStatus: Int? = null
   private var counter = 0
 
   fun createDirect(length: Long): String {
@@ -367,6 +406,12 @@ class FakeTusServer : Dispatcher() {
             return MockResponse().setResponseCode(204)
           }
         }
+      }
+      request.method == "POST" && path == "/api/v1/groups" -> {
+        albumStatus?.let { return json(it, "x") }
+        val body = org.json.JSONObject(request.body.readUtf8())
+        val made = albums.putIfAbsent(body.getString("id"), body.getString("title")) == null
+        return MockResponse().setResponseCode(if (made) 201 else 200).setBody("""{"group":{"id":"x"}}""")
       }
       request.method == "POST" && path == "/api/v1/memories" -> {
         finalises++

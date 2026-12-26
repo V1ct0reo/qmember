@@ -440,6 +440,60 @@ func TestAlbumPermissions(t *testing.T) {
 	}
 }
 
+// An album with the app's own ID (feature album_ids, ADR 0026 §7): sending it
+// again changes nothing, and nobody gets at somebody else's album with it.
+func TestCreateAlbumWithOwnID(t *testing.T) {
+	e := newEnv(t, testConfig())
+	anna, ben := e.memberDevice("anna"), e.memberDevice("ben")
+	id, _ := ulid.New(e.clock.Now(), nil)
+	create := func(tok, id, title string) *httptest.ResponseRecorder {
+		return e.api(tok, "POST", "/api/v1/groups", fmt.Sprintf(`{"title": %q, "id": %q}`, title, id))
+	}
+	rec := create(anna, id, "Lake")
+	if rec.Code != 201 {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	first := albumOf(t, rec)
+	if first.ID != id || first.Title != "Lake" || first.Owner != "anna" {
+		t.Fatalf("created = %+v", first)
+	}
+	// Renamed meanwhile: the late repeat answers with the album as it is.
+	if rec := e.api(anna, "PATCH", "/api/v1/groups/"+id, `{"title": "The lake"}`); rec.Code != 200 {
+		t.Fatal(rec.Code)
+	}
+	m := e.putMemory("anna's", "anna", nil, id)
+	rec = create(anna, id, "Lake")
+	if again := albumOf(t, rec); rec.Code != 200 || again.Title != "The lake" || again.Slug != first.Slug ||
+		!reflect.DeepEqual(again.MemoryIDs, []string{m.ID}) {
+		t.Fatalf("repeat = %d %+v", rec.Code, again)
+	}
+	rec = create(ben, id, "Mine now")
+	if code, _ := errCode(t, rec); rec.Code != 400 || code != "invalid_request" || strings.Contains(rec.Body.String(), "lake") {
+		t.Fatalf("somebody else's ID = %d %s", rec.Code, rec.Body)
+	}
+	for _, bad := range []string{"", "x", "../../" + id, strings.ToLower(id), id + "0"} {
+		if rec := create(anna, bad, "Bad"); rec.Code != 400 {
+			t.Errorf("id %q = %d %s", bad, rec.Code, rec.Body)
+		}
+	}
+	// Two sends at once, as after a timeout, still make one album.
+	twice, _ := ulid.New(e.clock.Now(), nil)
+	codes := make([]int, 2)
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i] = create(anna, twice, "Twice").Code
+		}()
+	}
+	wg.Wait()
+	sort.Ints(codes)
+	if !reflect.DeepEqual(codes, []int{200, 201}) {
+		t.Fatalf("two at once = %v", codes)
+	}
+}
+
 // Two members changing one memory's sidecar at once (an album membership
 // and a second album) never lose each other's change.
 func TestConcurrentMembershipChanges(t *testing.T) {

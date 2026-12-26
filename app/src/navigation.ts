@@ -2,7 +2,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import type { Target } from './api';
 
-// Screens are reached by in-app navigation. The one way in from outside is an invite link
+// Screens are reached by in-app navigation. From outside there are two ways in: something shared
+// from another app opens the Share screen, which asks where to put it, and an invite link
 // (`qmember-dev://join?…`, `qmember://join?…` in production), handled by hand in App.tsx: it
 // only ever opens the Join screen, which asks before it does anything. There is no React
 // Navigation linking configuration, so no other screen can be opened or given parameters
@@ -31,6 +32,8 @@ export type RootStackParamList = {
   Prints: undefined;
   Server: undefined;
   Pair: undefined;
+  /** Something another app shared. `at` tells one share from the next. */
+  Share: { at: number };
   /** `link` is the invite link as received or pasted; the Join screen parses it. */
   Join: { link: string };
 };

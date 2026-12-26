@@ -421,6 +421,23 @@ describeLive('contract: the app client against a real server (api.md)', () => {
     expect(await page.text()).toContain('Low tide');
   });
 
+  test('an album made on the phone can be sent again (§3.10 `id`), and the original leaves unchanged (ADR 0026)', async () => {
+    expect(health.features).toContain('album_ids');
+    const id = `01M9QBZ3K4D7N8P2R5S6${String(Date.now() % 1_000_000).padStart(6, '0')}`;
+    const made = await client.createAlbum({ title: 'Shared from the gallery', id });
+    expect(made).toMatchObject({ id, title: 'Shared from the gallery', memory_ids: [] });
+    await client.addToAlbum(id, memory.id);
+    expect(await client.createAlbum({ title: 'Shared from the gallery', id })).toMatchObject({ slug: made.slug, memory_ids: [memory.id] });
+    expect((await client.listAlbums()).groups.filter((g) => g.id === id)).toHaveLength(1);
+
+    // What sharing to another app fetches: the bytes the archive vouches for.
+    const original = await fetch(resolveViewerUrl(health.viewer_base_url, memory.paths.original, client.baseUrl, DEV), { redirect: 'manual' });
+    expect(original.status).toBe(200);
+    const bytes = Buffer.from(await original.arrayBuffer());
+    expect(bytes.length).toBe(memory.size_bytes);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(memory.sha256);
+  });
+
   test('labels, the sheet and a print (§3.14–§3.16): what the server draws is what is printed and recorded', async () => {
     const target = { scope: 'memory' as const, id: memory.id };
     const looks = TEMPLATES.map((t) => t.look);

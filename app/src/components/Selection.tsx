@@ -12,6 +12,7 @@ import { memoryTarget } from '../model/sheet';
 import { useArchive } from '../state/useArchive';
 import { C, sans } from '../theme';
 import { Button, Dock, IconButton, Muted } from '../ui';
+import { useShareOut } from '../share/ShareOut';
 import { AddToAlbumSheet } from './AddToAlbum';
 
 export function useSelection() {
@@ -48,6 +49,7 @@ export function SelectionDock({ chosen, onDone, codesOnly }: { chosen: ReadonlyS
   const { makeCode, addToSheet } = useLabelActions();
   const archive = useArchive();
   const [albums, setAlbums] = useState(false);
+  const { share, sheet } = useShareOut();
   const ids = [...chosen];
   const labels = archive.has('labels');
   const codes = () => {
@@ -63,11 +65,13 @@ export function SelectionDock({ chosen, onDone, codesOnly }: { chosen: ReadonlyS
           <Button title={ids.length === 1 ? 'Add it to the sheet' : `Add ${ids.length} to the sheet`} icon="sheet" style={{ flex: 1 }} onPress={codes} />
         ) : (
           <>
-            {archive.has('albums') && <Button title="Add to album" icon="album" kind="secondary" style={{ flex: 1 }} onPress={() => setAlbums(true)} />}
+            <IconButton name="share" label="Share them with another app" onPress={() => share(archive.library.filter((m) => chosen.has(m.id)))} />
+            {archive.has('albums') && <Button title="Album" label="Add to album" icon="album" kind="secondary" style={{ flex: 1 }} onPress={() => setAlbums(true)} />}
             {labels && <Button title={ids.length === 1 ? 'QR code' : 'QR codes'} icon="qr" style={{ flex: 1 }} onPress={codes} />}
           </>
         )}
       </Dock>
+      {sheet}
       {albums && <AddToAlbumSheet memoryIds={ids} onClose={() => setAlbums(false)} onDone={() => { setAlbums(false); onDone(); }} />}
     </>
   );

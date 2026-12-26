@@ -17,5 +17,16 @@
       android:name="androidx.work.impl.foreground.SystemForegroundService"
       android:foregroundServiceType="dataSync"
       tools:node="merge" />
+
+    <!-- Hands fetched originals to the app chosen in the share menu, one permission per file. -->
+    <provider
+      android:name="io.github.v1ct0reo.qmember.upload.ShareProvider"
+      android:authorities="${applicationId}.qmember.share"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/qmember_share_paths" />
+    </provider>
   </application>
 </manifest>

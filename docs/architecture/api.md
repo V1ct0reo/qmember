@@ -214,6 +214,7 @@ Network errors and timeouts are queued states: retry with backoff (ADR 0016).
   for later milestones: `groups`, `qr`, `shares`, `app_updates`, `apk_updates`.
   ADR 0025 adds `"memory_edit"` (§3.12), `"posters"` (§3.13), `"shelves"` (`shelf` albums and
   finalise's `groups`, §3.10, §3.4) and `"labels"` (§3.14–§3.16).
+  ADR 0026 adds `"album_ids"` (an album's `id` from the app, §3.10).
 
 ### 2.6 Compatibility rule
 
@@ -897,9 +898,14 @@ Bearer auth. **Request**
 | `description` | – | Plain text, at most 4000 characters. |
 | `shelf` | – | `true` makes a shelf album. Fixed from then on. |
 | `source_id` | – | With `shelf`: an album the caller can see, else 400 `invalid_request` (`source_id`). |
+| `id` | – | Feature `album_ids`. A ULID the app made for the new album (ADR 0026 §7). It makes the call repeatable: if the caller already owns an album with this ID, the answer is **200** with that album, unchanged. An ID that is somebody else's album, or no ULID, is 400 `invalid_request` (`id`). |
 
 **201** `{"group": <album>}`, with `owner` the caller's member, `shared_with` `[]` and
-`memory_ids` `[]`. Every call creates a new album: the app sends it once per tap of the user.
+`memory_ids` `[]`. Without `id`, every call creates a new album: the app sends it once per tap
+of the user. With `id`, the upload module sends it before finalise, as often as it takes, so
+files can be shared into a new album while the server is out of reach. A server without
+`album_ids` ignores the field and would make a new album each time, so the app only sends it
+when the feature is there.
 **Errors:** 400 `invalid_request` (`details.field`); 401.
 
 #### `GET /api/v1/groups/{id}`

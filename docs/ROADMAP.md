@@ -209,6 +209,14 @@ as the owner.
 
 ---
 
+## The photo library (ADR 0026)
+
+Runs next to M2 and M3, in the six steps of ADR 0026 "Order of work". Step 1, sharing in and out,
+is built (2026-12-26). **Gate:** the library is nobody's only copy, and nothing is deleted from a
+phone, before M3's offsite backups work.
+
+---
+
 ## M2 — Features on the dev box: groups, QR codes, print sheets, share links, OTA
 
 **Goal:** everything the archive needs to produce printed codes, built and tested against the

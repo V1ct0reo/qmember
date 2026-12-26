@@ -203,7 +203,18 @@ class UploadEngine(
         item = save(item.copy(state = UploadItem.FINALISING, waitingReason = null, bytesSent = item.bytesTotal), onChange)
         // The words as they are now: they may have been written while the bytes were on their way.
         val words = store.get(item.id) ?: item
-        val done = api.finalise(TusApi.uploadIdOf(url), sha, words.title, words.note, item.groups)
+        val album = item.newAlbum
+        if (album != null) {
+          try {
+            api.createAlbum(album.id, album.title)
+          } catch (e: TusApi.HttpError) {
+            // Not paired, busy or in trouble: like any failed request, tried again later. Any
+            // other answer means the server will never take this album. The memory counts more:
+            // it goes in, and finalise ignores an album the server doesn't know.
+            if (e.status == 401 || e.status == 429 || e.status >= 500) throw e
+          }
+        }
+        val done = api.finalise(TusApi.uploadIdOf(url), sha, words.title, words.note, item.groups + listOfNotNull(album?.id))
         save(item.copy(state = UploadItem.UPLOADED, memoryId = done.memoryId, uploadUrl = null, waitingReason = null), onChange)
         return Outcome.DONE
       } catch (_: TusApi.CancelledException) {

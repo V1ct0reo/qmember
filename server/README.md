@@ -23,7 +23,8 @@ the album page, labels and prints. See [Editing, posters, labels and prints](#ed
 ## What is still missing
 
 Health reports `"features": ["pairing", "uploads", "memories", "invites", "members",
-"albums", "images", "documents", "memory_edit", "shelves", "posters", "labels"]`. Not built yet:
+"albums", "images", "documents", "memory_edit", "shelves", "posters", "labels",
+"album_ids"]`. Not built yet:
 
 - Removing and restoring a memory on the admin page (the link-state action of ADR 0007).
 - The offsite backup (M3), and with it the only way through the closed print gate.

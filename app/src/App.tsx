@@ -10,6 +10,7 @@ import { Linking } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import QmemberUpload, { isUploadModuleAvailable, onShared } from '../modules/qmember-upload';
 import { LabelActionsProvider, type GoTo } from './labels/LabelActions';
 import type { RootStackParamList } from './navigation';
 import { AlbumScreen } from './screens/AlbumScreen';
@@ -26,6 +27,7 @@ import { PrintedScreen, PrintsScreen } from './screens/PrintsScreens';
 import { PrintOneScreen } from './screens/PrintOneScreen';
 import { RecordAudioScreen } from './screens/RecordAudioScreen';
 import { ServerScreen } from './screens/ServerScreen';
+import { ShareScreen } from './screens/ShareScreen';
 import { SheetScreen } from './screens/SheetScreen';
 import { ToShelfScreen } from './screens/ToShelfScreen';
 import { UploadsScreen } from './screens/UploadsScreen';
@@ -71,6 +73,22 @@ function useInviteLinks() {
   };
 }
 
+/** Another app's share menu: what started the app, and what arrives while it runs. */
+function useShares() {
+  const look = useRef(() => {
+    if (!isUploadModuleAvailable || !navigationRef.isReady()) return;
+    QmemberUpload.hasShared().then(
+      (waiting) => { if (waiting) navigationRef.navigate('Share', { at: Date.now() }); },
+      () => undefined,
+    );
+  }).current;
+  useEffect(() => {
+    const subscription = onShared(look);
+    return () => subscription.remove();
+  }, [look]);
+  return look;
+}
+
 /** The setup screens keep a plain header; all others draw their own. */
 const SETUP = {
   headerShown: true,
@@ -88,7 +106,9 @@ function goTo(to: GoTo) {
 }
 
 export default function App() {
-  const onReady = useInviteLinks();
+  const openInvite = useInviteLinks();
+  const openShare = useShares();
+  const onReady = () => { openInvite(); openShare(); };
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -114,6 +134,7 @@ export default function App() {
                       <Stack.Screen name="PrintOne" component={PrintOneScreen} />
                       <Stack.Screen name="Printed" component={PrintedScreen} />
                       <Stack.Screen name="Prints" component={PrintsScreen} />
+                      <Stack.Screen name="Share" component={ShareScreen} options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
                       <Stack.Screen name="Server" component={ServerScreen} options={{ ...SETUP, title: 'You and your server' }} />
                       <Stack.Screen name="Pair" component={PairScreen} options={{ ...SETUP, title: 'Connect this phone' }} />
                       <Stack.Screen name="Join" component={JoinScreen} options={{ ...SETUP, title: 'Join' }} />

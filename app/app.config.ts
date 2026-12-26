@@ -93,10 +93,24 @@ if (PROFILE_ENV !== 'dev' && PROFILE_ENV !== 'production') {
 }
 const IS_DEV_PROFILE = PROFILE_ENV === 'dev';
 
+const SHARED_TYPES = [
+  'image/*',
+  'video/*',
+  'audio/*',
+  'text/plain',
+  'application/pdf',
+  'application/vnd.oasis.opendocument.text',
+  'application/vnd.oasis.opendocument.spreadsheet',
+  'application/vnd.oasis.opendocument.presentation',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+];
+
 const config: ExpoConfig = {
   name: IS_DEV_PROFILE ? 'Qmember Dev' : 'Qmember',
   slug: 'qmember',
-  version: '0.3.0',
+  version: '0.4.2',
   platforms: ['android'],
   // Invite links open the app (ADR 0023 §2): `<scheme>://join?server=…&invite=…`. The server's
   // `invite_app_scheme` must match; its default is `qmember-dev`. The app handles only `join`
@@ -116,9 +130,16 @@ const config: ExpoConfig = {
     },
     // OQ #26: the permanent application ID. The dev profile adds `.dev`.
     package: IS_DEV_PROFILE ? 'io.github.v1ct0reo.qmember.dev' : 'io.github.v1ct0reo.qmember',
-    versionCode: 3,
+    versionCode: 6,
     permissions: PERMISSIONS,
     blockedPermissions: BLOCKED_PERMISSIONS,
+    // Android's share menu (ADR 0026 §7): only the kinds the server takes. Plain text covers
+    // links and notes too; they become a text document.
+    intentFilters: ['SEND', 'SEND_MULTIPLE'].map((action) => ({
+      action,
+      category: ['DEFAULT'],
+      data: SHARED_TYPES.map((mimeType) => ({ mimeType })),
+    })),
     // The app holds no unique state (ADR 0021), and Keystore-encrypted secure-store values
     // can't be decrypted after a restore anyway. Re-pairing is the recovery path.
     allowBackup: false,

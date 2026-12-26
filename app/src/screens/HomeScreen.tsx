@@ -2,7 +2,7 @@
 
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '../components/Icon';
@@ -62,6 +62,12 @@ export function HomeScreen({ navigation, route }: ScreenProps<'Home'>) {
     }
   }, [client, pairing, refresh]);
   useFocusEffect(useCallback(() => { void load(false); }, [load]));
+  // Coming back from another app: what was shared from there has arrived meanwhile.
+  useEffect(() => {
+    if (!focused) return;
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') void load(false); });
+    return () => sub.remove();
+  }, [focused, load]);
 
   // Back: from another tab to the library first, then out of the app.
   useEffect(() => {
