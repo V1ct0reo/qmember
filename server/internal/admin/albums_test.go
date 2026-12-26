@@ -476,6 +476,21 @@ func TestCreateAlbumWithOwnID(t *testing.T) {
 			t.Errorf("id %q = %d %s", bad, rec.Code, rec.Body)
 		}
 	}
+	// The first call wrote the file but not the index row: the repeat makes up for it, so that a
+	// memory can go in.
+	half, _ := ulid.New(e.clock.Now(), nil)
+	if rec := create(anna, half, "Half"); rec.Code != 201 {
+		t.Fatal(rec.Code)
+	}
+	if _, err := e.ix.DB().Exec(`DELETE FROM group_index WHERE id = ?`, half); err != nil {
+		t.Fatal(err)
+	}
+	if rec := create(anna, half, "Half"); rec.Code != 200 {
+		t.Fatalf("repeat without a row = %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.api(anna, "GET", "/api/v1/groups/"+half, ""); rec.Code != 200 {
+		t.Fatalf("the album after the repeat = %d", rec.Code)
+	}
 	// Two sends at once, as after a timeout, still make one album.
 	twice, _ := ulid.New(e.clock.Now(), nil)
 	codes := make([]int, 2)

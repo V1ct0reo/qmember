@@ -19,9 +19,12 @@ import { Button, ErrorText, Field, IconButton, Muted, Row, Screen, TopBar } from
 
 const SHOWN = 8;
 
+/** Those that wait in the queue stay. */
+const drop = (uris: string[]) => { if (uris.length > 0) void QmemberUpload.dropShared(uris).catch(() => undefined); };
+
 export function ShareScreen(props: ScreenProps<'Share'>) {
   // The next share starts afresh.
-  return <Shared key={props.route.params.at} {...props} />;
+  return <Shared key={props.route.params.share} {...props} />;
 }
 
 function Shared({ navigation }: ScreenProps<'Share'>) {
@@ -34,24 +37,29 @@ function Shared({ navigation }: ScreenProps<'Share'>) {
   const [error, setError] = useState<string | null>(null);
   /** The copies on this phone that nobody has taken over yet. */
   const loose = useRef<string[]>([]);
+  /** They are being put into the queue: until that is done nothing is deleted and nobody leaves. */
+  const saving = useRef(false);
+  const left = useRef(false);
 
   useEffect(() => {
     let gone = false;
-    const drop = (uris: string[]) => { if (uris.length > 0) void QmemberUpload.dropShared(uris).catch(() => undefined); };
+    left.current = false;
     QmemberUpload.takeShared().then(
       (c) => {
-        const got = c ?? { files: [], subject: null, text: null, unreadable: 0, noSpace: false };
+        const got = c ?? { files: [], subject: null, text: null, unreadable: 0, tooMany: 0, noSpace: false };
         const uris = got.files.map((f) => f.uri);
         if (gone) return drop(uris);
         loose.current = uris;
         setContent(got);
         setTitle(firstTitle(got));
       },
-      () => { if (!gone) setContent({ files: [], subject: null, text: null, unreadable: 1, noSpace: false }); },
+      () => { if (!gone) setContent({ files: [], subject: null, text: null, unreadable: 1, tooMany: 0, noSpace: false }); },
     );
     return () => {
       gone = true;
-      drop(loose.current);
+      left.current = true;
+      void QmemberUpload.stopTaking().catch(() => undefined);
+      if (!saving.current) drop(loose.current);
     };
   }, []);
 
@@ -69,16 +77,18 @@ function Shared({ navigation }: ScreenProps<'Share'>) {
     else navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
     if (back) void QmemberUpload.leaveApp().catch(() => undefined);
   }, [navigation]);
+  const close = useCallback(() => { if (!saving.current) leave(true); }, [leave]);
   useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => { leave(true); return true; });
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
     return () => sub.remove();
-  }, [leave]);
+  }, [close]);
 
   const files = content?.files ?? [];
   const loss = content && lossText(content);
 
   async function keep(album: { id: string; title: string } | 'new' | null) {
-    if (busy || files.length === 0) return;
+    if (saving.current || files.length === 0) return;
+    saving.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -95,16 +105,19 @@ function Shared({ navigation }: ScreenProps<'Share'>) {
       await enqueue(files, albumId, { ...(newAlbum ? { newAlbum } : {}), ...(words ? { title: words } : {}) });
       loose.current = []; // the queue has them now
       ToastAndroid.show(keptText(files, albumTitle), ToastAndroid.LONG);
-      leave(true);
+      // Another share may have come up meanwhile.
+      if (!left.current) leave(true);
     } catch (e) {
       setError(describeError(e));
     } finally {
+      saving.current = false;
+      if (left.current) drop(loose.current);
       setBusy(false);
     }
   }
 
   const box = (icon: IconName) => <View style={styles.box}><Icon name={icon} /></View>;
-  const bar = <TopBar title="Keep in Qmember"><IconButton name="x" label="Don’t keep it" onPress={() => leave(true)} /></TopBar>;
+  const bar = <TopBar title="Keep in Qmember"><IconButton name="x" label="Don’t keep it" disabled={busy} onPress={close} /></TopBar>;
 
   if (app.loading || content === null) {
     return (

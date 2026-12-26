@@ -1,6 +1,6 @@
 # Qmember — Status
 
-## 2026-12-26 — The Years page zooms: decades, years, seasons, months (app 0.4.2)
+## 2026-12-26 — The Years page zooms: decades, years, seasons, months (app 0.4.3)
 
 **Owner direction:** the overview of the years can be zoomed, with decades, years, seasons or
 months as its rows.
@@ -19,13 +19,14 @@ months as its rows.
   rows. It stays at the top while they scroll, and a tap on it picks the whole year.
 - The newest row comes first, also in the year sheet in Memories, like everything else in the app.
   Within a row time goes from left to right.
-- No counts of memories any more, also not in Memories, on albums and in the search field. The marks
+- No counts of memories any more, also not in Memories, on albums and in the search field (only what one
+  has found, chosen or is sharing is counted). The marks
   under the patches are only hints: years in short (’98), and the 1st, 10th, 20th and 30th of a month.
 - Closer than decades the colour is the year's, not the decade's: eight hues, always different for the
   next years.
 - The rule for which row a memory is in is in `app/src/model/quilt.ts`, with its tests.
 
-**Checked:** Jest (454) and an Android 16 emulator with 164 pictures from 1974 to 2026: pinching both ways,
+**Checked:** Jest (456) and an Android 16 emulator with 164 pictures from 1974 to 2026: pinching both ways,
 tapping, sliding, scrolling, "Open", and the year sheet in Memories. **Not checked:** a real phone.
 
 ## 2026-12-26 — A photo library of our own (ADR 0026); sharing in and out (app 0.4.0)
@@ -48,14 +49,24 @@ SHA-256 before they leave.
 
 **App:** the list also refreshes when one comes back to the app.
 
+**After the review (0.4.3):**
+- a share is no longer lost, nor last time's share shown instead, when Android had ended the process
+  but kept the task (`SharedIntents.kt`);
+- the share screen says so when files are left out (more than 100 at once, or not readable);
+- nobody can leave it while the files go into the queue;
+- copying stops when the phone gets full;
+- repeating the creation of an album also repairs its index row.
+
 **Checked:**
-- server tests, the contract test (17, one new), Jest (427), the upload module's JVM tests (35, 11
+- server tests, the contract test (17, one new), Jest (427), the upload module's JVM tests (36, 12
   of them new), the permission ceiling on the merged manifest;
 - on an Android 16 emulator: sharing from Google Photos (one, and two photos with a video) and
   shared text into a stopped app; a new album while the server was off, which appeared with its
   photo once the server was back; the photos arrived byte for byte, GPS position included;
   cancelling leaves no copy; a share that names one of Qmember's own files is refused; a photo
-  goes out unchanged, as a photo and as a file.
+  goes out unchanged, as a photo and as a file;
+- on the same emulator with 0.4.3: shares into a running app, a stopped one, and one whose process had
+  been ended, whether it was first opened from the launcher or by another share.
 
 **Not checked:** a real phone; WhatsApp, in either direction; other galleries (they may hand over
 photos without their position); files of several gigabytes; Android 10 to 15.

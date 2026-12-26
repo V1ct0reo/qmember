@@ -1,5 +1,5 @@
 import type { Memory } from '../../api';
-import { carry, fullestOf, groupsOf, inPatch, patchDecade, patchName, patchOf, patchSort, patchVague, quiltOf, rowWith, zoomBy, ZOOMS } from '../quilt';
+import { carry, fullestOf, groupsOf, inPatch, patchDecade, patchName, patchOf, patchSort, patchVague, quiltOf, rowWith, zoomBy, ZOOMS, type Patch, type Zoom } from '../quilt';
 import { sortOf } from '../time';
 import { mem, year } from './memories';
 
@@ -105,6 +105,10 @@ describe('seasons and months lie under their year', () => {
     expect(inPatch(quiltOf(ALL, 'years', TODAY), 'd2020')).toHaveLength(2);
   });
 });
+test('what claims to be from the future keeps its place in the row', () => {
+  const row = quiltOf([day('2031-05-28')], 'years', TODAY)[0];
+  expect(row.cells!.map((c) => [c.text, c.memories.length])).toEqual([['Jan', 0], ['Feb', 0], ['Mar', 0], ['Apr', 0], ['May', 1], ['some time', 0]]);
+});
 test('a wrong clock loses no memory', () => {
   const ahead = day('2031-05-01');
   for (const zoom of ZOOMS) expect(inPatch(quiltOf([ahead], zoom, TODAY), patchOf(ahead, zoom))).toEqual([ahead]);
@@ -138,6 +142,13 @@ describe('zooming stays at the same time', () => {
     expect(go('s2019-3', 'seasons', 'years')).toBe('m2019-11');
     expect(go('s2020-4', 'seasons', 'years')).toBe('m2020-0');
     expect(go('~s1987-1', 'months', 'decades')).toBe('y1987');
+  });
+  test('from an empty patch farther out to what is around it', () => {
+    const all = [day('2019-07-20'), day('2019-04-10'), day('2018-12-20'), day('2005-07-01'), day('2011-07-01'), mem({ recorded_at: '1980-01-01T00:00:00+01:00', recorded_at_precision: 'decade' }), year(1988)];
+    const to = (patch: Patch, zoom: Zoom) => carry(patch, [], quiltOf(all, zoom, TODAY));
+    expect([to('p2019-6-0', 'seasons'), to('p2019-6-0', 'years'), to('p2019-6-0', 'decades')]).toEqual(['m2019-6', 'm2019-6', 'y2019']);
+    expect([to('m2011-2', 'decades'), to('m2011-2', 'seasons')]).toEqual(['y2011', 's2011-1']);
+    expect([to('y1989', 'years'), to('m2019-0', 'seasons')]).toEqual(['y1988', 's2018-3']);
   });
   test('from an empty patch to the nearest row', () => {
     expect(go('y1985', 'decades', 'years')).toBe('y1987');

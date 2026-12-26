@@ -77,8 +77,9 @@ function useInviteLinks() {
 function useShares() {
   const look = useRef(() => {
     if (!isUploadModuleAvailable || !navigationRef.isReady()) return;
-    QmemberUpload.hasShared().then(
-      (waiting) => { if (waiting) navigationRef.navigate('Share', { at: Date.now() }); },
+    QmemberUpload.waitingShare().then(
+      // The same share asked for twice stays on the same screen.
+      (share) => { if (share !== null) navigationRef.navigate('Share', { share }); },
       () => undefined,
     );
   }).current;

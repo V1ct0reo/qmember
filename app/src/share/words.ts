@@ -30,16 +30,18 @@ export function firstTitle(content: Pick<SharedContent, 'text' | 'subject'>): st
 }
 
 /** What could not be taken over, or null. */
-export function lossText(content: Pick<SharedContent, 'unreadable' | 'noSpace' | 'files'>): string | null {
-  if (content.noSpace) {
-    return content.files.length === 0
-      ? 'There is not enough free space on this phone to take this over.'
-      : `There is only enough free space on this phone for ${content.files.length} of them.`;
+export function lossText({ files, unreadable, tooMany, noSpace }: Pick<SharedContent, 'unreadable' | 'tooMany' | 'noSpace' | 'files'>): string | null {
+  const n = files.length;
+  if (n === 0) {
+    if (noSpace) return 'There is not enough free space on this phone to take this over.';
+    return unreadable > 0 ? 'The other app did not let Qmember read this.' : 'There is nothing in it that Qmember can keep.';
   }
-  if (content.unreadable > 0) {
-    return content.files.length === 0 ? 'The other app did not let Qmember read this.' : `${content.unreadable} of them could not be read.`;
-  }
-  return content.files.length === 0 ? 'There is nothing in it that Qmember can keep.' : null;
+  const all = [
+    noSpace ? `There is only enough free space on this phone for ${n} of them.` : null,
+    unreadable > 0 ? `${unreadable} of them could not be read.` : null,
+    tooMany > 0 && !noSpace ? `Only so many go at once: ${tooMany} more ${tooMany === 1 ? 'is' : 'are'} not in here. Share ${tooMany === 1 ? 'it' : 'them'} again afterwards.` : null,
+  ].filter((x) => x !== null);
+  return all.length > 0 ? all.join(' ') : null;
 }
 
 /** "3 photos will be in “Lake” soon." */
@@ -78,6 +80,8 @@ export function shareProblem(error: unknown): string {
       return 'There is not enough free space on this phone for the originals.';
     case 'ERR_GONE':
       return 'The server no longer gives this out.';
+    case 'ERR_SERVER':
+      return 'The server is busy or in trouble. Please try again in a while.';
     case 'ERR_DAMAGED':
       return 'The file arrived damaged. Please try again.';
     case 'ERR_UNREACHABLE':

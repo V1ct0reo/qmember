@@ -48,7 +48,7 @@ class QmemberUploadModule : Module() {
   private var pendingMany = false
   private var recordingUri: Uri? = null
   private var recordingStartedMs: Long = 0
-  @Volatile private var incoming: Intent? = null
+  @Volatile private var taking: AtomicBoolean? = null
   @Volatile private var sharing: AtomicBoolean? = null
 
   private val context: Context
@@ -59,15 +59,11 @@ class QmemberUploadModule : Module() {
 
     Events(EVENT_SHARED, EVENT_SHARE_PROGRESS)
 
-    // Shared into the running app. JS then asks for it with takeShared().
-    OnNewIntent { intent ->
-      if (SharedIn.isShare(intent)) {
-        incoming = intent
-        sendEvent(EVENT_SHARED, emptyMap<String, Any?>())
-      }
-    }
+    OnDestroy { SharedIntents.onShared = null }
 
     OnCreate {
+      // Shared into the running app. JS then asks for it with waitingShare() and takeShared().
+      SharedIntents.onShared = { sendEvent(EVENT_SHARED, emptyMap<String, Any?>()) }
       // A queue left over from a killed process continues as soon as the app is opened.
       appContext.reactContext?.let { ctx ->
         Thread {
@@ -257,32 +253,26 @@ class QmemberUploadModule : Module() {
 
     AsyncFunction("newId") { promise: Promise -> promise.resolve(Ulid.new()) }
 
-    // Whether something waits for takeShared().
-    AsyncFunction("hasShared") { promise: Promise ->
-      val intent = appContext.currentActivity?.intent
-      promise.resolve(incoming != null || (SharedIn.isShare(intent) && intent?.getBooleanExtra(TAKEN, false) == false))
-    }
+    // The number of the share that waits for takeShared(), or null.
+    AsyncFunction("waitingShare") { promise: Promise -> promise.resolve(SharedIntents.waiting()) }
 
     // What another app shared, once; null when nothing (more) was. Copies what wouldn't stay
     // readable, which can take a while for a long video.
     AsyncFunction("takeShared") { promise: Promise ->
       val ctx = context
-      val activity = appContext.currentActivity
-      val intent = incoming ?: activity?.intent?.takeIf { SharedIn.isShare(it) && !it.getBooleanExtra(TAKEN, false) }
-      incoming = null
-      if (intent == null) return@AsyncFunction promise.resolve(null)
-      // The activity keeps its intent: the same one must not come up again after a reload.
-      intent.putExtra(TAKEN, true)
-      activity?.intent?.takeIf { SharedIn.isShare(it) }?.putExtra(TAKEN, true)
+      val intent = SharedIntents.take() ?: return@AsyncFunction promise.resolve(null)
+      val stop = AtomicBoolean(false)
+      taking = stop
       Thread {
         val content = SharedIn.contentOf(intent, ctx.packageName)
         val files = ArrayList<Map<String, Any?>>()
-        var unreadable = 0
+        var unreadable = content.refused
         var noSpace = false
         for (uri in content.uris) {
+          if (stop.get()) break
           try {
             val about = describe(ctx, uri, null)
-            files += about + ("uri" to SharedIn.keep(ctx, uri, (about["sizeBytes"] as? Double)?.toLong()).toString())
+            files += about + ("uri" to SharedIn.keep(ctx, uri, (about["sizeBytes"] as? Double)?.toLong(), stop::get).toString())
           } catch (_: SharedIn.NoSpaceException) {
             noSpace = true
             break
@@ -290,7 +280,7 @@ class QmemberUploadModule : Module() {
             unreadable += 1
           }
         }
-        if (content.uris.isEmpty() && content.text != null) {
+        if (content.uris.isEmpty() && content.refused == 0 && content.text != null) {
           try {
             files += mapOf(
               "uri" to SharedIn.keepText(ctx, content.text).toString(),
@@ -303,8 +293,14 @@ class QmemberUploadModule : Module() {
             unreadable += 1
           }
         }
-        promise.resolve(mapOf("files" to files, "subject" to content.subject, "text" to content.text.takeIf { content.uris.isEmpty() }, "unreadable" to unreadable, "noSpace" to noSpace))
+        promise.resolve(mapOf("files" to files, "subject" to content.subject, "text" to content.text.takeIf { content.uris.isEmpty() && content.refused == 0 }, "unreadable" to unreadable, "tooMany" to content.tooMany, "noSpace" to noSpace))
       }.start()
+    }
+
+    // Nobody waits for takeShared() any more: it stops copying. What it has until then it still hands over.
+    AsyncFunction("stopTaking") { promise: Promise ->
+      taking?.set(true)
+      promise.resolve(null)
     }
 
     // The share isn't wanted: our copies go.
@@ -434,7 +430,7 @@ class QmemberUploadModule : Module() {
           is ShareOut.NoSpaceException -> "ERR_NO_SPACE"
           is ShareOut.NotAllowedException -> "ERR_ADDRESS"
           is ShareOut.DamagedException -> "ERR_DAMAGED"
-          is ShareOut.HttpException -> "ERR_GONE"
+          is ShareOut.HttpException -> if (e.status == 404 || e.status == 410) "ERR_GONE" else "ERR_SERVER"
           is IOException -> "ERR_UNREACHABLE"
           else -> "ERR_SHARE"
         }
@@ -628,7 +624,6 @@ class QmemberUploadModule : Module() {
     private const val REQ_RECORD = 0x5156
     private const val EVENT_SHARED = "onShared"
     private const val EVENT_SHARE_PROGRESS = "onShareProgress"
-    private const val TAKEN = "io.github.v1ct0reo.qmember.TAKEN"
 
     /** The document picker's types (ADR 0024): PDF, plain text, OpenDocument, Office Open XML. */
     private val DOCUMENT_TYPES = arrayOf(

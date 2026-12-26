@@ -33,7 +33,7 @@ export type RootStackParamList = {
   Server: undefined;
   Pair: undefined;
   /** Something another app shared. `at` tells one share from the next. */
-  Share: { at: number };
+  Share: { share: number };
   /** `link` is the invite link as received or pasted; the Join screen parses it. */
   Join: { link: string };
 };

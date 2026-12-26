@@ -39,11 +39,12 @@ describe('words', () => {
   });
   test('what got lost', () => {
     const files = [file('image/jpeg')];
-    expect(lossText({ files, unreadable: 0, noSpace: false })).toBeNull();
-    expect(lossText({ files, unreadable: 2, noSpace: false })).toContain('2 of them');
-    expect(lossText({ files, unreadable: 0, noSpace: true })).toContain('free space');
-    expect(lossText({ files: [], unreadable: 1, noSpace: false })).toContain('did not let');
-    expect(lossText({ files: [], unreadable: 0, noSpace: false })).toContain('nothing');
+    expect(lossText({ files, unreadable: 0, tooMany: 0, noSpace: false })).toBeNull();
+    expect(lossText({ files, unreadable: 2, tooMany: 0, noSpace: false })).toContain('2 of them');
+    expect(lossText({ files, unreadable: 2, tooMany: 50, noSpace: false })).toMatch(/2 of them.*50 more are not/);
+    expect(lossText({ files, unreadable: 0, tooMany: 0, noSpace: true })).toContain('free space');
+    expect(lossText({ files: [], unreadable: 1, tooMany: 0, noSpace: false })).toContain('did not let');
+    expect(lossText({ files: [], unreadable: 0, tooMany: 0, noSpace: false })).toContain('nothing');
   });
   test('where it goes', () => {
     expect(keptText([file('image/jpeg')], null)).toBe('1 photo goes to your memories');

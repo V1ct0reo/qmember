@@ -298,7 +298,7 @@ For the emulator,
 ## Sharing (ADR 0026 §7, §8)
 
 - **In:** the intent filters are in `app.config.ts` (`SHARED_TYPES`). The module takes the intent
-  (`hasShared`, `takeShared`), copies what Android wouldn't let it read later (`SharedIn.kt`), and
+  (`waitingShare`, `takeShared`; `SharedIntents.kt` catches it before React Native runs), copies what Android wouldn't let it read later (`SharedIn.kt`), and
   `src/screens/ShareScreen.tsx` asks where it goes. A new album's ID is made on the phone and the
   upload module creates the album before finalise.
 - **Out:** `src/share/ShareOut.tsx` asks how, `ShareOut.kt` fetches the originals from the viewer,
