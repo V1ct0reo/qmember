@@ -83,6 +83,16 @@ React Native as before (ADR 0021). New dependencies, each in the allowlist:
 1.1). No new permission. Android's print dialog is opened by the app's own native module:
 `expo-print` doesn't say when somebody closes the dialog, and only a real print may be recorded.
 
+> **Amendment 2026-12-26 (owner's request).** The Years page zooms from decades to years, seasons
+> and months. The year sheet in Memories stays at decades: it is for jumping.
+> Every step has the same layout: one row for each stretch, what is inside it on the same grid of
+> patches, and a thin line with the longer time in it (a year over its seasons and months, a decade
+> over its years). Closer than decades each year has a colour of its own instead of its decade's, on
+> this page only. The newest row comes first, here and in the year sheet, as everywhere in the app.
+> No counts of memories, here and elsewhere: how high a patch is filled is hint enough. The marks
+> under the patches are hints too: short years (’98), and only a few days of a month.
+> Among the seasons New Year parts a winter, so that January and February lie under their own year.
+
 Picking pictures stays with Android's Photo Picker, now for several at once. The design's own
 grid of the phone's pictures would need a media permission the ceiling forbids.
 

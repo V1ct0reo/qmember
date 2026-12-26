@@ -14,7 +14,7 @@ import { LayoutSwitch } from '../components/LayoutSwitch';
 import { Overview, type OverviewHandle } from '../components/Overview';
 import { Quilt } from '../components/Quilt';
 import { DOCK_HEIGHT, SelectionBar, SelectionDock, type useSelection } from '../components/Selection';
-import { patchDecade, patchName, patchOf, patchSort, quiltLines, quiltOf, type Patch } from '../model/quilt';
+import { inPatch, patchDecade, patchName, patchOf, patchSort, quiltOf, type Patch } from '../model/quilt';
 import { decadeOf, whenOf } from '../model/time';
 import type { RootStackParamList } from '../navigation';
 import { useAppState } from '../state/AppState';
@@ -119,7 +119,7 @@ export function LibraryTab({ jump, selection, notice, refreshing, onRefresh }: {
           <Text style={serif(27, 1.1)} accessibilityRole="header">Memories</Text>
           <Pressable accessibilityRole="search" accessibilityLabel="Search" onPress={() => navigation.navigate('Find')} style={styles.search}>
             <Icon name="search" size={20} color={C.ink2} />
-            <Text style={[sans(14.5), { color: C.ink2, flexShrink: 1 }]} numberOfLines={1}>{width < 400 ? '' : 'Search '}<Text style={{ fontWeight: '600' }}>{memories.length}</Text></Text>
+            <Text style={[sans(14.5), { color: C.ink2, flexShrink: 1 }]} numberOfLines={1}>{width < 400 ? '' : 'Search'}</Text>
           </Pressable>
           <Button small kind="secondary" title="Select" onPress={start} />
           {app.member && (
@@ -162,30 +162,25 @@ export function LibraryTab({ jump, selection, notice, refreshing, onRefresh }: {
           {archive.has('labels') && <Toggle title="Only those without a QR code" value={noCode} onChange={setNoCode} />}
         </Sheet>
       )}
-      {years && <YearSheet memories={memories} here={now} onClose={() => setYears(false)} onPick={(p) => { setYears(false); overview.current?.jumpTo(patchSort(p)); setFolded(true); }} />}
+      {years && <YearSheet memories={memories} here={now} onClose={() => setYears(false)} onPick={(p, list) => { setYears(false); overview.current?.jumpTo(patchSort(p, list)); setFolded(true); }} />}
     </View>
   );
 }
 
-function YearSheet({ memories, here, onClose, onPick }: { memories: Memory[]; here: Memory | null; onClose: () => void; onPick: (p: Patch) => void }) {
+function YearSheet({ memories, here, onClose, onPick }: { memories: Memory[]; here: Memory | null; onClose: () => void; onPick: (p: Patch, memories: Memory[]) => void }) {
   const at = here ? patchOf(here) : undefined;
   const [over, setOver] = useState<Patch | null>(at ?? null);
-  const counts = useMemo(() => {
-    const c = new Map<Patch, number>();
-    for (const m of memories) c.set(patchOf(m), (c.get(patchOf(m)) ?? 0) + 1);
-    return c;
-  }, [memories]);
-  const rows = useMemo(() => quiltLines(quiltOf(memories, new Date().getFullYear())), [memories]);
-  const n = over === null ? 0 : (counts.get(over) ?? 0);
+  const rows = useMemo(() => quiltOf(memories, 'decades', new Date()), [memories]);
+  const n = over === null ? 0 : (inPatch(rows, over)?.length ?? 0);
   const t = tintOf(over === null ? 'x' : patchDecade(over));
   return (
     <Sheet onClose={onClose} scroll={false}>
       <View style={{ paddingHorizontal: 12, gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingHorizontal: 6 }}>
           <Text style={[serif(32, 1.1), { color: t.deep }]}>{over === null ? 'All years' : patchName(over)}</Text>
-          <Text style={[sans(14.5, '600'), { color: C.ink2 }]}>{over === at ? 'You are here' : n > 0 ? `${n} ${n === 1 ? 'memory' : 'memories'}` : 'Nothing yet'}</Text>
+          <Text style={[sans(14.5, '600'), { color: C.ink2 }]}>{over === at ? 'You are here' : n > 0 ? '' : 'Nothing yet'}</Text>
         </View>
-        <Quilt memories={memories} current={over} here={at} onOver={setOver} onPick={onPick} height={rows * 50} />
+        <Quilt compact rows={rows} zoom="decades" current={over} here={at} onOver={setOver} onPick={(p) => onPick(p, inPatch(rows, p) ?? [])} height={rows.length * 50} />
       </View>
     </Sheet>
   );

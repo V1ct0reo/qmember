@@ -1,5 +1,72 @@
 # Qmember — Status
 
+## 2026-12-26 — The Years page zooms: decades, years, seasons, months (app 0.4.2)
+
+**Owner direction:** the overview of the years can be zoomed, with decades, years, seasons or
+months as its rows.
+
+- Two fingers, or the switch above, go closer or farther. The time between the fingers stays in view.
+- Each step shows the next one inside its rows: a decade its years, a year its months, a season its
+  three months, a month its days, a few together. Only stretches with memories have a row.
+- What is known less closely is never put into a month it may not belong to: it has a patch or a
+  row of its own ("some time").
+- New Year parts a winter (owner's decision): its December is a row in one year, January and February
+  are a row in the next, both marked ’18/19. So every month lies under its own year. "Winter 1987" on
+  the back of a memory still means the winter that starts in 1987.
+- The label at the start of a row stands for the whole row. Rows that don't fit scroll.
+- All steps share one layout: a row for each stretch, and what is inside it on the same grid, in two
+  lines for decades and years. A thin line, broken by the year (or the decade, over years), parts the
+  rows. It stays at the top while they scroll, and a tap on it picks the whole year.
+- The newest row comes first, also in the year sheet in Memories, like everything else in the app.
+  Within a row time goes from left to right.
+- No counts of memories any more, also not in Memories, on albums and in the search field. The marks
+  under the patches are only hints: years in short (’98), and the 1st, 10th, 20th and 30th of a month.
+- Closer than decades the colour is the year's, not the decade's: eight hues, always different for the
+  next years.
+- The rule for which row a memory is in is in `app/src/model/quilt.ts`, with its tests.
+
+**Checked:** Jest (454) and an Android 16 emulator with 164 pictures from 1974 to 2026: pinching both ways,
+tapping, sliding, scrolling, "Open", and the year sheet in Memories. **Not checked:** a real phone.
+
+## 2026-12-26 — A photo library of our own (ADR 0026); sharing in and out (app 0.4.0)
+
+**Owner direction:** Qmember replaces Immich and builds the library itself instead of putting
+Immich behind it. A member's library is private, it gets its own tab, and the app may ask for all
+photos when somebody turns it on. ADR 0026 has the plan in six steps; this is the first.
+
+**Sharing in:** Qmember is in Android's share menu for photos, videos, sounds, documents and
+text. One tap puts them into the memories, an album or a new album, and one is back in the other
+app. It works without the server: the queue waits, and a new album is made with the first
+upload.
+
+**Sharing out:** the share button on a memory and on a selection. "As a photo" for chats, "As a
+file" for the unchanged original with its date and place. The bytes are checked against the
+SHA-256 before they leave.
+
+**Server:** `POST /api/v1/groups` takes an `id` from the app and can be repeated (feature
+`album_ids`).
+
+**App:** the list also refreshes when one comes back to the app.
+
+**Checked:**
+- server tests, the contract test (17, one new), Jest (427), the upload module's JVM tests (35, 11
+  of them new), the permission ceiling on the merged manifest;
+- on an Android 16 emulator: sharing from Google Photos (one, and two photos with a video) and
+  shared text into a stopped app; a new album while the server was off, which appeared with its
+  photo once the server was back; the photos arrived byte for byte, GPS position included;
+  cancelling leaves no copy; a share that names one of Qmember's own files is refused; a photo
+  goes out unchanged, as a photo and as a file.
+
+**Not checked:** a real phone; WhatsApp, in either direction; other galleries (they may hand over
+photos without their position); files of several gigabytes; Android 10 to 15.
+
+### Next actions
+
+1. **Owner:** on a phone, share from the gallery and from WhatsApp into Qmember, and share a photo
+   to WhatsApp both ways. Does "As a file" arrive as a document with its date?
+2. ADR 0026 step 2: the library on the server, and the list by cursor.
+3. Decide on the face model (ADR 0026 §9) before step 5.
+
 ## 2026-12-25 — The icon; "Memories"; only years with memories
 
 **Owner direction:** one icon for the app and every web page, chosen from two rounds of drafts: a
