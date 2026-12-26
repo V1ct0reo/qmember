@@ -142,7 +142,13 @@ export function patchSort(patch: Patch, memories: readonly Memory[] = []): numbe
 
 /* ---------- the rows ---------- */
 
-/** Where a patch ends. */
+/** Where a patch starts and ends. */
+function spanOf(patch: Patch): [start: number, end: number] {
+  const p = read(patch);
+  if (p === null) return [-Infinity, -Infinity];
+  const start = p.year + { d: 0, y: 0, s: season(p.year, p.part).months[0] / 12, m: p.part / 12, p: (p.part + p.days / DAY_PATCHES) / 12 }[p.unit];
+  return [start, endOf(patch)];
+}
 function endOf(patch: Patch): number {
   const p = read(patch);
   if (p === null) return -Infinity;
@@ -178,10 +184,10 @@ export function quiltOf(memories: readonly Memory[], zoom: Zoom, today: Date): Q
     if (cell !== null) push(cells, cell, m);
   }
   const now = today.getFullYear() * 12 + today.getMonth();
-  /** The patches of a row up to today (or later, if a memory claims to be from there), and "some time in it". */
+  /** The patches of a row up to today (or later, if a memory claims to be from there), and "some time in it". Each has its place, so only the end is cut. */
   const cellsOf = (row: Patch, all: [patch: Patch, text: string, month: number][]): QuiltCell[] => [
-    ...all.map(([patch, text, month]) => ({ patch, text, month, some: false, memories: cells.get(patch) ?? [] })).filter((c) => c.month <= now || c.memories.length > 0)
-      .map(({ month: _, ...c }) => c),
+    ...all.slice(0, all.findLastIndex(([patch, , month]) => month <= now || cells.has(patch)) + 1)
+      .map(([patch, text]) => ({ patch, text, some: false, memories: cells.get(patch) ?? [] })),
     { patch: `~${row}` as Patch, text: 'some time', some: true, memories: cells.get(`~${row}` as Patch) ?? [] },
   ];
 
@@ -257,15 +263,25 @@ export function fullestOf(rows: readonly QuiltRow[]): Patch | null {
 
 /**
  * The same time after a change of zoom. Closer: the same year, or the row that holds most of what was shown. Farther:
- * the smallest patch around it. An empty patch leads to the nearest row.
+ * the smallest patch around it. An empty patch leads to the smallest one around it too, or else to the nearest row.
  */
 export function carry(patch: Patch, shown: readonly Memory[], rows: readonly QuiltRow[]): Patch | null {
   if (rows.length === 0) return null;
   if (inPatch(rows, patch) !== null) return patch;
   if (shown.length === 0) {
-    const at = endOf(patch);
-    const dated = rows.filter((r) => r.patch !== 'x');
-    return dated.reduce<QuiltRow | null>((a, b) => (a === null || Math.abs(endOf(b.patch) - at) < Math.abs(endOf(a.patch) - at) ? b : a), null)?.patch ?? rows[0].patch;
+    const [start, end] = spanOf(patch);
+    const E = 1e-6;
+    const smallest = (list: readonly Patch[]) => list.reduce<Patch | null>((a, b) => {
+      const [s, e] = spanOf(b);
+      return s > start + E || e < end - E || (a !== null && spanOf(a)[1] - spanOf(a)[0] <= e - s) ? a : b;
+    }, null);
+    // "Some time" says nothing about this time, unless there is nothing better.
+    const known = rows.filter((r) => r.patch !== 'x' && read(r.patch)?.some === false);
+    const inside = smallest(known.flatMap((r) => [...(r.cells ?? []).flatMap((c) => (c.some ? [] : [c.patch])), r.patch]));
+    if (inside !== null) return inside;
+    const gap = (p: Patch) => { const [s, e] = spanOf(p); return Math.max(0, s - end, start - e); };
+    const near = (list: readonly QuiltRow[]) => list.reduce<QuiltRow | null>((a, b) => (a === null || gap(b.patch) < gap(a.patch) - E ? b : a), null)?.patch;
+    return near(known) ?? near(rows.filter((r) => r.patch !== 'x')) ?? rows[0].patch;
   }
   const ids = new Set(shown.map((m) => m.id));
   const share = (list: readonly Memory[]) => list.reduce((n, m) => n + (ids.has(m.id) ? 1 : 0), 0);

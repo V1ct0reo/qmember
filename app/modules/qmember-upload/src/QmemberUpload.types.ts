@@ -87,6 +87,8 @@ export interface SharedContent {
   text: string | null;
   /** How many files the other app offered but could not be read. */
   unreadable: number;
+  /** How many were left out because only a hundred go at once. */
+  tooMany: number;
   /** The phone had no room for a copy; `files` holds what fitted. */
   noSpace: boolean;
 }
@@ -231,9 +233,11 @@ export interface QmemberUploadModuleType {
   /** A new ULID. */
   newId(): Promise<string>;
   /** Whether another app has shared something that takeShared() hasn't given out yet. */
-  hasShared(): Promise<boolean>;
+  waitingShare(): Promise<number | null>;
   /** What was shared, once; then `null`. Can take a while: some files have to be copied. */
   takeShared(): Promise<SharedContent | null>;
+  /** Nobody waits for `takeShared` any more: it stops copying and hands over what it has. */
+  stopTaking(): Promise<void>;
   /** The share isn't wanted: deletes the copies of these URIs. */
   dropShared(uris: string[]): Promise<void>;
   /** Puts Qmember behind the app one came from. */

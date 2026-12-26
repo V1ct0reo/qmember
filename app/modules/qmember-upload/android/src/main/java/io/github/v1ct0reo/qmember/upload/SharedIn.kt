@@ -8,6 +8,8 @@ import android.os.Parcelable
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 
 /**
@@ -32,14 +34,15 @@ object SharedIn {
       // Reopened from the list of recent apps: that share was dealt with.
       (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
 
-  /** What was shared: the files, or the words when there is no file. */
-  data class Content(val uris: List<Uri>, val text: String?, val subject: String?)
+  /** What was shared: the files, or the words when there is no file. And how many files are left out: not to be read by us, or beyond AT_ONCE. */
+  data class Content(val uris: List<Uri>, val refused: Int, val tooMany: Int, val text: String?, val subject: String?)
 
   fun contentOf(intent: Intent, packageName: String): Content {
     val streams: List<Uri> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) extras(intent) else listOfNotNull(extra(intent))
-    val uris = streams.distinct().filter { acceptable(it.scheme, it.authority, packageName) }.take(AT_ONCE)
+    val all = streams.distinct()
+    val uris = all.filter { acceptable(it.scheme, it.authority, packageName) }
     val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-    return Content(uris, text, intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()?.takeIf { it.isNotEmpty() })
+    return Content(uris.take(AT_ONCE), all.size - uris.size, maxOf(0, uris.size - AT_ONCE), text, intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()?.takeIf { it.isNotEmpty() })
   }
 
   /**
@@ -57,7 +60,7 @@ object SharedIn {
   private fun folder(context: Context) = File(context.filesDir, "shared-in")
 
   /** A URI that is still readable after a restart: the given one, or that of our own copy. */
-  fun keep(context: Context, uri: Uri, size: Long?): Uri {
+  fun keep(context: Context, uri: Uri, size: Long?, stopped: () -> Boolean): Uri {
     try {
       context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
       return uri
@@ -71,7 +74,7 @@ object SharedIn {
       val input = context.contentResolver.openInputStream(uri) ?: throw IOException("nothing to read")
       input.use { from ->
         FileOutputStream(file).use { to ->
-          from.copyTo(to, 256 * 1024)
+          copy(from, to, { dir.usableSpace }, stopped)
           to.fd.sync()
         }
       }
@@ -81,6 +84,23 @@ object SharedIn {
       throw e
     }
     return Uri.fromFile(file)
+  }
+
+  /** The size another app gives may be wrong or missing, so the free space is looked at on the way too. */
+  fun copy(from: InputStream, to: OutputStream, free: () -> Long, stopped: () -> Boolean) {
+    val buffer = ByteArray(256 * 1024)
+    var sinceLook = 0L
+    while (true) {
+      if (stopped()) throw IOException("not wanted any more")
+      val n = from.read(buffer)
+      if (n < 0) return
+      to.write(buffer, 0, n)
+      sinceLook += n
+      if (sinceLook >= 16L * 1024 * 1024) {
+        sinceLook = 0
+        if (free() < RESERVE_BYTES) throw NoSpaceException()
+      }
+    }
   }
 
   /** Shared words become a text file of their own. */

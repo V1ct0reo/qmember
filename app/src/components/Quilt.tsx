@@ -73,7 +73,7 @@ export interface QuiltProps {
   onOver: (p: Patch) => void;
   /** Lifting the finger. */
   onPick?: (p: Patch) => void;
-  /** Two fingers: closer (1) or farther (-1), at this patch. Absent: one zoom only. */
+  /** Two fingers: closer (1) or farther (-1), at this patch; null: at the current one. Absent: one zoom only. */
   onZoom?: (step: 1 | -1, at: Patch | null) => void;
   height?: number;
   /** Decades in one line each. */
@@ -163,8 +163,10 @@ export function Quilt({ rows, zoom, current, here, onOver, onPick, onZoom, heigh
       const far = pinched.current.steps === 0 ? FIRST_STEP : NEXT_STEP;
       const step = ratio >= far ? 1 : ratio <= 1 / far ? -1 : 0;
       if (step === 0) return;
+      // After the first step other rows are under the fingers: it stays with the time it started at.
+      const from = pinched.current.steps === 0 ? at(e.focalX, e.focalY) : null;
       pinched.current = { scale: e.scale, steps: pinched.current.steps + 1 };
-      live.current.onZoom?.(step, at(e.focalX, e.focalY));
+      live.current.onZoom?.(step, from);
     },
   });
   const gesture = useSimultaneousGestures(pinch, useCompetingGestures(pan, tap));
@@ -213,7 +215,7 @@ function Items({ items, grid, scrolls, first, current, here, onY, onPress }: {
   const rules = useMemo(() => (scrolls ? items.flatMap((x, i) => (x.rule ? [i] : [])) : []), [items, scrolls]);
   return (
     <FlatList ref={list} data={items} keyExtractor={(i) => i.key} stickyHeaderIndices={rules} extraData={[current, here, grid]} scrollEnabled={scrolls} showsVerticalScrollIndicator={false}
-      contentOffset={{ x: 0, y: from }} initialNumToRender={Math.ceil((from + 900) / grid.rowH)} windowSize={7}
+      contentOffset={{ x: 0, y: from }} initialNumToRender={items.filter((i) => i.top < from + 900).length} windowSize={7}
       getItemLayout={(_, index) => ({ length: items[index].height, offset: items[index].top, index })} onScroll={(e) => onY(e.nativeEvent.contentOffset.y)} scrollEventThrottle={16}
       renderItem={({ item }) => (item.row === null
         ? <Rule patch={item.rule!.patch} n={item.rule!.n} on={current === item.rule!.patch} onPress={onPress} />
@@ -260,7 +262,7 @@ function RowView({ row, grid, current, here, onPress }: { row: QuiltRow; grid: G
         {row.cells === null ? (
           <View style={styles.pictures}>
             {shown.map((m) => <View key={m.id} style={{ width: grid.pictureW, height: grid.lineH - TEXT_H, borderRadius: 6, overflow: 'hidden', backgroundColor: t.mid }}><Picture memory={m} tint={t} /></View>)}
-            {row.memories.length > shown.length && <Text style={[sans(12.5, '700'), { color: t.deep }]} allowFontScaling={false}>+{row.memories.length - shown.length}</Text>}
+            {row.memories.length > shown.length && <Text importantForAccessibility="no" style={[sans(15, '700'), { color: t.deep }]} allowFontScaling={false}>…</Text>}
           </View>
         ) : (
           <>
@@ -283,7 +285,7 @@ function DayMarks({ month, width, color }: { month: Patch; width: number; color:
   const [year, m] = month.slice(1).split('-').map(Number);
   const days = daysIn(year, m);
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
+    <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
       {DAY_MARKS.filter((d) => d <= days).map((d) => <Text key={d} style={[styles.mark, { position: 'absolute', bottom: 0, width: 24, left: Math.min(width - 24, Math.max(-6, ((d - 0.5) / days) * width - 12)), color }]} allowFontScaling={false}>{d}</Text>)}
     </View>
   );

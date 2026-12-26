@@ -48,6 +48,27 @@ class SharingTest {
   }
 
   @Test
+  fun copyingStopsWhenThePhoneIsFullOrNobodyWantsIt() {
+    val small = ByteArray(700_000) { (it % 251).toByte() }
+    val out = java.io.ByteArrayOutputStream()
+    SharedIn.copy(small.inputStream(), out, { 0 }, { false }) // small: looked at before
+    assertArrayEquals(small, out.toByteArray())
+    // An app that never stops sending.
+    val endless = object : java.io.InputStream() {
+      override fun read() = 0
+      override fun read(b: ByteArray, off: Int, len: Int) = len
+    }
+    val nowhere = object : java.io.OutputStream() {
+      override fun write(b: Int) {}
+      override fun write(b: ByteArray, off: Int, len: Int) {}
+    }
+    var free = 300L * 1024 * 1024
+    assertThrows(SharedIn.NoSpaceException::class.java) { SharedIn.copy(endless, nowhere, { free -= 16L * 1024 * 1024; free }, { false }) }
+    var reads = 0
+    assertThrows(java.io.IOException::class.java) { SharedIn.copy(endless, nowhere, { Long.MAX_VALUE }, { ++reads > 5 }) }
+  }
+
+  @Test
   fun onlyOurCopiesAreEverDeleted() {
     val dir = tmp.newFolder("shared-in")
     val copy = File(dir, "a").apply { writeText("x") }

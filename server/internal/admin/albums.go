@@ -287,6 +287,13 @@ func (s *server) createAlbum(w http.ResponseWriter, r *http.Request) {
 		// The file decides, not v: v was read before the lock.
 		switch g, err := sidecar.ReadGroup(s.opts.Root, id); {
 		case err == nil && g.OwnerHandle() == mem.Handle:
+			// The first call may have written the file and not the row, and a memory goes only
+			// into albums that have one.
+			if err := s.opts.Index.UpsertGroup(ctx, g); err != nil {
+				s.log.Error("creating an album again: writing its index row failed", "err", err)
+				internalError(w)
+				return
+			}
 			s.answerAlbum(w, ctx, http.StatusOK, v, g)
 			return
 		case err == nil:

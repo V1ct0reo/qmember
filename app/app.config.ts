@@ -110,7 +110,7 @@ const SHARED_TYPES = [
 const config: ExpoConfig = {
   name: IS_DEV_PROFILE ? 'Qmember Dev' : 'Qmember',
   slug: 'qmember',
-  version: '0.4.2',
+  version: '0.4.3',
   platforms: ['android'],
   // Invite links open the app (ADR 0023 §2): `<scheme>://join?server=…&invite=…`. The server's
   // `invite_app_scheme` must match; its default is `qmember-dev`. The app handles only `join`
@@ -130,7 +130,7 @@ const config: ExpoConfig = {
     },
     // OQ #26: the permanent application ID. The dev profile adds `.dev`.
     package: IS_DEV_PROFILE ? 'io.github.v1ct0reo.qmember.dev' : 'io.github.v1ct0reo.qmember',
-    versionCode: 6,
+    versionCode: 7,
     permissions: PERMISSIONS,
     blockedPermissions: BLOCKED_PERMISSIONS,
     // Android's share menu (ADR 0026 §7): only the kinds the server takes. Plain text covers
