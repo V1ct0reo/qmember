@@ -18,6 +18,7 @@ import {
   type UrlPolicy,
 } from '../api';
 import { EMPTY_SHEET } from '../model/sheet';
+import { targetsOf } from '../share/targets';
 import { allowsCleartext, buildProfileOf } from './buildProfile';
 import { createSettingsStore, type Pairing } from './settings';
 
@@ -166,7 +167,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const clientRef = useRef(client);
   clientRef.current = client;
 
+  // Everything that belongs to one server and one person.
   const clearLabels = useCallback(() => {
+    if (isUploadModuleAvailable) void QmemberUpload.saveShareTargets(null).catch(() => undefined);
     if (unsaved.current) clearTimeout(unsaved.current);
     unsaved.current = null;
     sheetRef.current = EMPTY_SHEET;
@@ -284,7 +287,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setMember(me.member);
         setMembers(list);
       }
-      if (newHealth.features.includes('albums')) setAlbums((await client.listAlbums()).groups);
+      const groups = newHealth.features.includes('albums') ? (await client.listAlbums()).groups : [];
+      setAlbums(groups);
+      // For sharing into an album while the server is out of reach.
+      if (isUploadModuleAvailable) await QmemberUpload.saveShareTargets(JSON.stringify(targetsOf(newHealth.features, groups))).catch(() => undefined);
       if (newHealth.features.includes('labels')) {
         const [earlier, saved] = await Promise.all([client.listPrints(), client.getSheet()]);
         setPrints(earlier);

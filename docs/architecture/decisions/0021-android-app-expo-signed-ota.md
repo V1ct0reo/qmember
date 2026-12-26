@@ -119,6 +119,11 @@ design question is which interpreter, and how the downloaded code is authenticat
 > - Recordings live in shared storage, which an app may write to without any storage
 >   permission since Android 10. Picked files are read through a persistable URI grant.
 
+> **Amendment 2026-12-26 (ADR 0026 §4, §9; the owner agreed).** `READ_MEDIA_IMAGES`,
+> `READ_MEDIA_VIDEO` and `ACCESS_MEDIA_LOCATION` join the table with the photo library. The app
+> asks for them only when somebody turns the library on. Until that branch, CI keeps them
+> blocked. Sharing in and out needs no permission.
+
 ### Over-the-air updates (the owner's requirement)
 
 - **What updates over the air:** the JavaScript bundle and assets: screens, flows, API

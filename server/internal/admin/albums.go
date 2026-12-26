@@ -3,7 +3,9 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"sort"
 	"time"
@@ -175,6 +177,8 @@ type albumFields struct {
 	// Creation only: a shelf album is one from the start or never.
 	shelf    bool
 	sourceID string
+	// id is the caller's own ID for the album, "" when the server picks it.
+	id string
 }
 
 // decodeAlbum reads and checks the body (api.md §3.10). It writes the 400
@@ -186,6 +190,7 @@ func (s *server) decodeAlbum(w http.ResponseWriter, r *http.Request, create bool
 		SharedWith  json.RawMessage `json:"shared_with"`
 		Shelf       json.RawMessage `json:"shelf"`
 		SourceID    json.RawMessage `json:"source_id"`
+		ID          json.RawMessage `json:"id"`
 	}
 	var f albumFields
 	if !readJSON(w, r, &raw) {
@@ -238,11 +243,20 @@ func (s *server) decodeAlbum(w http.ResponseWriter, r *http.Request, create bool
 			return f, false
 		}
 	}
+	if create && present(raw.ID) {
+		if json.Unmarshal(raw.ID, &f.id) != nil || !ulid.Valid(f.id) {
+			invalidRequest(w, "id must be a ULID.", "id")
+			return f, false
+		}
+	}
 	return f, true
 }
 
 // createAlbum serves POST /api/v1/groups: any member creates an album and
-// owns it. The group sidecar is written first, then its index row.
+// owns it. The group sidecar is written first, then its index row. With an ID
+// of the caller's own the call can be repeated: a phone that shares pictures
+// into a new album while the server is out of reach sends it later, and again
+// when the answer got lost.
 func (s *server) createAlbum(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.callerView(w, r)
 	if !ok {
@@ -259,13 +273,32 @@ func (s *server) createAlbum(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := context.WithoutCancel(r.Context())
 	now := s.now()
-	id, err := ulid.New(now, nil)
-	if err != nil {
-		internalError(w)
-		return
+	id := f.id
+	if id == "" {
+		var err error
+		if id, err = ulid.New(now, nil); err != nil {
+			internalError(w)
+			return
+		}
 	}
 	s.meta.Lock()
 	defer s.meta.Unlock()
+	if f.id != "" {
+		// The file decides, not v: v was read before the lock.
+		switch g, err := sidecar.ReadGroup(s.opts.Root, id); {
+		case err == nil && g.OwnerHandle() == mem.Handle:
+			s.answerAlbum(w, ctx, http.StatusOK, v, g)
+			return
+		case err == nil:
+			// Somebody else's: say no more than that it can't be used.
+			invalidRequest(w, "id can't be used for a new album.", "id")
+			return
+		case !errors.Is(err, fs.ErrNotExist):
+			s.log.Error("creating an album: reading its ID's sidecar failed", "err", err)
+			internalError(w)
+			return
+		}
+	}
 	// An empty group's slug carries the day it was minted (sidecar-schema §2).
 	sl, err := s.mintSlug(ctx, &now, slug.PrecisionDay)
 	if err != nil {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only folders other apps may be given files from (ShareOut.kt). -->
+<paths>
+  <cache-path name="media" path="shared-out/media/" />
+  <cache-path name="file" path="shared-out/file/" />
+</paths>

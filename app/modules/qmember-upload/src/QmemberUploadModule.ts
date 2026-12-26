@@ -44,8 +44,33 @@ const fallback: QmemberUploadModuleType = {
   pointsPerMm: () => unavailable('pointsPerMm'),
   holdFeedback: () => unavailable('holdFeedback'),
   printHtml: () => unavailable('printHtml'),
+  newId: () => unavailable('newId'),
+  hasShared: () => unavailable('hasShared'),
+  takeShared: () => unavailable('takeShared'),
+  dropShared: () => unavailable('dropShared'),
+  leaveApp: () => unavailable('leaveApp'),
+  saveShareTargets: () => unavailable('saveShareTargets'),
+  loadShareTargets: () => unavailable('loadShareTargets'),
+  shareFiles: () => unavailable('shareFiles'),
+  cancelShare: () => unavailable('cancelShare'),
   resume: () => unavailable('resume'),
 };
+
+interface Emitter {
+  addListener(event: string, listener: (payload: never) => void): { remove(): void };
+}
+const emitter = native as unknown as Emitter | null;
+const nothing = { remove: () => undefined };
+
+/** Another app shared something while Qmember was running. */
+export function onShared(listener: () => void): { remove(): void } {
+  return emitter?.addListener('onShared', listener) ?? nothing;
+}
+
+/** Bytes fetched so far by shareFiles(). */
+export function onShareProgress(listener: (event: { bytes: number }) => void): { remove(): void } {
+  return emitter?.addListener('onShareProgress', listener as (payload: never) => void) ?? nothing;
+}
 
 const QmemberUpload: QmemberUploadModuleType = native ?? fallback;
 

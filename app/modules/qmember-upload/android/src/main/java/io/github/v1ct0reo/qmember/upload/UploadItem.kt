@@ -28,6 +28,8 @@ data class UploadItem(
   val updatedAt: String,
   /** Albums finalise puts the memory into (api.md §3.4 `groups`). */
   val groups: List<String> = emptyList(),
+  /** An album that may not exist yet: created with this ID before finalise (api.md §3.10 `id`). */
+  val newAlbum: NewAlbum? = null,
 ) {
   val isTerminal: Boolean get() = state == UPLOADED || state == FAILED || state == CANCELLED
 
@@ -53,6 +55,9 @@ data class UploadItem(
     const val F_REJECTED = "rejected"
   }
 }
+
+/** An album made on the phone, maybe while the server was out of reach (ADR 0026 §7). */
+data class NewAlbum(val id: String, val title: String)
 
 /** The queue's storage. SQLite on the phone (UploadDatabase), a map in the unit tests. */
 interface UploadStore {

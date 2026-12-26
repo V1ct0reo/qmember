@@ -20,6 +20,7 @@ import { similar } from '../model/find';
 import { isOnSheet, memoryTarget } from '../model/sheet';
 import { datePatch, dayText, decadeOf, whenOf } from '../model/time';
 import type { ScreenProps } from '../navigation';
+import { useShareOut } from '../share/ShareOut';
 import { useAppState } from '../state/AppState';
 import { useArchive } from '../state/useArchive';
 import { C, sans, serif, tintOf } from '../theme';
@@ -29,6 +30,7 @@ export function MemoryScreen({ route, navigation }: ScreenProps<'Memory'>) {
   const app = useAppState();
   const archive = useArchive();
   const { makeCode } = useLabelActions();
+  const { share, sheet } = useShareOut();
   const window = useWindowDimensions();
   const memory = archive.byId.get(route.params.memoryId);
   const [turned, setTurned] = useState(false);
@@ -91,6 +93,7 @@ export function MemoryScreen({ route, navigation }: ScreenProps<'Memory'>) {
     <View style={{ flex: 1, backgroundColor: t.wash }}>
       <TopBar ground={t.wash} onBack={() => navigation.goBack()}>
         {n > 0 && <IconButton name="sheet" label={`The sheet, ${n} ${n === 1 ? 'label' : 'labels'}`} badge={n} onPress={() => navigation.navigate('Sheet')} />}
+        {original && <IconButton name="share" label="Share with another app" onPress={() => share([memory])} />}
         <IconButton name="more" label="More" onPress={() => setOpen('more')} />
       </TopBar>
       <ScrollView ref={scroll} contentContainerStyle={{ paddingTop: 6, paddingBottom: 28 }}>
@@ -155,6 +158,7 @@ export function MemoryScreen({ route, navigation }: ScreenProps<'Memory'>) {
       {(open === 'title' || open === 'story') && <WordsSheet memory={memory} first={open} busy={busy} error={error} onClose={close} onDone={(v) => void write(v)} />}
       {open === 'date' && <DateSheet memory={memory} busy={busy} error={error} onClose={close} onUse={(d) => void write(datePatch(d))} />}
       {open === 'people' && <PeopleTagsSheet start={memory} busy={busy} error={error} onClose={close} onDone={(v) => void write(v)} />}
+      {sheet}
       {open === 'albums' && <AddToAlbumSheet memoryIds={[memory.id]} onClose={close} onDone={close} />}
       {open === 'more' && (
         <Sheet onClose={close}>

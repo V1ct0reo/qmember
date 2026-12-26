@@ -23,6 +23,8 @@ export type Feature = Extensible<
   | 'posters'
   | 'shelves'
   | 'labels'
+  // ADR 0026:
+  | 'album_ids'
   | 'qr'
   | 'shares'
   | 'app_updates'
@@ -179,6 +181,8 @@ export interface NewAlbum {
   description?: string;
   shelf?: boolean;
   source_id?: string;
+  /** Feature `album_ids`: a ULID made by the app, which makes the call repeatable. */
+  id?: string;
 }
 
 export interface AlbumPatch {

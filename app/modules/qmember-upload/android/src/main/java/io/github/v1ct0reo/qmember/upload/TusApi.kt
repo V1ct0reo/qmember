@@ -180,6 +180,25 @@ class TusApi(
     }
   }
 
+  /**
+   * POST /api/v1/groups with our own ID (feature `album_ids`). 201: made; 200: it was there
+   * already, so sending it again for every file of a share is fine.
+   */
+  fun createAlbum(id: String, title: String) {
+    val conn = open("$origin/api/v1/groups", "POST")
+    try {
+      val bytes = JSONObject().put("id", id).put("title", title).toString().toByteArray(Charsets.UTF_8)
+      conn.setRequestProperty("Content-Type", "application/json")
+      conn.doOutput = true
+      conn.setFixedLengthStreamingMode(bytes.size)
+      conn.outputStream.use { it.write(bytes) }
+      val status = conn.responseCode
+      if (status != 200 && status != 201) throw errorOf(conn, status)
+    } finally {
+      conn.disconnect()
+    }
+  }
+
   /** POST /api/v1/memories. 200 and 201 both mean "the archive has these bytes". */
   fun finalise(uploadId: String, sha256: String, title: String?, note: String?, groups: List<String> = emptyList()): Finalised {
     val conn = open("$origin/api/v1/memories", "POST", finaliseTimeoutMs)

@@ -62,7 +62,10 @@ object UploadRunner {
     try {
       val notifier = Notifier(context)
       while (true) {
-        val result = engine(context).run(ConfigStore(context).load(), stopped) { notifier.progress() }
+        val result = engine(context).run(ConfigStore(context).load(), stopped) {
+          if (it.state == UploadItem.UPLOADED) SharedIn.release(context, it.fileUri)
+          notifier.progress()
+        }
         synchronized(lock) {
           if (!again || result == UploadEngine.Result.STOPPED || result == UploadEngine.Result.UNAUTHORIZED) {
             running = false

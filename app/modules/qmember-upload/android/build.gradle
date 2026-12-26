@@ -1,19 +1,19 @@
 // Local Expo module (autolinked from app/modules/). It compiles only as part of the generated
 // Android project (`npx expo prebuild`, then Gradle). Unit tests:
-// `./gradlew :qmember-upload:testReleaseUnitTest` from app/android.
+// `./gradlew :qmember-upload:testDebugUnitTest` from app/android.
 plugins {
   id 'com.android.library'
   id 'expo-module-gradle-plugin'
 }
 
 group = 'io.github.v1ct0reo.qmember.upload'
-version = '0.3.0'
+version = '0.4.0'
 
 android {
   namespace "io.github.v1ct0reo.qmember.upload"
   defaultConfig {
-    versionCode 3
-    versionName "0.3.0"
+    versionCode 4
+    versionName "0.4.0"
   }
   lintOptions {
     abortOnError false

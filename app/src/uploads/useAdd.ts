@@ -13,8 +13,14 @@ async function askForNotifications() {
   }
 }
 
+export interface EnqueueOptions {
+  /** Made on the phone; the upload module creates it on the server first (ADR 0026 §7). */
+  newAlbum?: { id: string; title: string };
+  title?: string;
+}
+
 /** Queues the files and returns their queue IDs. They wait for Wi-Fi (ADR 0016). */
-export async function enqueue(files: PickedFile[], albumId?: string): Promise<string[]> {
+export async function enqueue(files: PickedFile[], albumId?: string, options: EnqueueOptions = {}): Promise<string[]> {
   await askForNotifications();
   const ids: string[] = [];
   for (const file of files) {
@@ -24,6 +30,7 @@ export async function enqueue(files: PickedFile[], albumId?: string): Promise<st
       recordedAtPrecision: file.suggestedRecordedAt ? 'exact' : 'unknown',
       filename: filenameOf(file),
       ...(albumId ? { groups: [albumId] } : {}),
+      ...options,
     });
     ids.push(status.id);
   }

@@ -69,6 +69,46 @@ export interface EnqueueUploadRequest {
   allowMetered?: boolean;
   /** Album IDs, sent with finalise as `groups` (api.md §3.4). At most 20. */
   groups?: string[];
+  /**
+   * An album made on the phone (feature `album_ids`): the module creates it with this ID before
+   * finalise, so it also works while the server is out of reach. Several uploads may name the
+   * same one.
+   */
+  newAlbum?: { id: string; title: string };
+}
+
+/** What another app shared into Qmember (ADR 0026 §7). */
+export interface SharedContent {
+  /** Readable until they are uploaded or dropped, also after a restart. */
+  files: PickedFile[];
+  /** What the other app calls it. */
+  subject: string | null;
+  /** Shared words without a file; they are also in `files`, as a text file. */
+  text: string | null;
+  /** How many files the other app offered but could not be read. */
+  unreadable: number;
+  /** The phone had no room for a copy; `files` holds what fitted. */
+  noSpace: boolean;
+}
+
+/** One original to hand to another app (ADR 0026 §8). */
+export interface ShareFileItem {
+  /** The viewer address of the original, checked by the app's URL rules. */
+  url: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** The bytes are checked against it. */
+  sha256: string;
+}
+
+export interface ShareFilesRequest {
+  items: ShareFileItem[];
+  /**
+   * `true`: as plain files, so that messengers don't re-encode photos and drop their date and
+   * place. `false`: as what they are.
+   */
+  asFile: boolean;
 }
 
 export interface PrintHtmlRequest {
@@ -188,6 +228,22 @@ export interface QmemberUploadModuleType {
   holdFeedback(): Promise<void>;
   /** Android's print dialog. Resolves once it is closed. */
   printHtml(request: PrintHtmlRequest): Promise<PrintResult>;
+  /** A new ULID. */
+  newId(): Promise<string>;
+  /** Whether another app has shared something that takeShared() hasn't given out yet. */
+  hasShared(): Promise<boolean>;
+  /** What was shared, once; then `null`. Can take a while: some files have to be copied. */
+  takeShared(): Promise<SharedContent | null>;
+  /** The share isn't wanted: deletes the copies of these URIs. */
+  dropShared(uris: string[]): Promise<void>;
+  /** Puts Qmember behind the app one came from. */
+  leaveApp(): Promise<void>;
+  /** A small note for the share screen, for when the server is out of reach. `null` removes it. */
+  saveShareTargets(json: string | null): Promise<void>;
+  loadShareTargets(): Promise<string | null>;
+  /** Fetches the originals and opens Android's share menu. `false`: cancelled before that. */
+  shareFiles(request: ShareFilesRequest): Promise<boolean>;
+  cancelShare(): Promise<void>;
   /** Asks the module to run the queue now (on app start; while visible on Android 14+). */
   resume(): Promise<void>;
 }

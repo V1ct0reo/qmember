@@ -20,11 +20,13 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The native upload module (ADR 0021). The TypeScript interface is
@@ -38,6 +40,7 @@ import java.util.UUID
  *   the local copy outlives the app's cache.
  * - The queue: UploadDatabase; the transfer: UploadEngine, run by UploadJobService (Android
  *   14+) or UploadWorker (Android 10 to 13).
+ * - Sharing: takes what other apps share (SharedIn) and hands originals to them (ShareOut).
  * - Never logs a token, slug, pairing code or hostname.
  */
 class QmemberUploadModule : Module() {
@@ -45,6 +48,8 @@ class QmemberUploadModule : Module() {
   private var pendingMany = false
   private var recordingUri: Uri? = null
   private var recordingStartedMs: Long = 0
+  @Volatile private var incoming: Intent? = null
+  @Volatile private var sharing: AtomicBoolean? = null
 
   private val context: Context
     get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "No Android context", null)
@@ -52,9 +57,25 @@ class QmemberUploadModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("QmemberUpload")
 
+    Events(EVENT_SHARED, EVENT_SHARE_PROGRESS)
+
+    // Shared into the running app. JS then asks for it with takeShared().
+    OnNewIntent { intent ->
+      if (SharedIn.isShare(intent)) {
+        incoming = intent
+        sendEvent(EVENT_SHARED, emptyMap<String, Any?>())
+      }
+    }
+
     OnCreate {
       // A queue left over from a killed process continues as soon as the app is opened.
-      appContext.reactContext?.let { ctx -> Thread { UploadRunner.kick(ctx) }.start() }
+      appContext.reactContext?.let { ctx ->
+        Thread {
+          UploadRunner.kick(ctx)
+          SharedIn.sweep(ctx, UploadDatabase.get(ctx).all().filter { it.state != UploadItem.UPLOADED && it.state != UploadItem.CANCELLED }.map { it.fileUri }.toSet())
+          ShareOut(ShareOut.root(ctx)).sweep()
+        }.start()
+      }
     }
 
     AsyncFunction("configure") { config: UploadServerConfig?, promise: Promise ->
@@ -171,6 +192,7 @@ class QmemberUploadModule : Module() {
         createdAt = now,
         updatedAt = now,
         groups = request.groups.take(20),
+        newAlbum = request.newAlbum?.takeIf { it.id.isNotEmpty() && it.title.isNotBlank() }?.let { NewAlbum(it.id, it.title.trim().take(200)) },
       )
       UploadDatabase.get(ctx).insert(item)
       UploadRunner.kick(ctx)
@@ -191,6 +213,7 @@ class QmemberUploadModule : Module() {
       val item = db.get(id) ?: return@AsyncFunction promise.resolve(null)
       if (item.isTerminal) return@AsyncFunction promise.resolve(null)
       db.update(item.copy(state = UploadItem.CANCELLED, waitingReason = null))
+      SharedIn.release(ctx, item.fileUri)
       val url = item.uploadUrl
       val config = ConfigStore(ctx).load()
       if (url != null && config != null) {
@@ -225,7 +248,92 @@ class QmemberUploadModule : Module() {
 
     AsyncFunction("removeUpload") { id: String, promise: Promise ->
       val db = UploadDatabase.get(context)
-      db.get(id)?.takeIf { it.isTerminal }?.let { db.delete(it.id) }
+      db.get(id)?.takeIf { it.isTerminal }?.let {
+        db.delete(it.id)
+        SharedIn.release(context, it.fileUri)
+      }
+      promise.resolve(null)
+    }
+
+    AsyncFunction("newId") { promise: Promise -> promise.resolve(Ulid.new()) }
+
+    // Whether something waits for takeShared().
+    AsyncFunction("hasShared") { promise: Promise ->
+      val intent = appContext.currentActivity?.intent
+      promise.resolve(incoming != null || (SharedIn.isShare(intent) && intent?.getBooleanExtra(TAKEN, false) == false))
+    }
+
+    // What another app shared, once; null when nothing (more) was. Copies what wouldn't stay
+    // readable, which can take a while for a long video.
+    AsyncFunction("takeShared") { promise: Promise ->
+      val ctx = context
+      val activity = appContext.currentActivity
+      val intent = incoming ?: activity?.intent?.takeIf { SharedIn.isShare(it) && !it.getBooleanExtra(TAKEN, false) }
+      incoming = null
+      if (intent == null) return@AsyncFunction promise.resolve(null)
+      // The activity keeps its intent: the same one must not come up again after a reload.
+      intent.putExtra(TAKEN, true)
+      activity?.intent?.takeIf { SharedIn.isShare(it) }?.putExtra(TAKEN, true)
+      Thread {
+        val content = SharedIn.contentOf(intent, ctx.packageName)
+        val files = ArrayList<Map<String, Any?>>()
+        var unreadable = 0
+        var noSpace = false
+        for (uri in content.uris) {
+          try {
+            val about = describe(ctx, uri, null)
+            files += about + ("uri" to SharedIn.keep(ctx, uri, (about["sizeBytes"] as? Double)?.toLong()).toString())
+          } catch (_: SharedIn.NoSpaceException) {
+            noSpace = true
+            break
+          } catch (_: Exception) {
+            unreadable += 1
+          }
+        }
+        if (content.uris.isEmpty() && content.text != null) {
+          try {
+            files += mapOf(
+              "uri" to SharedIn.keepText(ctx, content.text).toString(),
+              "displayName" to "Shared text.txt",
+              "sizeBytes" to content.text.toByteArray(Charsets.UTF_8).size.toDouble(),
+              "mimeType" to "text/plain",
+              "suggestedRecordedAt" to Time.now(),
+            )
+          } catch (_: Exception) {
+            unreadable += 1
+          }
+        }
+        promise.resolve(mapOf("files" to files, "subject" to content.subject, "text" to content.text.takeIf { content.uris.isEmpty() }, "unreadable" to unreadable, "noSpace" to noSpace))
+      }.start()
+    }
+
+    // The share isn't wanted: our copies go.
+    AsyncFunction("dropShared") { uris: List<String>, promise: Promise ->
+      val ctx = context
+      val inUse = UploadDatabase.get(ctx).all().filter { !it.isTerminal }.map { it.fileUri }.toSet()
+      uris.filter { it !in inUse }.forEach { SharedIn.release(ctx, it) }
+      promise.resolve(null)
+    }
+
+    // Back to the app the share came from.
+    AsyncFunction("leaveApp") { promise: Promise ->
+      val activity = appContext.currentActivity
+      activity?.runOnUiThread { activity.moveTaskToBack(true) }
+      promise.resolve(null)
+    }
+
+    // A few words the share screen needs before the server has answered (the albums' names).
+    AsyncFunction("saveShareTargets") { json: String?, promise: Promise ->
+      context.getSharedPreferences("qmember-share", Context.MODE_PRIVATE).edit().apply { if (json == null) remove("targets") else putString("targets", json) }.apply()
+      promise.resolve(null)
+    }
+    AsyncFunction("loadShareTargets") { promise: Promise ->
+      promise.resolve(context.getSharedPreferences("qmember-share", Context.MODE_PRIVATE).getString("targets", null))
+    }
+
+    AsyncFunction("shareFiles") { request: ShareFilesRequest, promise: Promise -> shareOut(request, promise) }
+    AsyncFunction("cancelShare") { promise: Promise ->
+      sharing?.set(true)
       promise.resolve(null)
     }
 
@@ -285,6 +393,57 @@ class QmemberUploadModule : Module() {
         }
       }
     }
+  }
+
+  /** Fetches the originals and opens Android's share menu. One at a time. */
+  private fun shareOut(request: ShareFilesRequest, promise: Promise) {
+    val ctx = context
+    val activity = appContext.currentActivity ?: return promise.reject(CodedException("ERR_NO_ACTIVITY", "No activity", null))
+    val items = request.items.map { ShareItem(it.url, it.name, it.mimeType, it.sizeBytes.toLong(), it.sha256) }
+    if (items.isEmpty()) return promise.resolve(false)
+    val stop = AtomicBoolean(false)
+    synchronized(this) {
+      if (sharing != null) return promise.reject(CodedException("ERR_BUSY", "Something is already being shared", null))
+      sharing = stop
+    }
+    Thread {
+      var last = 0L
+      try {
+        val files = ShareOut(ShareOut.root(ctx)).fetch(items, request.asFile, { got ->
+          val now = System.currentTimeMillis()
+          if (now - last >= 200) {
+            last = now
+            sendEvent(EVENT_SHARE_PROGRESS, mapOf("bytes" to got.toDouble()))
+          }
+        }, stop::get)
+        val chooser = ShareOut.intent(ctx, files, items.map { it.mimeType }, request.asFile)
+        // Not into Qmember itself.
+        chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(activity.componentName))
+        activity.runOnUiThread {
+          try {
+            activity.startActivity(chooser)
+            promise.resolve(true)
+          } catch (e: Exception) {
+            promise.reject(CodedException("ERR_SHARE", "The share menu did not open", e))
+          }
+        }
+      } catch (_: ShareOut.CancelledException) {
+        promise.resolve(false)
+      } catch (e: Exception) {
+        val code = when (e) {
+          is ShareOut.NoSpaceException -> "ERR_NO_SPACE"
+          is ShareOut.NotAllowedException -> "ERR_ADDRESS"
+          is ShareOut.DamagedException -> "ERR_DAMAGED"
+          is ShareOut.HttpException -> "ERR_GONE"
+          is IOException -> "ERR_UNREACHABLE"
+          else -> "ERR_SHARE"
+        }
+        // Without the cause: its message could hold the address, which has the slug in it.
+        promise.reject(CodedException(code, "The originals could not be fetched", null))
+      } finally {
+        synchronized(this) { sharing = null }
+      }
+    }.start()
   }
 
   private fun pick(kind: String, max: Int, promise: Promise) {
@@ -467,6 +626,9 @@ class QmemberUploadModule : Module() {
   companion object {
     private const val REQ_PICK = 0x5155
     private const val REQ_RECORD = 0x5156
+    private const val EVENT_SHARED = "onShared"
+    private const val EVENT_SHARE_PROGRESS = "onShareProgress"
+    private const val TAKEN = "io.github.v1ct0reo.qmember.TAKEN"
 
     /** The document picker's types (ADR 0024): PDF, plain text, OpenDocument, Office Open XML. */
     private val DOCUMENT_TYPES = arrayOf(
@@ -499,6 +661,27 @@ class EnqueueUploadRequest : Record {
   @Field val note: String? = null
   @Field val allowMetered: Boolean = false
   @Field val groups: List<String> = emptyList()
+  @Field val newAlbum: NewAlbumRequest? = null
+}
+
+/** Mirrors `EnqueueUploadRequest.newAlbum`. */
+class NewAlbumRequest : Record {
+  @Field val id: String = ""
+  @Field val title: String = ""
+}
+
+/** Mirrors `ShareFilesRequest` in QmemberUpload.types.ts. */
+class ShareFilesRequest : Record {
+  @Field val items: List<ShareFileItem> = emptyList()
+  @Field val asFile: Boolean = false
+}
+
+class ShareFileItem : Record {
+  @Field val url: String = ""
+  @Field val name: String = ""
+  @Field val mimeType: String = ""
+  @Field val sizeBytes: Double = 0.0
+  @Field val sha256: String = ""
 }
 
 /** Mirrors `PrintHtmlRequest` in QmemberUpload.types.ts. */

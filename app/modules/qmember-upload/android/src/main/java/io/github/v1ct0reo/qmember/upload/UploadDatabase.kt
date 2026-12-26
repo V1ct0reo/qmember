@@ -12,7 +12,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * run while JS isn't running. No token: that lives in ConfigStore.
  */
 class UploadDatabase private constructor(context: Context) :
-  SQLiteOpenHelper(context.applicationContext, "qmember-upload.db", null, 2), UploadStore {
+  SQLiteOpenHelper(context.applicationContext, "qmember-upload.db", null, 3), UploadStore {
 
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL(
@@ -37,7 +37,9 @@ class UploadDatabase private constructor(context: Context) :
         hash_mismatches INTEGER NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        album_ids TEXT NOT NULL DEFAULT ''
+        album_ids TEXT NOT NULL DEFAULT '',
+        new_album_id TEXT,
+        new_album_title TEXT
       )
       """.trimIndent(),
     )
@@ -46,6 +48,10 @@ class UploadDatabase private constructor(context: Context) :
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
     // Migrates forward, never drops the queue.
     if (oldVersion < 2) db.execSQL("ALTER TABLE uploads ADD COLUMN album_ids TEXT NOT NULL DEFAULT ''")
+    if (oldVersion < 3) {
+      db.execSQL("ALTER TABLE uploads ADD COLUMN new_album_id TEXT")
+      db.execSQL("ALTER TABLE uploads ADD COLUMN new_album_title TEXT")
+    }
   }
 
   private fun values(item: UploadItem) = ContentValues().apply {
@@ -70,6 +76,8 @@ class UploadDatabase private constructor(context: Context) :
     put("updated_at", item.updatedAt)
     // ULIDs hold no space.
     put("album_ids", item.groups.joinToString(" "))
+    put("new_album_id", item.newAlbum?.id)
+    put("new_album_title", item.newAlbum?.title)
   }
 
   private fun Cursor.str(name: String): String? = getColumnIndexOrThrow(name).let { if (isNull(it)) null else getString(it) }
@@ -96,6 +104,7 @@ class UploadDatabase private constructor(context: Context) :
     createdAt = c.str("created_at")!!,
     updatedAt = c.str("updated_at")!!,
     groups = c.str("album_ids").orEmpty().split(' ').filter { it.isNotEmpty() },
+    newAlbum = c.str("new_album_id")?.let { NewAlbum(it, c.str("new_album_title").orEmpty()) },
   )
 
   @Synchronized
