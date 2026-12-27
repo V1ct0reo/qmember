@@ -41,7 +41,8 @@ class Model:
         """What results are recorded under: other weights are another version."""
         if self.ollama:
             return self.ollama
-        return "+".join(s.revision[:8] for s in self.sources)
+        steps = [_FACE_STEPS] if self.task == FACES else []
+        return "+".join([s.revision[:8] for s in self.sources] + steps)
 
 
 _CLIP_FILES = (
@@ -50,6 +51,9 @@ _CLIP_FILES = (
     "onnx/text_model_fp16.onnx",
 )
 _SIGLIP = {"mean": 0.5, "std": 0.5, "context": 64, "pad": 0, "crop": False, "lower": True}
+
+#: Counts up when faces are found or cut out in another way, so that servers look again.
+_FACE_STEPS = "2"
 
 _YUNET = Source(
     "yunet", "opencv/face_detection_yunet", "3cc26e7f1014a5ee5d74a42acee58bafc9d0a310",

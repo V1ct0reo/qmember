@@ -106,6 +106,21 @@ def test_areas():
     assert len(faces.areas(1600, 1000, False)) == 1
 
 
+def test_a_face_at_a_quarters_edge_counts_once():
+    size = (1000, 1000)
+    # What the detector said about one face at (570..630, 370..460): halves in three quarters, all of it in one.
+    said = {
+        (0, 0, 600, 600): [(570, 370, 31, 90, 0.95)],
+        (0, 400, 600, 1000): [(570, 400, 30, 60, 0.75)],
+        (400, 400, 1000, 1000): [(572, 401, 56, 60, 0.78)],
+        (400, 0, 1000, 600): [(570, 370, 60, 90, 0.9)],
+        (0, 0, 1000, 1000): [(0, 900, 100, 100, 0.8)],  # at the picture's own edge: stays
+    }
+    kept = [b for area, boxes in said.items() for b in boxes if not faces.cut_off(np.array(b[:4], float), area, *size)]
+    assert kept == [(570, 370, 60, 90, 0.9), (0, 900, 100, 100, 0.8)]
+    assert set(said) == set(faces.areas(*size, True))
+
+
 def test_grouping_score():
     v = np.eye(8)[[0, 0, 0, 1, 1, 1, 2]].astype(float)
     who = np.array([0, 0, 0, 1, 1, 1, 2])

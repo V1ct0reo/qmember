@@ -100,6 +100,17 @@ def areas(width: int, height: int, detail: bool) -> list[tuple[int, int, int, in
     return whole + [(x, y, x + w, y + h) for y in (0, height - h) for x in (0, width - w)]
 
 
+def cut_off(box: np.ndarray, area: tuple[int, int, int, int], width: int, height: int) -> bool:
+    """Whether a box found in a quarter ends at an edge that isn't the picture's own. That is part of a
+    face; another quarter, or the whole picture, shows all of it."""
+    left, top, right, bottom = area
+    near = 0.01 * max(right - left, bottom - top)
+    return bool(
+        (left > 0 and box[0] <= left + near) or (top > 0 and box[1] <= top + near)
+        or (right < width and box[0] + box[2] >= right - near) or (bottom < height and box[1] + box[3] >= bottom - near)
+    )
+
+
 def similarity(points: np.ndarray) -> np.ndarray:
     """The turn, scale and shift that puts the five points on TEMPLATE (Umeyama), 2 x 3."""
     src, dst = points - points.mean(0), TEMPLATE - TEMPLATE.mean(0)
@@ -129,7 +140,7 @@ def find(rt: Runtime, m: Model, im: Image.Image, device: str, min_score: float =
         start = time.perf_counter()
         found: list[Face] = []
         for area in areas(im.width, im.height, detail):
-            found += _look(detector, im, area, min_score)
+            found += [f for f in _look(detector, im, area, min_score) if not cut_off(f.box, area, im.width, im.height)]
         faces = [f for f in best(found) if min(f.box[2], f.box[3]) >= min_side]
         name = recogniser.get_inputs()[0].name
         for f in faces:
