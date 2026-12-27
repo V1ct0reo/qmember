@@ -32,6 +32,13 @@ until then.
 The service has no password. It refuses to listen on a public or wildcard address; between two
 machines, use the overlay network (NetBird). It writes no picture, no search and no name into its log.
 
+Start Ollama with these, or a large model gets slower with every title:
+
+```sh
+export LLAMA_ARG_CACHE_RAM=0 LLAMA_ARG_CTX_CHECKPOINTS=0   # don't keep old prompts, up to 8 GB of them
+export OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1
+```
+
 ## Models
 
 `python -m qmember_ai list` shows them all; `qmember_ai/models.py` has their sources, pinned

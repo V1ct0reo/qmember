@@ -108,17 +108,30 @@ def test_areas():
 
 def test_a_face_at_a_quarters_edge_counts_once():
     size = (1000, 1000)
-    # What the detector said about one face at (570..630, 370..460): halves in three quarters, all of it in one.
+    # What the detector said about one face at (570..630, 370..460): parts in three quarters, all of it in one.
     said = {
-        (0, 0, 600, 600): [(570, 370, 31, 90, 0.95)],
-        (0, 400, 600, 1000): [(570, 400, 30, 60, 0.75)],
-        (400, 400, 1000, 1000): [(572, 401, 56, 60, 0.78)],
-        (400, 0, 1000, 600): [(570, 370, 60, 90, 0.9)],
-        (0, 0, 1000, 1000): [(0, 900, 100, 100, 0.8)],  # at the picture's own edge: stays
+        (0, 0, 600, 600): (570, 370, 31, 90, 0.95),
+        (0, 400, 600, 1000): (570, 400, 30, 60, 0.75),
+        (400, 400, 1000, 1000): (572, 401, 56, 60, 0.78),
+        (400, 0, 1000, 600): (570, 370, 60, 90, 0.9),
+        (0, 0, 1000, 1000): (0, 900, 100, 100, 0.8),  # at the picture's own edge: whole
     }
-    kept = [b for area, boxes in said.items() for b in boxes if not faces.cut_off(np.array(b[:4], float), area, *size)]
-    assert kept == [(570, 370, 60, 90, 0.9), (0, 900, 100, 100, 0.8)]
     assert set(said) == set(faces.areas(*size, True))
+
+    def kept(areas):
+        found = []
+        for area in areas:
+            *box, score = said[area]
+            box = np.array(box, float)
+            found.append(faces.Face(box, np.zeros((5, 2)), score, cut=faces.cut_off(box, area, *size)))
+        return sorted(f.score for f in faces.best(found))
+
+    assert kept(said) == [0.8, 0.9]
+    # Nobody saw all of it: a part is better than nothing.
+    assert kept([(0, 0, 600, 600)]) == [0.95]
+    # Nearly all of a face, seen larger and more surely in a quarter, stays before the whole one.
+    said = {(0, 0, 600, 600): (300, 300, 300, 290, 0.9), (0, 0, 1000, 1000): (300, 300, 320, 300, 0.8)}
+    assert kept(said) == [0.9]
 
 
 def test_grouping_score():
