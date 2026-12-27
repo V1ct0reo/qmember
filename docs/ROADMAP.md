@@ -212,7 +212,8 @@ as the owner.
 ## The photo library (ADR 0026)
 
 Runs next to M2 and M3, in the six steps of ADR 0026 "Order of work". Step 1, sharing in and out,
-is built (2026-12-26). **Gate:** the library is nobody's only copy, and nothing is deleted from a
+is built (2026-12-26). First versions of step 5 (search by meaning, faces) and of step 6 (titles) are built
+ahead of the library, for memories (2026-12-27, ADR 0027). **Gate:** the library is nobody's only copy, and nothing is deleted from a
 phone, before M3's offsite backups work.
 
 ---

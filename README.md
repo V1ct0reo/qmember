@@ -140,6 +140,7 @@ Qmember/
 │   │   ├── index/               # SQLite rebuildable index + INDEX.csv writer
 │   │   ├── dataroot/            # data-root layout, config.toml, atomic writes, free-space guard (ADR 0022)
 │   │   ├── viewer/              # viewer plane: /, /c, /m/{slug} pages and bytes, headers, redacted access log
+│   │   ├── ai/                  # client and store of the processing service, faces in groups, names (ADR 0027)
 │   │   ├── admin/               # admin plane: /api/v1 (health so far), fail-closed bind; later session, pairing
 │   │   ├── ulid/, version/, testmedia/  # memory IDs, build info, test clips via ffmpeg
 │   │   ├── labels/              # (later) print ledger + check-printed (ADR 0014)
@@ -155,6 +156,7 @@ Qmember/
 │   ├── src/screens/              # one file per screen or tab
 │   ├── modules/qmember-upload/   # local Expo module: TS interface + Kotlin stubs so far
 │   └── scripts/                  # check-permissions.mjs, check-dependencies.mjs (ADR 0021 CI checks)
+├── ai/                           # optional processing service (Python): search by meaning, faces, drafted titles (ADR 0027)
 ├── deploy/                       # (later) authoritative source for on-box config (installed by bootstrap.sh)
 │   ├── bootstrap.sh               # idempotent provisioning: packages, uid 2000, btrfs, units, timers
 │   ├── update.sh                  # manual update ritual (ADR 0012)

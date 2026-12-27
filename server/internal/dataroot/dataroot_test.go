@@ -194,3 +194,18 @@ func TestConfigInviteKeys(t *testing.T) {
 		}
 	}
 }
+
+// The processing service gets the family's pictures: only an address nobody
+// else can answer at is accepted.
+func TestAIURL(t *testing.T) {
+	for _, ok := range []string{"", "http://127.0.0.1:8795", "http://[::1]:8795", "http://192.168.1.5:8795", "http://100.64.0.10:8795", "https://10.0.0.2:443"} {
+		if _, err := ParseConfig([]byte("ai_url = \"" + ok + "\"\n")); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"http://8.8.8.8:8795", "http://example.invalid:8795", "http://localhost:8795", "http://127.0.0.1", "http://127.0.0.1:8795/x", "ftp://127.0.0.1:1", "http://a:b@127.0.0.1:8795", "http://0.0.0.0:8795"} {
+		if _, err := ParseConfig([]byte("ai_url = \"" + bad + "\"\n")); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

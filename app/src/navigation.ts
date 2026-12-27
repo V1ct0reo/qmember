@@ -31,6 +31,11 @@ export type RootStackParamList = {
   Printed: { printId: string };
   Prints: undefined;
   Server: undefined;
+  /** What the server recognises (feature `ai`): switches and models. */
+  Ai: undefined;
+  /** `memoryId`: opens with this memory's titles. */
+  AiCompare: { memoryId?: string } | undefined;
+  People: undefined;
   Pair: undefined;
   /** Something another app shared. `at` tells one share from the next. */
   Share: { share: number };

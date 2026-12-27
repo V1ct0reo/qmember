@@ -25,6 +25,8 @@ export type Feature = Extensible<
   | 'labels'
   // ADR 0026:
   | 'album_ids'
+  // ADR 0027:
+  | 'ai'
   | 'qr'
   | 'shares'
   | 'app_updates'
@@ -64,6 +66,10 @@ export type ErrorCode = Extensible<
   | 'conflict'
   | 'not_backed_up'
   | 'unsafe_label'
+  | 'task_off'
+  | 'no_picture'
+  | 'processing_unavailable'
+  | 'processing_failed'
 >;
 
 /** §3.4, `details.reason` of `unsupported_media`. */
@@ -335,6 +341,8 @@ export interface Memory {
   content_type: string;
   /** May be `""`. */
   title: string;
+  /** The title began as a model's draft that somebody accepted (§3.17). */
+  title_origin?: { model: string; at: string; changed?: boolean };
   note?: string;
   /** `null` exactly when the precision is `unknown`. */
   recorded_at: string | null;
@@ -377,4 +385,137 @@ export interface FinaliseResponse {
 export interface MemoryList {
   count: number;
   memories: Memory[];
+}
+
+/* ---------- §3.17: processing (feature `ai`) ---------- */
+
+export type AiTask = 'embed' | 'faces' | 'describe';
+
+export interface AiTaskSettings {
+  on: boolean;
+  model: string;
+  /** Models that look at everything as well, to be compared. */
+  compare: string[];
+}
+
+export interface AiSettings {
+  embed: AiTaskSettings;
+  faces: AiTaskSettings;
+  describe: AiTaskSettings;
+  /** What titles are drafted in. */
+  language: Extensible<'en' | 'de'>;
+}
+
+/** The benchmark that came with the service. Everything is optional: show what is there. */
+export interface AiMeasured {
+  /** Milliseconds per picture on the graphics card and without one. */
+  gpu_ms?: number;
+  cpu_ms?: number;
+  /** Video memory in use while it runs, in megabytes. */
+  vram_mb?: number;
+  /** The part of the model that fitted on the card, 0 to 1. */
+  on_gpu?: number;
+  /** How often the right one of 1,000 pictures came first, 0 to 1. */
+  found_en?: number;
+  found_de?: number;
+  /** Faces: the share put with the right person, and the share of pairs in a group that belong together. */
+  recall?: number;
+  precision?: number;
+}
+
+export interface AiModel {
+  id: string;
+  task: Extensible<AiTask>;
+  name: string;
+  licence: string;
+  needs_gb: number;
+  note: string;
+  version: string;
+  installed: boolean;
+  measured?: AiMeasured;
+  done: number;
+  failed: number;
+  median_ms: number;
+  drafts: number;
+  picked: number;
+}
+
+export interface AiStatus {
+  reachable: boolean;
+  gpu: { name: string; total_mb: number; used_mb: number } | null;
+  measured_on?: string;
+  settings: AiSettings;
+  may_change: boolean;
+  my_faces: boolean;
+  pictures: number;
+  face_pictures: number;
+  waiting_drafts: number;
+  models: AiModel[];
+}
+
+export interface AiHits {
+  model: string;
+  searched: number;
+  /** The mean score of all: about that of a picture that has nothing to do with the words. */
+  mean?: number;
+  encode_ms: number;
+  search_ms: number;
+  results: { memory_id: string; score: number }[];
+}
+
+/** x, y, width and height, in parts of the still picture. */
+export type FaceBox = [number, number, number, number];
+
+export interface AiFace {
+  id: string;
+  memory_id: string;
+  box: FaceBox;
+  score: number;
+}
+
+export interface AiGroup {
+  person: { id: string; name: string } | null;
+  faces: AiFace[];
+}
+
+export interface AiPeople {
+  model: string;
+  max_distance: number;
+  min_faces: number;
+  faces: number;
+  pictures: number;
+  unsure: number;
+  conflicts: number;
+  groups: AiGroup[];
+}
+
+export type DraftState = Extensible<'waiting' | 'running' | 'open' | 'accepted' | 'changed' | 'dismissed' | 'failed'>;
+
+export interface Draft {
+  id: string;
+  memory_id: string;
+  model: string;
+  state: DraftState;
+  language: string;
+  longest: number;
+  facts_used: boolean;
+  asked_at: string;
+  title?: string;
+  description?: string;
+  tags?: string[];
+  device?: string;
+  ms?: number;
+  load_ms?: number;
+  memory_mb?: number;
+  on_gpu?: number;
+  error?: string;
+}
+
+export interface DraftRequest {
+  models?: string[];
+  language?: string;
+  longest?: number;
+  temperature?: number;
+  facts?: boolean;
+  device?: 'cpu' | 'cuda';
 }

@@ -181,7 +181,8 @@ func dateFields(rawAt, rawPrecision, rawLabel json.RawMessage) (*memoryDate, *fi
 // is not touched here.
 func (e memoryEdit) apply(m *sidecar.Memory, by string) (changed bool) {
 	if e.title != nil && *e.title != m.Title {
-		m.Title, changed = *e.title, true
+		// Written by hand now, whoever drafted it before (ADR 0027).
+		m.Title, m.TitleOrigin, changed = *e.title, nil, true
 	}
 	if e.note != nil && *e.note != m.Note {
 		// The story carries its writer's name, set here and never taken

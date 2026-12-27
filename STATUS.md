@@ -1,5 +1,44 @@
 # Qmember — Status
 
+## 2026-12-27 — Search by meaning, faces, drafted titles, and comparing models (ADR 0027, app 0.5.0)
+
+**Owner direction:** a first version of ADR 0026's processing on the machine at hand (RTX 3060 Laptop,
+6 GB), with models that would also run on an RTX 3050, and a way to compare models and settings in the
+app, to see what better hardware is worth.
+
+**The service** (`ai/`, new): a small Python program with ONNX Runtime for search and faces, and Ollama
+for titles. Optional, stateless, private addresses only. Models are pinned and all freely licensed.
+
+**Server:** `ai_url` in the config switches the feature on (`ai`, api.md §3.17). A background worker, the
+results per model in SQLite (migration 0005), search over the vectors in memory, faces in groups, names as
+files (`people/<ULID>/person.json`), drafts with their verdicts, `title_origin` in the sidecar. Everything is
+off at first; faces also need each member's own yes.
+
+**App:**
+- Search has a second way, "By what is in the picture"; it stops where pictures no longer fit.
+- "People": faces in groups, to name. The name goes onto the backs of the memories.
+- "Propose a title" where one writes the title.
+- "What the server recognises" (from "You and your server"): switches, models, progress.
+- "Compare models": the same search, titles, faces and speed, side by side; titles also without the graphics
+  card, with other picture sizes, and with the model's name hidden.
+
+**Measured** (ADR 0027 §6): search and faces are as good with the smallest models and hardly need a graphics card.
+Titles are four to ten times faster with one, and get better with the model's size: 9B on a card with 8 GB, or Gemma 4 26B
+on 6 GB with 15 GB of free ordinary memory.
+
+**Checked:** server tests (new ones for visibility, consent, names, drafts and a service that is off),
+the contract test, Jest (473), the service's tests (17); on an Android 16 emulator with 255 public photos:
+searching in German and English, naming a person, taking a proposed title, all four comparisons.
+
+**Not checked:** a real phone; a library of tens of thousands (grouping compares every face with every
+other on each request); children growing up, whom face models find harder than the adults of the test set.
+
+### Next actions
+
+1. **Owner:** compare titles and people on your own pictures. Which title model do you take most often?
+2. ADR 0026 step 2: the library on the server. The processing tables are ready for it.
+3. Add the CI job for `ai/` (branch `ci/ai-tests`): the GitHub login on the machine may not add workflows yet.
+
 ## 2026-12-26 — The Years page zooms: decades, years, seasons, months (app 0.4.3)
 
 **Owner direction:** the overview of the years can be zoomed, with decades, years, seasons or

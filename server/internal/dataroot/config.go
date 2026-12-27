@@ -3,6 +3,7 @@ package dataroot
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -54,6 +55,8 @@ type Config struct {
 	// PrintGate is "backup" | "off" (ADR 0014, ADR 0025): whether a code may
 	// only be printed once what it opens is in the offsite backup.
 	PrintGate string `toml:"print_gate"`
+	// AIURL is the processing service (ADR 0027), "" for none.
+	AIURL string `toml:"ai_url"`
 }
 
 // Print gates (ADR 0025).
@@ -120,6 +123,11 @@ transcode = "off"
 # every print. "off" is for test servers only: codes printed there are for
 # trying out, because the address in them isn't permanent.
 print_gate = "backup"
+
+# The optional processing service (ai/README.md): search by meaning, faces, drafted titles.
+# Empty: none, and the app doesn't show any of it. It gets the family's pictures, so only a
+# loopback or private address is accepted. Example: ai_url = "http://127.0.0.1:8795"
+ai_url = ""
 `
 
 // LoadConfig reads config/config.toml from the data root. A missing file gives
@@ -196,7 +204,30 @@ func (c Config) Validate() error {
 			return fmt.Errorf("%s: viewer_base_url must be an http(s) base URL without a trailing slash", ConfigFile)
 		}
 	}
+	if c.AIURL != "" && !privateOrigin(c.AIURL) {
+		return fmt.Errorf("%s: ai_url must be an http(s) origin on this machine or in the private network, such as http://127.0.0.1:8795: the family's pictures are sent there", ConfigFile)
+	}
 	return nil
+}
+
+// overlay is 100.64.0.0/10, the range of NetBird and Tailscale.
+var overlay = netip.MustParsePrefix("100.64.0.0/10")
+
+// privateOrigin reports whether s is an http(s) origin whose host is a
+// loopback, private or overlay address. Names are refused: what one resolves
+// to can change, and with it who gets the pictures.
+func privateOrigin(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Port() == "" ||
+		u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return false
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	return ip.IsLoopback() || ip.IsPrivate() || overlay.Contains(ip)
 }
 
 // MaxUploadBytes is max_upload_gb in bytes.

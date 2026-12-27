@@ -87,6 +87,7 @@ func (s *server) sweepPosters(ctx context.Context, again bool) {
 	}
 	if made > 0 {
 		s.log.Info("posters made", "count", made)
+		s.wakeAI() // there is something new to look at
 	}
 }
 

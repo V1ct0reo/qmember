@@ -182,6 +182,7 @@ date and position. For one or several items. This is a file, not a link; share l
 3. **The app may ask for all photos and videos and their position** (§4), when somebody turns the
    library on.
 
+*Settled by [ADR 0027](0027-processing-service-and-models.md) §3: freely licensed models, no InsightFace.*
 Open: **face models.** Immich uses InsightFace `buffalo_l`. Its README says InsightFace permitted
    that for Immich, and that the permission doesn't extend to third parties. Qmember has to read the
    licence itself or use a freely licensed model, which may recognise less well. Needed before

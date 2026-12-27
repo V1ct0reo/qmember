@@ -31,6 +31,7 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"github.com/V1ct0reo/qmember/server/internal/ai"
 	"github.com/V1ct0reo/qmember/server/internal/auth"
 	"github.com/V1ct0reo/qmember/server/internal/dataroot"
 	"github.com/V1ct0reo/qmember/server/internal/index"
@@ -127,6 +128,8 @@ type server struct {
 	posterWake chan struct{}
 	// runs are the pages handed out for printing lately.
 	runs runs
+	// ai is processing (ADR 0027); nil when no service is configured.
+	ai *processing
 }
 
 // New returns the admin plane's handler.
@@ -216,6 +219,9 @@ func newServer(opts Options) (*server, error) {
 		return nil, err
 	}
 	s.ingest = &ingest.Ingester{Root: opts.Root, Index: opts.Index, Prober: opts.Prober, Log: s.log}
+	if opts.Config.AIURL != "" {
+		s.ai = newProcessing(opts.Config.AIURL, ai.NewStore(opts.Index.DB()))
+	}
 	s.sweepUploads(context.Background())
 	if opts.Background != nil {
 		every := opts.SweepEvery
@@ -228,6 +234,9 @@ func newServer(opts Options) (*server, error) {
 		}
 		workers.Go(func() { s.sweepLoop(opts.Background, every) })
 		workers.Go(func() { s.posterLoop(opts.Background, every) })
+		if s.ai != nil {
+			workers.Go(func() { s.aiLoop(opts.Background, aiEvery) })
+		}
 	}
 
 	mux := s.mux
@@ -242,6 +251,7 @@ func newServer(opts Options) (*server, error) {
 	s.routeSheet()
 	s.routeLabels()
 	s.routeInvite()
+	s.routeAI()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "No such endpoint.", nil)
 	})
