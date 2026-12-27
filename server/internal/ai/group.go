@@ -80,8 +80,7 @@ func GroupFaces(faces []Face, named map[int]string, maxDistance float64, minFace
 	for i := range parent {
 		parent[i] = i
 	}
-	var root func(int) int
-	root = func(i int) int {
+	root := func(i int) int {
 		for parent[i] != i {
 			parent[i] = parent[parent[i]]
 			i = parent[i]
