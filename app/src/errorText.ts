@@ -32,6 +32,15 @@ export function describeError(error: unknown): string {
     if (error.code === 'forbidden') {
       return 'Only the album’s owner can do that.';
     }
+    if (error.code === 'processing_unavailable') {
+      return 'The processing service is off right now.';
+    }
+    if (error.code === 'processing_failed') {
+      return `The model didn’t manage it: ${error.message}`;
+    }
+    if (error.code === 'task_off') {
+      return 'This is switched off on the server.';
+    }
     if (error.status === 404) {
       return 'That is not (or no longer) available to you.';
     }

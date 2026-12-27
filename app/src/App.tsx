@@ -13,6 +13,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import QmemberUpload, { isUploadModuleAvailable, onShared } from '../modules/qmember-upload';
 import { LabelActionsProvider, type GoTo } from './labels/LabelActions';
 import type { RootStackParamList } from './navigation';
+import { AiCompareScreen } from './screens/AiCompareScreen';
+import { AiScreen } from './screens/AiScreen';
 import { AlbumScreen } from './screens/AlbumScreen';
 import { CaptureScreen } from './screens/CaptureScreen';
 import { ComposeScreen } from './screens/ComposeScreen';
@@ -22,6 +24,7 @@ import { JoinScreen } from './screens/JoinScreen';
 import { MemoryScreen } from './screens/MemoryScreen';
 import { OnTheWayScreen } from './screens/OnTheWayScreen';
 import { PairScreen } from './screens/PairScreen';
+import { PeopleScreen } from './screens/PeopleScreen';
 import { PickMemoriesScreen } from './screens/PickMemoriesScreen';
 import { PrintedScreen, PrintsScreen } from './screens/PrintsScreens';
 import { PrintOneScreen } from './screens/PrintOneScreen';
@@ -135,6 +138,9 @@ export default function App() {
                       <Stack.Screen name="PrintOne" component={PrintOneScreen} />
                       <Stack.Screen name="Printed" component={PrintedScreen} />
                       <Stack.Screen name="Prints" component={PrintsScreen} />
+                      <Stack.Screen name="Ai" component={AiScreen} />
+                      <Stack.Screen name="AiCompare" component={AiCompareScreen} />
+                      <Stack.Screen name="People" component={PeopleScreen} />
                       <Stack.Screen name="Share" component={ShareScreen} options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
                       <Stack.Screen name="Server" component={ServerScreen} options={{ ...SETUP, title: 'You and your server' }} />
                       <Stack.Screen name="Pair" component={PairScreen} options={{ ...SETUP, title: 'Connect this phone' }} />

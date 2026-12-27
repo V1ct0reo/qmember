@@ -17,9 +17,15 @@ import {
   NotPairedError,
 } from './errors';
 import type {
+  AiHits,
+  AiPeople,
+  AiSettings,
+  AiStatus,
   Album,
   AlbumList,
   AlbumPatch,
+  Draft,
+  DraftRequest,
   FinaliseRequest,
   Health,
   LabelSpec,
@@ -48,6 +54,9 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** api.md §3.4: the app MUST use a read timeout of at least 10 minutes for finalise. */
 export const FINALISE_TIMEOUT_MS = 10 * 60_000;
+
+/** Searches and people: a model may have to be loaded first. */
+export const AI_TIMEOUT_MS = 90_000;
 
 export interface ApiClientOptions {
   /** The server origin, as returned by `parseServerAddress` (no trailing slash). */
@@ -105,6 +114,23 @@ export interface ApiClient {
   updatePrint(id: string, patch: { note?: string; shelf_id?: string }): Promise<Print>;
   /** The stored page of an earlier print, to print it again. */
   printHtml(id: string): Promise<string>;
+  /** §3.17, feature `ai`: what is processed, by which models, how far it is. */
+  aiStatus(): Promise<AiStatus>;
+  /** The archive's owner only. */
+  saveAiSettings(settings: AiSettings): Promise<AiStatus>;
+  /** Whether faces may be found in what this member uploaded; off also deletes them. */
+  setMyFaces(on: boolean): Promise<AiStatus>;
+  /** Search by meaning, or what looks like a memory (`like`). */
+  aiSearch(query: { q: string } | { like: string }, options?: { model?: string; limit?: number }): Promise<AiHits>;
+  aiPeople(options?: { model?: string; maxDistance?: number; minFaces?: number }): Promise<AiPeople>;
+  /** Says who these faces are; answers with the memories that now carry the name. */
+  namePerson(name: string, faces: string[]): Promise<Memory[]>;
+  unnamePerson(id: string): Promise<void>;
+  /** Asks for one title per model. They arrive in `listDrafts`. */
+  askDrafts(memoryId: string, request: DraftRequest): Promise<Draft[]>;
+  listDrafts(memoryId: string): Promise<Draft[]>;
+  /** Accepting writes the title, as it is or as changed. */
+  decideDraft(memoryId: string, draftId: string, verdict: { state: 'accepted' | 'dismissed'; title?: string }): Promise<Memory>;
 }
 
 export function userAgentFor(appVersion: string): string {
@@ -250,6 +276,38 @@ function checkSheet(status: number, data: unknown): Sheet {
     throw invalid(status, 'sheet');
   }
   return data as unknown as Sheet;
+}
+
+function checkAiStatus(status: number, data: unknown): AiStatus {
+  const task = (t: unknown) => isObject(t) && typeof t.on === 'boolean' && typeof t.model === 'string' && Array.isArray(t.compare);
+  if (
+    !isObject(data) ||
+    typeof data.reachable !== 'boolean' ||
+    !isObject(data.settings) ||
+    !task(data.settings.embed) ||
+    !task(data.settings.faces) ||
+    !task(data.settings.describe) ||
+    !Array.isArray(data.models) ||
+    !data.models.every((m) => isObject(m) && typeof m.id === 'string' && typeof m.task === 'string' && typeof m.name === 'string')
+  ) {
+    throw invalid(status, 'processing');
+  }
+  return data as unknown as AiStatus;
+}
+
+function checkDrafts(status: number, data: unknown): Draft[] {
+  if (!isObject(data) || !Array.isArray(data.drafts) || !data.drafts.every((d) => isObject(d) && typeof d.id === 'string' && typeof d.model === 'string' && typeof d.state === 'string')) {
+    throw invalid(status, 'draft list');
+  }
+  return data.drafts as unknown as Draft[];
+}
+
+/** A query string from what is set; built by hand, because React Native's URLSearchParams is incomplete. */
+function queryOf(values: Record<string, string | number | undefined>): string {
+  return Object.entries(values)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+    .join('&');
 }
 
 /** Path segments from the server (IDs) are encoded, so an odd value can't change the route. */
@@ -461,6 +519,65 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       const { status, data } = await request('GET', `prints/${seg(id)}/html`, { auth: true, timeoutMs });
       if (!isObject(data) || typeof data.html !== 'string') throw invalid(status, 'print page');
       return data.html;
+    },
+
+    async aiStatus() {
+      const { status, data } = await request('GET', 'ai', { auth: true, timeoutMs });
+      return checkAiStatus(status, data);
+    },
+
+    async saveAiSettings(settings) {
+      const { status, data } = await request('PUT', 'ai/settings', { auth: true, body: settings, timeoutMs });
+      return checkAiStatus(status, data);
+    },
+
+    async setMyFaces(on) {
+      const { status, data } = await request('PUT', 'ai/me', { auth: true, body: { faces: on }, timeoutMs });
+      return checkAiStatus(status, data);
+    },
+
+    async aiSearch(query, options = {}) {
+      // The first search after a pause loads a model from disk.
+      const { status, data } = await request('GET', `ai/search?${queryOf({ ...query, model: options.model, limit: options.limit })}`, { auth: true, timeoutMs: Math.max(timeoutMs, AI_TIMEOUT_MS) });
+      if (!isObject(data) || !Array.isArray(data.results) || !data.results.every((r) => isObject(r) && typeof r.memory_id === 'string' && typeof r.score === 'number')) {
+        throw invalid(status, 'search');
+      }
+      return data as unknown as AiHits;
+    },
+
+    async aiPeople(options = {}) {
+      const query = queryOf({ model: options.model, max_distance: options.maxDistance, min_faces: options.minFaces });
+      const { status, data } = await request('GET', `ai/people${query === '' ? '' : `?${query}`}`, { auth: true, timeoutMs: Math.max(timeoutMs, AI_TIMEOUT_MS) });
+      const face = (f: unknown) => isObject(f) && typeof f.id === 'string' && typeof f.memory_id === 'string' && Array.isArray(f.box) && f.box.length === 4 && f.box.every((x) => typeof x === 'number');
+      if (!isObject(data) || !Array.isArray(data.groups) || !data.groups.every((g) => isObject(g) && Array.isArray(g.faces) && g.faces.length > 0 && g.faces.every(face))) {
+        throw invalid(status, 'people');
+      }
+      return data as unknown as AiPeople;
+    },
+
+    async namePerson(name, faces) {
+      const { status, data } = await request('POST', 'ai/people', { auth: true, body: { name, faces }, timeoutMs: Math.max(timeoutMs, AI_TIMEOUT_MS) });
+      return checkMemoryList(status, data).memories;
+    },
+
+    async unnamePerson(id) {
+      await request('DELETE', `ai/people/${seg(id)}`, { auth: true, timeoutMs });
+    },
+
+    async askDrafts(memoryId, draft) {
+      const { status, data } = await request('POST', `memories/${seg(memoryId)}/drafts`, { auth: true, body: draft, timeoutMs });
+      return checkDrafts(status, data);
+    },
+
+    async listDrafts(memoryId) {
+      const { status, data } = await request('GET', `memories/${seg(memoryId)}/drafts`, { auth: true, timeoutMs });
+      return checkDrafts(status, data);
+    },
+
+    async decideDraft(memoryId, draftId, verdict) {
+      const { status, data } = await request('PUT', `memories/${seg(memoryId)}/drafts/${seg(draftId)}/verdict`, { auth: true, body: verdict, timeoutMs });
+      if (!isObject(data) || !isMemory(data.memory)) throw invalid(status, 'memory');
+      return data.memory;
     },
   };
 }

@@ -108,7 +108,10 @@ type Memory struct {
 	SizeBytes        int64    `json:"size_bytes"`
 	DurationSeconds  *float64 `json:"duration_seconds,omitempty"`
 	Title            string   `json:"title"`
-	Note             string   `json:"note,omitempty"`
+	// TitleOrigin (v1.x, ADR 0027): the title began as a model's draft that
+	// somebody accepted. Absent for a title somebody wrote.
+	TitleOrigin *Origin `json:"title_origin,omitempty"`
+	Note        string  `json:"note,omitempty"`
 	// NoteBy (v1.x, ADR 0025) is the handle of the member who last wrote
 	// Note. Absent means the uploader.
 	NoteBy              string   `json:"note_by,omitempty"`
@@ -135,6 +138,14 @@ type Memory struct {
 
 	// Extra holds fields unknown to this version, written back verbatim.
 	Extra map[string]json.RawMessage `json:"-"`
+}
+
+// Origin says which model drafted a text, and when it was accepted. Changed:
+// not word for word.
+type Origin struct {
+	Model   string `json:"model"`
+	At      string `json:"at"`
+	Changed bool   `json:"changed,omitempty"`
 }
 
 // LinkState is the system of record for revocation (sidecar-schema §1.4).
@@ -193,7 +204,7 @@ type memoryAlias Memory
 var knownFields = func() map[string]bool {
 	m := map[string]bool{}
 	for _, k := range []string{"schema", "id", "slug", "sha256", "original_file", "original_filename",
-		"kind", "content_type", "probed_container", "size_bytes", "duration_seconds", "title", "note", "note_by",
+		"kind", "content_type", "probed_container", "size_bytes", "duration_seconds", "title", "title_origin", "note", "note_by",
 		"recorded_at", "recorded_at_precision", "date_label", "people", "tags", "place", "source", "owner_note",
 		"ingested_at", "uploaded_by", "also_uploaded_by", "groups", "link_state", "derivative", "poster", "print_batches"} {
 		m[k] = true

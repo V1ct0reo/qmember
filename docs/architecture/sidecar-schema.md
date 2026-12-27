@@ -54,6 +54,7 @@ the sidecar exists, the media file is complete.
 | `size_bytes` | integer | ✔ | Size of the original in bytes. |
 | `duration_seconds` | number | – | From ffprobe (`format.duration`). Never set for images and documents. |
 | `title` | string | ✔ | Human title. Plain text; HTML is never interpreted. May be `""` (untitled); pages then show the date instead. |
+| `title_origin` | object | – | *v1.x, ADR 0027.* The title began as a model's draft that somebody accepted: `{"model": "qwen3.5:4b-q4_K_M", "at": "…", "changed": true}`. `changed`: not word for word. Absent for a title somebody wrote. |
 | `note` | string | – | Free-text context for the viewer page. Plain text. |
 | `note_by` | string | – | *v1.x, ADR 0025.* Handle of the member who last wrote `note`. Absent: the uploader. |
 | `recorded_at` | string or null | ✔ | When the memory happened: ISO-8601 **with the UTC offset the client supplied**, written as `YYYY-MM-DDTHH:MM:SS±HH:MM`. For approximate dates, the earliest plausible instant (e.g. `1987-12-01T00:00:00+01:00` for "Christmas 1987"). `null` exactly when `recorded_at_precision` is `"unknown"`. |
@@ -316,6 +317,19 @@ At `labels/batches/<batch>/print.json`, one per print run; `<batch>` is a ULID. 
 | `base` | string | ✔ | The viewer address in the codes. |
 | `items` | array | ✔ | `[{"label_id", "target": {"scope", "id", "slug"}, "title", "line", "shelf_id"}]`; the last three are optional. |
 
+### 3.2 `person.json` — `qmember/person/v1` (ADR 0027)
+
+At `people/<ULID>/person.json`, one per person whose face somebody has named. It holds what a
+person decided, never what a model computed, so it outlives every model.
+
+| Field | Type | Req | Meaning |
+|---|---|---|---|
+| `schema` | string | ✔ | `"qmember/person/v1"` |
+| `id` | string | ✔ | ULID; equals the directory name. |
+| `name` | string | ✔ | As written; also in `people` of the memories concerned. |
+| `created_at` | string | ✔ | ISO-8601 with offset |
+| `faces` | array | ✔ | `[{"memory_id", "box": [x, y, width, height], "by", "at"}]`: where in which picture, in parts (0 to 1) of the picture as shown; which member said so, and when. |
+
 Share links (`/S/`, ADR 0020) are **not** in the ledger and not in any sidecar: they are
 disposable by design and live in SQLite only.
 
@@ -341,7 +355,8 @@ disposable by design and live in SQLite only.
   handle, the meaning it was reserved for. (2026-12-21, ADR 0024): the `kind` values `image`
   and `document`, with their rows in §1.2. (2026-12-24, ADR 0025): `note_by`, `tags` and
   `poster` in `memory.json`; `shelf` and `source_id` in `group.json`; `shelf_id` in
-  `label.json`; the new file `print.json`.
+  `label.json`; the new file `print.json`. (2026-12-26, ADR 0027): `title_origin` in
+  `memory.json`; the new file `person.json`.
 
 ## 5. What is deliberately NOT in the sidecar
 
@@ -375,6 +390,7 @@ Linux host, a bind mount on a NAS). Nothing inside it knows where it is.
 ├── derived/<ULID>/             web.mp4 or web.m4a, poster.jpg, thumb.jpg; regenerable but
 │                               backed up (ADR 0005, 0006)                               M2
 ├── groups/<ULID>/group.json    group sidecars (§2), as albums                           M1b
+├── people/<ULID>/person.json   named faces (§3.2, ADR 0027)                             M2
 ├── labels/<ULID>/label.json    print ledger, one per physical label (§3)                M2
 ├── labels/batches/<batch>/     sheet.html + the SVGs exactly as printed (ADR 0014)      M2
 ├── app-updates/<runtimeVersion>/<updateId>/

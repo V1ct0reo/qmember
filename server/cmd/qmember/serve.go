@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -193,12 +194,16 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		if _, err := exec.LookPath("ffmpeg"); err != nil {
 			log.Warn("ffmpeg not found on PATH: photos and videos get no still pictures until it is installed")
 		}
+		features := serveFeatures
+		if cfg.AIURL != "" {
+			features = append(slices.Clone(features), "ai") // §3.17, ADR 0027
+		}
 		adminHandler, err = admin.New(admin.Options{
 			Root:       root,
 			Config:     cfg,
 			Index:      ix,
 			ViewerPort: viewerPort(cfg.ViewerListen, listeners),
-			Features:   serveFeatures,
+			Features:   features,
 			Log:        log,
 			Background: bgCtx,
 			Workers:    &workers,

@@ -20,11 +20,15 @@ The server side of [ADR 0025](../docs/architecture/decisions/0025-quilt-app-edit
 (api.md §3.12–§3.16, §4.9, §4.10) is built: writing on the back, posters, albums on the shelf,
 the album page, labels and prints. See [Editing, posters, labels and prints](#editing-posters-labels-and-prints).
 
+Search by meaning, faces and drafted titles ([ADR 0027](../docs/architecture/decisions/0027-processing-service-and-models.md),
+api.md §3.17) need the separate service in [`ai/`](../ai/README.md). See
+[Processing](#processing-search-by-meaning-faces-drafted-titles).
+
 ## What is still missing
 
 Health reports `"features": ["pairing", "uploads", "memories", "invites", "members",
 "albums", "images", "documents", "memory_edit", "shelves", "posters", "labels",
-"album_ids"]`. Not built yet:
+"album_ids"]`, and `"ai"` when `ai_url` is set. Not built yet:
 
 - Removing and restoring a memory on the admin page (the link-state action of ADR 0007).
 - The offsite backup (M3), and with it the only way through the closed print gate.
@@ -193,6 +197,21 @@ belongs to them.
 - Members, invites and paired phones live in `db/qmember.db` like the other auth tables;
   the archive's files name members by handle only. Losing the database loses display names
   and pairings, never who uploaded what.
+
+## Processing: search by meaning, faces, drafted titles
+
+Optional. Set `ai_url` in `config/config.toml` to where the service of [`ai/`](../ai/README.md) listens,
+for example `"http://127.0.0.1:8795"`, and restart. Only an IP address on this machine or in a private
+network is accepted: the pictures are sent there.
+
+- **Everything is off** until the archive's owner switches it on in the app. Faces also need the member
+  whose uploads they are in; when they switch it off, the faces found are deleted.
+- A background goroutine sends the still pictures (never the originals), one at a time, to each model that
+  is in use or compared. What has a result isn't sent again; another model, or another version of it, is
+  new work. The service may be off at any time: the server tries again every minute.
+- What models found is in the tables `ai_*` of `db/qmember.db`; `reindex` leaves them alone. Names of
+  people are files, `people/<ULID>/person.json`. An accepted title is in the memory's sidecar, with
+  `title_origin`.
 
 ## Editing, posters, labels and prints
 

@@ -1,0 +1,28 @@
+[project]
+name = "qmember-ai"
+version = "0.1.0"
+description = "Qmember's optional processing service: search by meaning, faces, drafted titles (ADR 0027)"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = [
+    "numpy>=2.2",
+    "pillow>=11.3",
+    "tokenizers>=1.0,<2",
+]
+
+[project.optional-dependencies]
+# One of the two. 1.26 is the last ONNX Runtime for CUDA 12, which every driver from 525 on
+# runs; from 1.27 on it needs CUDA 13 and a driver from 580 on.
+cuda = ["onnxruntime-gpu[cuda,cudnn]==1.26.0"]
+cpu = ["onnxruntime==1.26.0"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+conflicts = [[{ extra = "cuda" }, { extra = "cpu" }]]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

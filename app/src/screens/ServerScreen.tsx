@@ -5,7 +5,7 @@ import { createApiClient, parseServerAddress, userAgentFor, type Health } from '
 import { describeError } from '../errorText';
 import type { ScreenProps } from '../navigation';
 import { APP_VERSION, URL_POLICY, useAppState } from '../state/AppState';
-import { Body, Button, ErrorText, Field, Heading, KeyValue, Muted, Screen } from '../ui';
+import { Body, Button, ErrorText, Field, Heading, KeyValue, Muted, Row, Screen } from '../ui';
 
 function formatBytes(bytes: number): string {
   const gib = bytes / 1024 ** 3;
@@ -82,6 +82,9 @@ export function ServerScreen({ navigation }: ScreenProps<'Server'>) {
 
   return (
     <Screen>
+      {app.pairing !== null && app.health?.features.includes('ai') && (
+        <Row icon="look" title="What the server recognises" sub="Search by meaning, faces, drafted titles" chevron last onPress={() => navigation.navigate('Ai')} />
+      )}
       <Heading>Server address</Heading>
       <Body>
         The address of the Qmember server&apos;s admin plane, for example http://100.64.12.34:8781 (NetBird) or

@@ -158,6 +158,8 @@ Every error the server itself generates has this body:
 | 409 | `upload_incomplete` | Finalise before all bytes arrived. `details.offset`, `details.length`. | `HEAD`, resume `PATCH`, finalise again. |
 | 409 | `not_backed_up` | Printing while the print gate is on (§3.16). `details.ids`. | Permanent until the next backup. Say so. |
 | 409 | `conflict` | Recording a print whose slugs have changed since it was rendered (§3.16). `details.ids`. | Render again and print that. |
+| 409 | `task_off` | Search by meaning, faces or drafting is switched off (§3.17). | Say so; the owner can switch it on. |
+| 409 | `no_picture` | A title was asked for a memory without a still picture (§3.17). | Permanent for this memory. |
 | 413 | `too_large` | `Upload-Length` above `max_upload_bytes` (`details.max_upload_bytes`), or a JSON body above its limit (§2.1). | Permanent for this file. Tell the user. |
 | 422 | `hash_mismatch` | Finalise: the bytes the server received don't hash to the declared SHA-256. `details.declared`, `details.received`. **The server has deleted the upload.** | Upload once more from scratch. If it fails again, mark the item failed and keep the local copy. |
 | 422 | `unsupported_media` | Finalise: the ffprobe type gate rejected the file. `details.reason` (§3.4). **The server has deleted the upload.** | Permanent. Tell the user this file type isn't accepted. |
@@ -165,6 +167,8 @@ Every error the server itself generates has this body:
 | 429 | `rate_limited` | Too many requests. `Retry-After` gives seconds. | Wait, then retry. |
 | 500 | `internal` | Server fault. | Retry with backoff. Every endpoint is safe to retry, except that a retried `POST /api/v1/groups` may create a second album (§3.10). |
 | 503 | `unavailable` | The server is starting or rebuilding its index. `Retry-After` gives seconds. | Retry later. |
+| 503 | `processing_unavailable` | The processing service doesn't answer (§3.17). It may be off at any time. | Say so. Everything else works. |
+| 503 | `processing_failed` | The service answered with an error (§3.17). `message` says what. | Show it; try later. |
 | 507 | `insufficient_storage` | tus creation refused by the free-space guard, or the disk filled up during finalise. `details.available_bytes`. | Queued state "server is out of space" (ADR 0022 §5). Retry later. |
 
 Network errors and timeouts are queued states: retry with backoff (ADR 0016).
@@ -215,6 +219,8 @@ Network errors and timeouts are queued states: retry with backoff (ADR 0016).
   ADR 0025 adds `"memory_edit"` (§3.12), `"posters"` (§3.13), `"shelves"` (`shelf` albums and
   finalise's `groups`, §3.10, §3.4) and `"labels"` (§3.14–§3.16).
   ADR 0026 adds `"album_ids"` (an album's `id` from the app, §3.10).
+  ADR 0027 adds `"ai"` (§3.17): the server has a processing service configured. The service may
+  still be off at any moment, which §3.17 says how to see.
 
 ### 2.6 Compatibility rule
 
@@ -280,6 +286,14 @@ feature-detect through `features`.
 | `GET`, `POST` | `/api/v1/prints` | bearer | Earlier prints; record one (§3.16) |
 | `PATCH` | `/api/v1/prints/{id}` | bearer | Change a print's note (§3.16) |
 | `GET` | `/api/v1/prints/{id}/html` | bearer | The same page again (§3.16) |
+| `GET` | `/api/v1/ai` | bearer | What is processed, by which models, how far it is (§3.17) |
+| `PUT` | `/api/v1/ai/settings` | bearer, owner | Switches and models (§3.17) |
+| `PUT` | `/api/v1/ai/me` | bearer | The caller's own switch for faces (§3.17) |
+| `GET` | `/api/v1/ai/search` | bearer | Search by meaning (§3.17) |
+| `GET`, `POST` | `/api/v1/ai/people` | bearer | Faces in groups; say who somebody is (§3.17) |
+| `DELETE` | `/api/v1/ai/people/{id}` | bearer | Take a name back (§3.17) |
+| `GET`, `POST` | `/api/v1/memories/{id}/drafts` | bearer | Drafted titles; ask for some (§3.17) |
+| `PUT` | `/api/v1/memories/{id}/drafts/{draft_id}/verdict` | bearer | Accept or dismiss one (§3.17) |
 | `GET` | `/api/v1/me` | bearer | The caller's member and device (§3.8) |
 | `GET` | `/api/v1/members` | bearer | The active members, for sharing (§3.8) |
 | `GET` | `/api/v1/groups` | bearer | The albums the caller can see (§3.10) |
@@ -687,6 +701,7 @@ The fields have the same names and meanings as in the sidecar (`sidecar-schema.m
 | `kind` | string | always | `video`, `audio`, `image` or `document` (the last two from ADR 0024, with the features `images` and `documents`). Extensible: an unknown kind is shown as "unsupported type" and not played. |
 | `content_type` | string | always | MIME type of the original, from the probe. |
 | `title` | string | always | May be `""`. |
+| `title_origin` | object | optional | `{"model", "at", "changed"?}`: the title began as a draft of this model (§3.17). Gone once somebody writes the title by hand. |
 | `note` | string | optional | |
 | `recorded_at` | string or null | always | `null` exactly when the precision is `unknown`. |
 | `recorded_at_precision` | string | always | Show the date at this precision. Extensible: show an unknown value at year precision. |
@@ -1113,6 +1128,119 @@ print's, and is left out when the caller can't see that album.
 **`GET /api/v1/prints/{id}/html`** `{"html"}`: the stored page, to print it again; records nothing.
 404 unless the caller can see every item.
 
+### 3.17 Processing: search by meaning, faces, drafted titles (ADR 0026 §5, ADR 0027)
+
+Feature `ai`: the server's config names a processing service (`ai_url`). Without one these
+routes don't exist. Three tasks, `embed`, `faces` and `describe`, each with a switch, a model in
+use and models that are compared with it. **Everything is off until the archive's owner switches it
+on**, and faces also need the member whose upload it is. Every answer obeys §3.9; removed
+memories are in none.
+
+#### `GET /api/v1/ai`
+
+```json
+{
+  "reachable": true,
+  "gpu": {"name": "NVIDIA GeForce RTX 3060 Laptop GPU", "total_mb": 6144, "used_mb": 910},
+  "measured_on": "…",
+  "settings": {
+    "embed":    {"on": true,  "model": "siglip2-base", "compare": ["siglip2-so400m"]},
+    "faces":    {"on": false, "model": "yunet-sface", "compare": []},
+    "describe": {"on": true,  "model": "qwen3.5-4b", "compare": []},
+    "language": "en"
+  },
+  "may_change": true, "my_faces": false,
+  "pictures": 38, "face_pictures": 0, "waiting_drafts": 0,
+  "models": [{
+    "id": "siglip2-base", "task": "embed", "name": "SigLIP 2 base", "licence": "Apache-2.0",
+    "needs_gb": 2, "note": "…", "version": "dedd1e35", "installed": true,
+    "measured": {"…": "…"},
+    "done": 38, "failed": 0, "median_ms": 9, "drafts": 0, "picked": 0
+  }]
+}
+```
+
+`reachable: false` comes with `gpu: null` and no models. `pictures` is how many memories there are
+to look at, `face_pictures` how many of them for faces: `done` of a model runs towards it.
+`median_ms` is the model's own time per picture here. `drafts` and `picked` count the titles a
+model drafted and those somebody took. `measured` is the benchmark that came with the service, on the
+machine `measured_on`; its content may change, and the app shows what it knows of it.
+
+#### `PUT /api/v1/ai/settings`: the owner only, others 403
+
+The body is `settings` as above, as a whole; the answer is that of `GET /api/v1/ai`. `compare` holds
+at most 6 models. Models in use or compared look at every picture, in the background; what they
+found stays when another one is chosen. `language` is `en` or `de`, for drafted titles.
+
+#### `PUT /api/v1/ai/me` `{"faces": true}`
+
+Whether faces may be found in what the caller uploaded. `false`, also at first. If several members
+uploaded the same bytes, all of them must agree. Switching it off **deletes** the faces found in the
+caller's uploads. Names already written on the back of a memory stay. The answer is that of `GET /api/v1/ai`.
+
+#### `GET /api/v1/ai/search?q=…&model=…&limit=…`
+
+What fits the words best comes first, in any language the model knows. `like=<memory id>` instead
+of `q` finds what looks similar to a memory. `model` must be in use or compared; `limit` is 1 to 200,
+default 60.
+
+**200** `{"model", "searched": 38, "mean": 0.01, "encode_ms": 41, "search_ms": 0.2, "results": [{"memory_id", "score"}]}`.
+A search always finds something: the least bad comes last. `mean` is the mean score of all pictures compared,
+about that of one that has nothing to do with the words; the app stops where results come closer to it
+than to the best. `score` is comparable within one answer
+only, never between models. The words are not logged.
+**Errors:** 400; 404 (`like`); 409 `task_off`; 503.
+
+#### `GET /api/v1/ai/people?model=…&max_distance=…&min_faces=…`
+
+The faces in the memories the caller can see, in groups that look like one person, the largest first.
+`max_distance` (0.1 to 1, default: the model's own) is how different two faces of one person may look,
+`min_faces` (1 to 20, default 3) how many it takes for a group.
+
+**200** `{"model", "max_distance", "min_faces", "faces": 120, "pictures": 71, "unsure": 14, "conflicts": 2,
+"groups": [{"person": {"id", "name"} or null, "faces": [{"id", "memory_id", "box": [x, y, w, h], "score"}]}]}`.
+`box` is in parts (0 to 1) of the still picture. The first face is the most typical one. `unsure` faces
+are in no group. `conflicts` counts faces that share a group with another face of the same picture:
+always a mistake, so it compares models without anybody checking. A face's `id` lasts until its memory
+is looked at again.
+
+#### `POST /api/v1/ai/people` `{"name": "Elsa", "faces": ["<face id>", …]}`
+
+Says who these faces are. A name that exists (in any case) is that person, so naming two groups the
+same merges them; a face that belonged to somebody else moves. The name is also added to `people` on the back of
+each memory. **200** `{"person", "memories": [<memory>]}`. **`DELETE /api/v1/ai/people/{id}`** takes
+the name back from the faces and the `people` of the memories the caller can see: 204. Elsewhere it stays.
+
+#### `POST /api/v1/memories/{id}/drafts`
+
+```json
+{"models": ["qwen3.5-4b", "qwen3.5-9b"], "language": "de", "longest": 1024, "temperature": 0.3,
+ "facts": true, "device": "cuda"}
+```
+
+Asks for one title per model, at most 6. Every field is optional; without `models` the one in use
+writes it. `longest` is the picture's longer side as the model sees it (256 to 1600). `facts` (default
+true) tells the model the date, people, place and albums the caller can see. `device: "cpu"` is for
+comparing with a machine without a graphics card.
+
+**202** with the list of `GET`, at once: a large model takes a minute. The app asks again until no draft is
+`waiting` or `running`. What was waiting when the server stopped is gone.
+**Errors:** 400; 404; 409 `task_off`, `no_picture`; 429 (more than 50 waiting); 503.
+
+#### `GET /api/v1/memories/{id}/drafts`
+
+`{"drafts": [{"id", "memory_id", "model", "state", "language", "longest", "facts_used", "asked_at",
+"title", "description", "tags", "version", "device", "ms", "load_ms", "memory_mb", "on_gpu",
+"prompt_version", "error"?, "decided_by"?}]}`, the newest first. `state`: `waiting`, `running`,
+`open`, `accepted`, `changed`, `dismissed` or `failed` (with `error`); extensible. The words and
+numbers are there from `open` on. `on_gpu` is the part of the model that fitted on the card, 0 to 1.
+
+#### `PUT /api/v1/memories/{id}/drafts/{draft_id}/verdict` `{"state": "accepted", "title"?}`
+
+`accepted` writes the title, or the `title` sent when somebody changed it (the draft's state is then
+`changed`), with `title_origin`. `dismissed` only notes it. Nothing a model drafted is saved to a
+memory in any other way. **200** `{"memory"}`.
+
 ---
 
 ## 4. Viewer routes (HTML and bytes)
@@ -1370,3 +1498,6 @@ keeping each one minimal:
     the server, never by the client. The date is replaced as a whole.
 21. **Labels** are drawn by the server only, as one SVG for preview and print alike. A print is
     recorded after the person confirms it, with the slugs it carried; it freezes them.
+22. **Processing** is optional and off at first (ADR 0027). What a model found is never shown as a fact
+    somebody wrote, and is saved to a memory only when somebody accepts it. Faces need the consent of
+    the member who uploaded the picture.

@@ -37,6 +37,7 @@ type MemoryObject struct {
 	Kind                string            `json:"kind"`
 	ContentType         string            `json:"content_type"`
 	Title               string            `json:"title"`
+	TitleOrigin         *sidecar.Origin   `json:"title_origin,omitempty"`
 	Note                string            `json:"note,omitempty"`
 	NoteBy              string            `json:"note_by,omitempty"`
 	RecordedAt          *string           `json:"recorded_at"`
@@ -98,7 +99,7 @@ func memoryObject(m *sidecar.Memory) MemoryObject {
 	page := "/m/" + m.Slug
 	o := MemoryObject{
 		ID: m.ID, Slug: m.Slug, Kind: m.Kind, ContentType: m.ContentType,
-		Title: m.Title, Note: m.Note, NoteBy: m.NoteBy, Tags: m.Tags,
+		Title: m.Title, TitleOrigin: m.TitleOrigin, Note: m.Note, NoteBy: m.NoteBy, Tags: m.Tags,
 		RecordedAt: m.RecordedAt, RecordedAtPrecision: m.RecordedAtPrecision,
 		DateLabel: m.DateLabel, People: m.People, Place: m.Place, Source: m.Source, OwnerNote: m.OwnerNote,
 		DurationSeconds: m.DurationSeconds, SizeBytes: m.SizeBytes, SHA256: m.SHA256,

@@ -4,7 +4,7 @@
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Easing, Linking, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { displayTitle, formatRecordedDate, type MemoryPatch } from '../api';
+import { displayTitle, formatRecordedDate, type Draft, type MemoryPatch } from '../api';
 import { AddToAlbumSheet } from '../components/AddToAlbum';
 import { Icon } from '../components/Icon';
 import { Thumb } from '../components/Media';
@@ -73,11 +73,13 @@ export function MemoryScreen({ route, navigation }: ScreenProps<'Memory'>) {
     });
   }
 
-  async function write(patch: MemoryPatch) {
+  async function write({ draft, ...patch }: MemoryPatch & { draft?: Draft }) {
     if (app.client === null || !memory) return;
     setBusy(true);
     setError(null);
     try {
+      // A proposed title is accepted, so the server can note where it came from.
+      if (draft !== undefined) app.applyMemory(await app.client.decideDraft(memory.id, draft.id, { state: 'accepted', title: patch.title }));
       app.applyMemory(await app.client.updateMemory(memory.id, patch));
       setOpen(null);
     } catch (e) {
@@ -155,7 +157,7 @@ export function MemoryScreen({ route, navigation }: ScreenProps<'Memory'>) {
           : <Button title="QR code" icon="qr" style={{ flex: 1 }} onPress={() => makeCode(target)} />)}
       </Dock>
 
-      {(open === 'title' || open === 'story') && <WordsSheet memory={memory} first={open} busy={busy} error={error} onClose={close} onDone={(v) => void write(v)} />}
+      {(open === 'title' || open === 'story') && <WordsSheet memory={memory} first={open} busy={busy} error={error} onClose={close} onDone={(v) => void write(v)} onCompare={() => { close(); navigation.navigate('AiCompare', { memoryId: memory.id }); }} />}
       {open === 'date' && <DateSheet memory={memory} busy={busy} error={error} onClose={close} onUse={(d) => void write(datePatch(d))} />}
       {open === 'people' && <PeopleTagsSheet start={memory} busy={busy} error={error} onClose={close} onDone={(v) => void write(v)} />}
       {sheet}
@@ -165,6 +167,7 @@ export function MemoryScreen({ route, navigation }: ScreenProps<'Memory'>) {
           {original && <Row icon="save" title="Save the original" sub="Opens in the browser, which downloads it" onPress={() => { close(); void Linking.openURL(original).catch(() => undefined); }} />}
           <View style={{ paddingVertical: 12, gap: 4 }}>
             <Muted>{[formatRecordedDate(memory), memory.original_filename].filter(Boolean).join(' · ')}</Muted>
+            {memory.title_origin && <Muted>The title began as a proposal of {memory.title_origin.model}.</Muted>}
             <Muted>Added by {archive.person(memory.uploaded_by)} on {dayText(memory.ingested_at)}. {memory.backed_up_at ? 'Backed up away from home.' : 'Not yet backed up away from home.'}</Muted>
             <Muted>To remove a memory, ask the archive’s owner: it is done on the admin page.</Muted>
           </View>
