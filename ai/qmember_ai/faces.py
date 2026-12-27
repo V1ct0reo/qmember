@@ -29,6 +29,7 @@ class Face:
     points: np.ndarray  # 5 x 2
     score: float
     vector: np.ndarray | None = None
+    cut: bool = False  # ends at the edge of a quarter: perhaps only a part
 
 
 def decode(out: dict[str, np.ndarray], min_score: float) -> list[Face]:
@@ -66,8 +67,16 @@ def _inside(a: np.ndarray, b: np.ndarray) -> float:
     return float(max(w, 0) * max(h, 0) / max(min(a[2] * a[3], b[2] * b[3]), 1e-6))
 
 
+def _area(f: Face) -> float:
+    return float(f.box[2] * f.box[3])
+
+
 def best(faces: list[Face]) -> list[Face]:
-    """One box per face, the surest first."""
+    """One box per face, the surest first. A part of a face goes when all of it was found too: it would
+    push the whole one out, and then leave room for another part. A box that only touches the edge of
+    its quarter, and is about as large as the whole one, is no such part."""
+    whole = [f for f in faces if not f.cut]
+    faces = [f for f in faces if not (f.cut and any(_inside(f.box, w.box) >= 0.7 and _area(f) < 0.7 * _area(w) for w in whole))]
     kept: list[Face] = []
     for f in sorted(faces, key=lambda f: -f.score):
         if all(overlap(f.box, k.box) < 0.3 and _inside(f.box, k.box) < 0.7 for k in kept):
@@ -101,8 +110,7 @@ def areas(width: int, height: int, detail: bool) -> list[tuple[int, int, int, in
 
 
 def cut_off(box: np.ndarray, area: tuple[int, int, int, int], width: int, height: int) -> bool:
-    """Whether a box found in a quarter ends at an edge that isn't the picture's own. That is part of a
-    face; another quarter, or the whole picture, shows all of it."""
+    """Whether a box found in a quarter ends at an edge that isn't the picture's own."""
     left, top, right, bottom = area
     near = 0.01 * max(right - left, bottom - top)
     return bool(
@@ -140,7 +148,9 @@ def find(rt: Runtime, m: Model, im: Image.Image, device: str, min_score: float =
         start = time.perf_counter()
         found: list[Face] = []
         for area in areas(im.width, im.height, detail):
-            found += [f for f in _look(detector, im, area, min_score) if not cut_off(f.box, area, im.width, im.height)]
+            for f in _look(detector, im, area, min_score):
+                f.cut = cut_off(f.box, area, im.width, im.height)
+                found.append(f)
         faces = [f for f in best(found) if min(f.box[2], f.box[3]) >= min_side]
         name = recogniser.get_inputs()[0].name
         for f in faces:

@@ -115,8 +115,22 @@ What follows from it:
 - **Ordinary memory counts as well.** Gemma 4 26B was picked to show what a 24 GB card would write. It uses only a
   part of itself for each word (mixture of experts), so with 15 GB of free memory next to this 6 GB card it is
   faster than the 9B. The first title takes longer, because the server reads 15 GB from the disk.
+- **It has to stay free, though.** `llama-server`, which Ollama starts, keeps old prompts in memory, up to 8 GB.
+  In a run of many titles that pushed Gemma out, and a title went from 7 to 40 seconds. Titles are asked once, so
+  it is switched off (`ai/README.md`); then 56 titles in a row took a steady 5 seconds each.
 - **Half precision has to be checked per model.** SigLIP 2 giant gave nonsense for some pictures in half
   precision on the card (0.3 instead of 1.0 alike with the exact result), which looked like a bad model until it was compared.
+
+**First run on real family pictures** (56, with a child from birth to nearly two):
+
+- Search: of 20 things looked for, the right picture came first in German for CLIP 6 times, base 14, So400m 17,
+  giant 18; in English 14, 19, 17, 19. With so few this is a hint, not a measurement: So400m may be worth it for
+  German, at no cost that matters with a card.
+- Faces: both models kept the child in one group from the first weeks on, and by eye mixed no two people in
+  a group of three or more (SFace did in one of two). A face cut by two of the detector's quarters had counted twice; the benchmark's pictures are too
+  small to be looked at in quarters, so it hadn't shown.
+- Titles in German: the 2B and the 4B make mistakes of grammar, and the 2B now and then writes a Chinese word. The
+  9B and Gemma write properly, and see more of what is special in a picture.
 
 ## Consequences
 

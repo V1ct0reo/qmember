@@ -31,7 +31,11 @@ the contract test, Jest (473), the service's tests (17); on an Android 16 emulat
 searching in German and English, naming a person, taking a proposed title, all four comparisons.
 
 **Not checked:** a real phone; a library of tens of thousands (grouping compares every face with every
-other on each request); children growing up, whom face models find harder than the adults of the test set.
+other on each request).
+
+**First run on the owner's 56 pictures** (ADR 0027 §6): the face models kept a child in one group from birth to
+nearly two. Fixed on the way: a face at the edge of two of the detector's quarters counted twice; Ollama kept old
+prompts, which made Gemma eight times slower over a long run.
 
 ### Next actions
 

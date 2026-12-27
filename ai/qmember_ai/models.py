@@ -53,7 +53,7 @@ _CLIP_FILES = (
 _SIGLIP = {"mean": 0.5, "std": 0.5, "context": 64, "pad": 0, "crop": False, "lower": True}
 
 #: Counts up when faces are found or cut out in another way, so that servers look again.
-_FACE_STEPS = "2"
+_FACE_STEPS = "3"
 
 _YUNET = Source(
     "yunet", "opencv/face_detection_yunet", "3cc26e7f1014a5ee5d74a42acee58bafc9d0a310",
